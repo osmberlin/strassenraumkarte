@@ -9,15 +9,23 @@ sizes in the project are scaled via the project variable @mercator_scale
 Progress is reported after every metatile (zoom, metatile index, tiles, ETA).
 Background colour defaults to #ededed (opaque); override with --background.
 Independent metatiles render in parallel worker processes (--jobs).
-Default --jobs dynamic starts with 1 worker. Until a median for the current
-zoom and metatile size exists, another worker may start every 60s if (n+1)
-times observed peak PSS fits under 90% RAM. After that, growth uses the
-measured median peak memory per metatile.
-At ≥95% RAM, or while swap keeps growing, the youngest extra worker is killed
-and its metatile is re-queued; the job cap ratchets down. The last worker is
-never killed — instead its metatile core is halved (down to 2x2).
-Workers recycle every 20 metatiles, and a worker lost to a crash or the OOM
-killer has its metatile re-queued.
+With --jobs dynamic (default) a memory governor (render/render_control.py)
+starts workers and hands out metatiles against a RAM budget: available RAM
+minus what running metatiles are still expected to grow (p90 of measured
+peaks per zoom and metatile size) minus a 10 % reserve. Under soft pressure
+(little RAM left, memory stalls, swapping) no new metatiles start; under
+hard pressure exactly one worker is stopped and its metatile re-queued, then
+the governor waits for fresh measurements. Only a single remaining worker
+gets smaller metatiles (down to 2x2) instead. Swap is judged as a rate, never
+as a level. Workers call malloc_trim after each metatile and are recycled only
+when their memory grew by 512 MiB or after 150 metatiles; the replacement
+loads the project while the old worker keeps rendering. A worker lost to a
+crash or the OOM killer has its metatile re-queued. Metatiles that had to be
+split under memory pressure are listed in --out/.srk-reduced-metatiles.txt
+and rendered again at full size by --resume.
+Each metatile is rendered in passes of --layer-group layers (bottom first) and
+a final labels pass, which keeps QGIS' per-layer offscreen images from piling
+up for the whole layer stack (see DEFAULT_LAYER_GROUP).
 """
 
 from __future__ import annotations
@@ -30,9 +38,10 @@ import multiprocessing
 import os
 import queue
 import re
-import statistics
+import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -54,10 +63,31 @@ from qgis.core import (  # noqa: E402
     QgsGeometryGeneratorSymbolLayer,
     QgsMapRendererCustomPainterJob,
     QgsMapSettings,
+    QgsMaskMarkerSymbolLayer,
     QgsProject,
     QgsRectangle,
+    QgsRenderContext,
+    QgsVectorLayer,
 )
 from qgis.PyQt.QtCore import QSize, qInstallMessageHandler  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from render_control import (  # noqa: E402
+    DEFAULT_METATILE_SPEC,
+    REDUCED_MANIFEST,
+    MetatileSizes,
+    MemoryGovernor,
+    PeakEstimator,
+    PressureMeter,
+    ReducedMetatiles,
+    WorkerView,
+    format_mib,
+    mem_bytes,
+    mem_used_fraction,
+    process_pss_bytes,
+    meta_key as _meta_key,
+    take_sample,
+)
 from qgis.PyQt.QtGui import QColor, QImage, QPainter  # noqa: E402
 
 ORIGIN_SHIFT = 20037508.342789244
@@ -457,6 +487,10 @@ def postgres_render_uri(source: str) -> Optional[str]:
     # should read, so a second database can be profiled without editing the .qgz.
     if DB_NAME:
         uri.setDatabase(DB_NAME)
+    # The project also pins user='postgres' (so the QGIS GUI finds the
+    # ~/.pgpass entry); DB_USER (env) overrides it here.
+    if DB_USER:
+        uri.setUsername(DB_USER)
     uri.setUseEstimatedMetadata(True)
     # setParam appends a second copy; drop the project value first.
     uri.removeParam("checkPrimaryKeyUnicity")
@@ -659,6 +693,10 @@ def save_tile_image(
     ARGB32_Premultiplied directly as JPEG/WebP drops alpha incorrectly and can
     yield flat gray tiles.
     """
+    # Write to a temporary name and rename: a worker killed mid-write (RAM
+    # emergency, OOM killer, stopped run) must not leave a truncated tile that
+    # --resume would accept as done.
+    tmp_path = f"{path}.tmp{os.getpid()}"
     if fmt in ("jpg", "webp"):
         opaque = QImage(tile.size(), QImage.Format_RGB888)
         opaque.fill(background.rgb())
@@ -666,48 +704,295 @@ def save_tile_image(
         painter.drawImage(0, 0, tile)
         painter.end()
         qt_fmt = "WEBP" if fmt == "webp" else "JPEG"
-        ok = opaque.save(path, qt_fmt, quality)
+        ok = opaque.save(tmp_path, qt_fmt, quality)
     else:
-        ok = tile.save(path, "PNG")
+        ok = tile.save(tmp_path, "PNG")
     if not ok:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
         hint = ""
         if fmt == "webp":
             hint = " (Qt WebP plugin missing? install distro qt imageformats)"
         raise RuntimeError(f"Failed to save tile {path} as {fmt}{hint}")
+    os.replace(tmp_path, path)
 
 
-def render_metatile(
+# Layers per render pass. QGIS gives every layer with opacity < 1, a blend mode
+# or a paint effect its own offscreen image of the full metatile size and frees
+# them only when the job ends: 25 MiB each at 8x8 + gutter 1, and the project
+# has ~100 such layers → ~2.5 GiB per worker. Rendering the layer stack in
+# groups (bottom first, onto the same painter) frees those images after each
+# group; labels follow in a final pass over the labelled layers only. Measured
+# on a dense z20 metatile: pixel-identical output, peak +281 MiB instead of
+# +2660 MiB, slightly faster. 0 renders the whole stack in one job.
+DEFAULT_LAYER_GROUP = 20
+
+_mask_cache: Dict[str, bool] = {}
+_mask_fallback_logged = False
+
+
+def _symbol_uses_masks(symbol) -> bool:
+    if symbol is None:
+        return False
+    for i in range(symbol.symbolLayerCount()):
+        layer = symbol.symbolLayer(i)
+        if layer is None:
+            continue
+        if isinstance(layer, QgsMaskMarkerSymbolLayer):
+            return True
+        masks = layer.masks() if hasattr(layer, "masks") else None
+        if masks:
+            return True
+        if _symbol_uses_masks(layer.subSymbol()):
+            return True
+    return False
+
+
+def layer_uses_masks(layer) -> bool:
+    """True if the layer takes part in selective masking (label or symbol masks).
+
+    Mask images span the whole layer stack, so such projects must render in
+    one job. Cached per layer id.
+    """
+    lid = layer.id()
+    cached = _mask_cache.get(lid)
+    if cached is not None:
+        return cached
+    uses = False
+    if isinstance(layer, QgsVectorLayer):
+        labeling = layer.labeling() if layer.labelsEnabled() else None
+        if labeling is not None:
+            try:
+                for provider in labeling.subProviders():
+                    settings = labeling.settings(provider)
+                    if settings is not None and settings.format().mask().enabled():
+                        uses = True
+                        break
+            except Exception:  # noqa: BLE001 — be conservative on API surprises
+                uses = True
+        renderer = layer.renderer()
+        if not uses and renderer is not None:
+            try:
+                uses = any(
+                    _symbol_uses_masks(sym)
+                    for sym in renderer.symbols(QgsRenderContext())
+                )
+            except Exception:  # noqa: BLE001
+                uses = True
+    _mask_cache[lid] = uses
+    return uses
+
+
+def layer_has_labels(layer) -> bool:
+    """Layers that place labels or diagrams (drawn by the labeling engine)."""
+    if not isinstance(layer, QgsVectorLayer):
+        return False
+    if layer.labelsEnabled() and layer.labeling() is not None:
+        return True
+    return bool(layer.diagramsEnabled())
+
+
+def render_passes(
+    layers: Sequence, layer_group: int, draw_labels: bool
+) -> List[Tuple[list, bool, bool]]:
+    """Render passes as (layers top-first, draw labels, labels only).
+
+    Passes run in list order onto the same image: bottom group first, the
+    labels pass last. Falls back to a single job when grouping is off or a
+    layer uses selective masking.
+    """
+    global _mask_fallback_logged
+    layers = list(layers)
+    if layer_group <= 0 or len(layers) <= layer_group:
+        return [(layers, draw_labels, False)]
+    masked = [layer.name() for layer in layers if layer_uses_masks(layer)]
+    if masked:
+        if not _mask_fallback_logged:
+            _mask_fallback_logged = True
+            log(
+                "WARN",
+                "Selective masking in use ("
+                + ", ".join(masked[:5])
+                + ("…" if len(masked) > 5 else "")
+                + "); rendering each metatile in one job (more memory).",
+            )
+        return [(layers, draw_labels, False)]
+    bottom_up = layers[::-1]
+    passes: List[Tuple[list, bool, bool]] = []
+    for i in range(0, len(bottom_up), layer_group):
+        passes.append((bottom_up[i : i + layer_group][::-1], False, False))
+    if draw_labels:
+        labelled = [layer for layer in layers if layer_has_labels(layer)]
+        if labelled:
+            passes.append((labelled, True, True))
+    return passes
+
+
+def _pass_settings(
     settings_template: QgsMapSettings,
     layers: Sequence,
-    mt: MetaTile,
-    out_dir: str,
-    fmt: str,
-    quality: int,
+    extent_3857: QgsRectangle,
+    size: QSize,
     crs_3857: QgsCoordinateReferenceSystem,
     background: QColor,
     *,
-    before_start=None,
-    after_finish=None,
-    wait_events: bool = False,
-) -> int:
-    extent_3857 = metatile_extent_3857(mt)
-    width_px = mt.render_width_tiles * TILE_SIZE_PX
-    height_px = mt.render_height_tiles * TILE_SIZE_PX
-
+    draw_labels: bool,
+    labels_only: bool,
+) -> QgsMapSettings:
     settings = QgsMapSettings(settings_template)
     settings.setDestinationCrs(crs_3857)
     settings.setLayers(list(layers))
     settings.setExtent(extent_3857)
-    settings.setOutputSize(QSize(width_px, height_px))
+    settings.setOutputSize(size)
     settings.setBackgroundColor(background)
+    settings.setFlag(QgsMapSettings.DrawLabeling, draw_labels)
+    settings.setFlag(Qgis.MapSettingsFlag.SkipSymbolRendering, labels_only)
     # fromMapSettings copies expressionContext() as-is and does not add
     # mapSettingsScope. Without it @map_scale is NULL → label FontOpacity
     # CASE WHEN @map_scale < 2000 … always hits ELSE (full opacity).
     context = QgsExpressionContext(settings.expressionContext())
     context.appendScope(QgsExpressionContextUtils.mapSettingsScope(settings))
     settings.setExpressionContext(context)
+    return settings
 
-    image = QImage(QSize(width_px, height_px), QImage.Format_ARGB32_Premultiplied)
+
+# Renderers that can draw where a layer has no features in the extent.
+_DRAWS_WITHOUT_FEATURES = {"invertedPolygonRenderer"}
+# Upper bound for the presence check. At z19/z20 it takes ~40 ms; on large
+# low-zoom extents it can take seconds, then rendering every layer is cheaper.
+PRESENCE_TIMEOUT_MS = 300
+# Below this zoom the check rarely finishes in time and few layers are empty
+# (benchmark: z17/z18 got slower, z19 −16 %, z20 −40 %), so it is skipped.
+PRESENCE_MIN_ZOOM = 19
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+class LayerPresence:
+    """Which layers have any feature in a metatile's request extent.
+
+    Most layers are empty in a given z19/z20 metatile (e.g. the copies per
+    OSM "layer" value), yet each still costs a query and a render job
+    (measured: 87 % of layer renders empty, 30 % of render time). One batched
+    EXISTS query per metatile finds the non-empty ones. Each layer's request
+    extent is widened exactly like QGIS does (renderer.modifyRequestExtent,
+    for symbols reaching in from outside), so skipping a layer never drops a
+    pixel QGIS would have drawn. Any problem (no psycopg2, no connection,
+    timeout, unsupported layer) falls back to rendering all layers.
+    """
+
+    def __init__(self, layers: Sequence, *, log_info: bool = False) -> None:
+        self.conn = None
+        self.checks: Dict[str, Tuple[str, str, int]] = {}
+        try:
+            import psycopg2  # noqa: PLC0415 — optional dependency
+
+            self._query_canceled = psycopg2.errors.QueryCanceled
+            self.conn = psycopg2.connect(
+                dbname=DB_NAME, user=DB_USER, host=DB_HOST, port=DB_PORT
+            )
+            self.conn.autocommit = True
+            with self.conn.cursor() as cur:
+                cur.execute(f"SET statement_timeout = {int(PRESENCE_TIMEOUT_MS)}")
+        except Exception as exc:  # noqa: BLE001
+            self.conn = None
+            if log_info:
+                log("WARN", f"Empty-layer check disabled ({exc}); rendering all layers.")
+            return
+        for layer in layers:
+            if layer.providerType() != "postgres" or not isinstance(layer, QgsVectorLayer):
+                continue
+            renderer = layer.renderer()
+            if renderer is None or renderer.type() in _DRAWS_WITHOUT_FEATURES:
+                continue
+            uri = QgsDataSourceUri(layer.source())
+            if not uri.table() or not uri.geometryColumn():
+                continue
+            table = f"{_quote_ident(uri.schema() or 'public')}.{_quote_ident(uri.table())}"
+            try:
+                srid = int(uri.srid()) if uri.srid() else 3857
+            except ValueError:
+                srid = 3857
+            where = f" AND ({uri.sql()})" if uri.sql() else ""
+            self.checks[layer.id()] = (
+                f"SELECT 1 FROM {table} WHERE {_quote_ident(uri.geometryColumn())} && ",
+                where,
+                srid,
+            )
+
+    @property
+    def enabled(self) -> bool:
+        return self.conn is not None and bool(self.checks)
+
+    def filter(self, layers: Sequence, settings: QgsMapSettings) -> Optional[list]:
+        """Layers with features (plus all unchecked ones), or None to render all."""
+        if not self.enabled:
+            return None
+        context = QgsRenderContext.fromMapSettings(settings)
+        extent = settings.extent()
+        exprs: List[str] = []
+        index: Dict[str, int] = {}
+        slots: List[Optional[int]] = []
+        for layer in layers:
+            check = self.checks.get(layer.id())
+            if check is None:
+                slots.append(None)
+                continue
+            rect = QgsRectangle(extent)
+            layer.renderer().modifyRequestExtent(rect, context)
+            envelope = (
+                f"ST_MakeEnvelope({rect.xMinimum()!r}, {rect.yMinimum()!r}, "
+                f"{rect.xMaximum()!r}, {rect.yMaximum()!r}, 3857)"
+            )
+            if check[2] != 3857:
+                envelope = f"ST_Transform({envelope}, {check[2]})"
+            expr = f"EXISTS ({check[0]}{envelope}{check[1]})"
+            if expr not in index:
+                index[expr] = len(exprs)
+                exprs.append(expr)
+            slots.append(index[expr])
+        if not exprs:
+            return None
+        try:
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT " + ", ".join(exprs))
+                row = cur.fetchone()
+        except self._query_canceled:
+            return None
+        except Exception:  # noqa: BLE001 — e.g. lost connection: render everything
+            try:
+                self.conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.conn = None
+            return None
+        return [layer for layer, slot in zip(layers, slots) if slot is None or row[slot]]
+
+
+def render_metatile_image(
+    settings_template: QgsMapSettings,
+    layers: Sequence,
+    mt: MetaTile,
+    crs_3857: QgsCoordinateReferenceSystem,
+    background: QColor,
+    *,
+    layer_group: int = DEFAULT_LAYER_GROUP,
+    presence: Optional[LayerPresence] = None,
+    before_start=None,
+    after_finish=None,
+    wait_events: bool = False,
+) -> QImage:
+    """Render the metatile including gutter. Hooks run once per render pass."""
+    extent_3857 = metatile_extent_3857(mt)
+    width_px = mt.render_width_tiles * TILE_SIZE_PX
+    height_px = mt.render_height_tiles * TILE_SIZE_PX
+    size = QSize(width_px, height_px)
+
+    image = QImage(size, QImage.Format_ARGB32_Premultiplied)
     if image.isNull():
         raise RuntimeError(
             f"Failed to allocate render buffer {width_px}×{height_px} px for "
@@ -722,20 +1007,64 @@ def render_metatile(
             f"(z{mt.z} x{mt.rx0}-{mt.rx1} y{mt.ry0}-{mt.ry1})."
         )
     painter.setRenderHint(QPainter.Antialiasing, True)
-    job = QgsMapRendererCustomPainterJob(settings, painter)
-    if before_start is not None:
-        before_start(job)
-    job.start()
-    if wait_events:
-        # Queued layerRendered signals are only delivered if the event loop runs.
-        job.waitForFinishedWithEventLoop()
-    else:
-        job.waitForFinished()
-    if after_finish is not None:
-        after_finish(job)
-    painter.end()
+    draw_labels = settings_template.testFlag(QgsMapSettings.DrawLabeling)
+    transparent = QColor(0, 0, 0, 0)
+    if presence is not None and mt.z >= PRESENCE_MIN_ZOOM:
+        probe = _pass_settings(
+            settings_template,
+            layers,
+            extent_3857,
+            size,
+            crs_3857,
+            background,
+            draw_labels=draw_labels,
+            labels_only=False,
+        )
+        present = presence.filter(layers, probe)
+        if present is not None:
+            layers = present
+    try:
+        for i, (pass_layers, pass_labels, labels_only) in enumerate(
+            render_passes(layers, layer_group, draw_labels)
+        ):
+            # The job paints its background colour first; later passes must
+            # not cover what earlier passes drew.
+            settings = _pass_settings(
+                settings_template,
+                pass_layers,
+                extent_3857,
+                size,
+                crs_3857,
+                background if i == 0 else transparent,
+                draw_labels=pass_labels,
+                labels_only=labels_only,
+            )
+            job = QgsMapRendererCustomPainterJob(settings, painter)
+            if before_start is not None:
+                before_start(job)
+            job.start()
+            if wait_events:
+                # Queued layerRendered signals are only delivered if the event loop runs.
+                job.waitForFinishedWithEventLoop()
+            else:
+                job.waitForFinished()
+            if after_finish is not None:
+                after_finish(job)
+            del job
+    finally:
+        painter.end()
+    return image
 
-    # Write core tiles only; gutter is discarded after render.
+
+def write_metatile_tiles(
+    image: QImage,
+    mt: MetaTile,
+    out_dir: str,
+    fmt: str,
+    quality: int,
+    background: QColor,
+) -> int:
+    """Write the core tiles of a rendered metatile; the gutter is discarded."""
     written = 0
     for ty in range(mt.y0, mt.y1 + 1):
         for tx in range(mt.x0, mt.x1 + 1):
@@ -750,48 +1079,60 @@ def render_metatile(
     return written
 
 
-EMERGENCY_USED = 0.95
-GROW_HEADROOM = 0.90
-MEM_SAMPLE_S = 5.0
-EMERGENCY_COOLDOWN_S = 5.0
-# Successful metatiles at the reduced cap before allowing +1 worker again.
-CEILING_RECOVERY_METAS = 2
-# ...and this long without any pressure, so caps do not flap while RAM is tight.
-RECOVERY_QUIET_S = 30.0
-PSS_WINDOW = 10
-PSS_MIN_SAMPLES = 3
-PSS_GROW_MARGIN = 1.2
-BOOTSTRAP_S = 60.0
+def render_metatile(
+    settings_template: QgsMapSettings,
+    layers: Sequence,
+    mt: MetaTile,
+    out_dir: str,
+    fmt: str,
+    quality: int,
+    crs_3857: QgsCoordinateReferenceSystem,
+    background: QColor,
+    *,
+    layer_group: int = DEFAULT_LAYER_GROUP,
+    presence: Optional[LayerPresence] = None,
+    before_start=None,
+    after_finish=None,
+    wait_events: bool = False,
+) -> int:
+    image = render_metatile_image(
+        settings_template,
+        layers,
+        mt,
+        crs_3857,
+        background,
+        layer_group=layer_group,
+        presence=presence,
+        before_start=before_start,
+        after_finish=after_finish,
+        wait_events=wait_events,
+    )
+    return write_metatile_tiles(image, mt, out_dir, fmt, quality, background)
+
+
 DYNAMIC_JOBS_FALLBACK = 2
-# Swap growth means we are already past physical RAM, even if MemAvailable
-# still looks fine (MemAvailable does not account for swap).
-SWAP_ALARM_BYTES = 256 * 1024 * 1024
-SWAP_WINDOW_S = 60.0
-# Keep samples longer than the plateau we judge, so trimming cannot make the
-# oldest sample younger than the stable period (that made relaxation impossible).
-SWAP_BASELINE_WINDOW_S = 360.0
-SWAP_BASELINE_STABLE_S = 300.0
-# Ignore page-sized jitter: only a clear climb over the last window counts.
-SWAP_GROW_STEP_BYTES = SWAP_ALARM_BYTES // 4
-# Smallest metatile core the dynamic cap may fall back to. Gutter overhead
-# grows as cores shrink: 1.6x at 8, 2.3x at 4, 4x at 2 (with gutter 1).
+# Smallest metatile core the governor may fall back to with a single worker.
+# Gutter overhead grows as cores shrink: 1.6x at 8, 2.3x at 4, 4x at 2 (gutter 1).
 MIN_METATILE = 2
-# Recycle workers to bound QGIS/GDAL cache growth and heap fragmentation.
-# Profiling showed the multi-GiB spikes were one shapeburst raster per metatile
-# (clipped in localize_shapeburst_layers), not a cache that grew across tiles,
-# so this bound stays at 20.
-WORKER_MAX_METAS = 20
+# Worker recycling. After each metatile a worker calls malloc_trim(0): glibc
+# otherwise keeps freed heap (measured: +258 MiB over 14 z20 metatiles without,
+# a flat ~765 MiB with trim). So a worker is replaced only when its RSS after a
+# metatile has grown this much over its RSS right after loading the project,
+# or after WORKER_MAX_METAS metatiles; the replacement loads the project while
+# the old worker keeps rendering.
+WORKER_RECYCLE_GROWTH = 512 * 1024 * 1024
+WORKER_MAX_METAS = 150
+# Without malloc_trim (non-glibc platforms) freed heap is not returned: recycle often.
+WORKER_MAX_METAS_NO_TRIM = 20
 WORKER_OOM_SCORE_ADJ = 700
 # Wait this long before treating an exited worker as crashed, so results
 # still travelling through the queue can be accounted for first.
 DEAD_GRACE_S = 2.0
-# With no worker running we are not the cause of the pressure, so shrink the
-# work and eventually start one anyway instead of stalling forever.
-NO_WORKER_SHRINK_S = 30.0
-NO_WORKER_FORCE_S = 120.0
 # Last resort: bail out instead of spinning if all bookkeeping is empty but
 # tiles are still missing.
 STUCK_TIMEOUT_S = 120.0
+# How often a worker samples its own RSS while rendering (peak per metatile).
+WORKER_RSS_SAMPLE_S = 0.1
 _WORKER_SENTINEL = None
 
 
@@ -811,367 +1152,27 @@ def parse_jobs_arg(value: str):
     return n
 
 
-def _meminfo_kb(text: str, key: str) -> Optional[int]:
-    for line in text.splitlines():
-        if not line.startswith(key):
+_PARTIAL_TILE_RE = re.compile(r"\.(?:webp|png|jpg)\.tmp\d+$")
+
+
+def remove_partial_tiles(out_dir: str, zmin: int, zmax: int) -> int:
+    """Delete temp files left by workers killed while saving (see save_tile_image)."""
+    removed = 0
+    for z in range(zmin, zmax + 1):
+        zdir = os.path.join(out_dir, str(z))
+        if not os.path.isdir(zdir):
             continue
-        if len(line) > len(key) and line[len(key)] not in " \t":
-            continue
-        parts = line.split()
-        if len(parts) >= 2:
-            try:
-                return int(parts[1])
-            except ValueError:
-                return None
-    return None
-
-
-def _swap_bytes_darwin() -> Tuple[int, int]:
-    """(swap_total, swap_free) from sysctl vm.swapusage; zeros if unavailable."""
-    try:
-        out = subprocess.check_output(
-            ["sysctl", "-n", "vm.swapusage"], text=True
-        )
-    except Exception:  # noqa: BLE001
-        return 0, 0
-    units = {"b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "t": 1024**4}
-
-    def field(name: str) -> int:
-        m = re.search(rf"{name}\s*=\s*([\d.]+)([BKMGT])", out, re.I)
-        if not m:
-            return 0
-        return int(float(m.group(1)) * units[m.group(2).lower()])
-
-    return field("total"), field("free")
-
-
-def mem_bytes() -> Optional[Tuple[int, int, int, int]]:
-    """(total, available, swap_total, swap_free) bytes, or None if unmeasurable."""
-    plat = sys.platform
-    try:
-        if plat.startswith("linux"):
-            with open("/proc/meminfo", encoding="utf-8") as fh:
-                text = fh.read()
-            total_kb = _meminfo_kb(text, "MemTotal:")
-            avail_kb = _meminfo_kb(text, "MemAvailable:")
-            swap_total_kb = _meminfo_kb(text, "SwapTotal:") or 0
-            swap_free_kb = _meminfo_kb(text, "SwapFree:") or 0
-            if total_kb and avail_kb is not None:
-                return (
-                    total_kb * 1024,
-                    avail_kb * 1024,
-                    swap_total_kb * 1024,
-                    swap_free_kb * 1024,
-                )
-            return None
-        if plat == "darwin":
-            total_b = int(
-                subprocess.check_output(
-                    ["sysctl", "-n", "hw.memsize"], text=True
-                ).strip()
-            )
-            vm = subprocess.check_output(["vm_stat"], text=True)
-            page_size = 4096
-            pages = {}
-            for line in vm.splitlines():
-                lower = line.lower()
-                if "page size of" in lower:
-                    m = re.search(r"(\d+)\s+bytes", line, re.I)
-                    if m:
-                        page_size = int(m.group(1))
-                    continue
-                if ":" not in line:
-                    continue
-                key, rest = line.split(":", 1)
-                num = rest.strip().rstrip(".")
-                num = num.replace(",", "").replace(".", "")
-                try:
-                    pages[key.strip().lower()] = int(num)
-                except ValueError:
-                    continue
-            free = (
-                pages.get("pages free", 0)
-                + pages.get("pages inactive", 0)
-                + pages.get("pages speculative", 0)
-                + pages.get("pages purgeable", 0)
-            )
-            avail = free * page_size
-            if total_b > 0:
-                swap_total, swap_free = _swap_bytes_darwin()
-                return total_b, avail, swap_total, swap_free
-            return None
-        if plat.startswith("win"):
-            class MEMORYSTATUSEX(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
-
-            stat = MEMORYSTATUSEX()
-            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                return None
-            total = int(stat.ullTotalPhys)
-            avail = int(stat.ullAvailPhys)
-            # Commit charge minus physical is the pagefile part.
-            swap_total = max(0, int(stat.ullTotalPageFile) - total)
-            swap_free = min(swap_total, max(0, int(stat.ullAvailPageFile) - avail))
-            return total, avail, swap_total, swap_free
-    except Exception:  # noqa: BLE001
-        return None
-    return None
-
-
-def mem_used_fraction() -> Optional[float]:
-    """Return 1 - available/total, or None if RAM cannot be measured."""
-    info = mem_bytes()
-    if info is None:
-        return None
-    total, avail = info[0], info[1]
-    if total <= 0:
-        return None
-    return max(0.0, min(1.0, 1.0 - avail / total))
-
-
-def process_pss_bytes(pid: int) -> Optional[int]:
-    """Peak-relevant process weight: PSS on Linux, RSS elsewhere."""
-    if pid <= 0:
-        return None
-    plat = sys.platform
-    try:
-        if plat.startswith("linux"):
-            try:
-                with open(f"/proc/{pid}/smaps_rollup", encoding="utf-8") as fh:
-                    text = fh.read()
-                pss_kb = _meminfo_kb(text, "Pss:")
-                if pss_kb is not None:
-                    return pss_kb * 1024
-            except FileNotFoundError:
-                pass
-            with open(f"/proc/{pid}/status", encoding="utf-8") as fh:
-                text = fh.read()
-            rss_kb = _meminfo_kb(text, "VmRSS:")
-            if rss_kb is not None:
-                return rss_kb * 1024
-            return None
-        if plat == "darwin":
-            out = subprocess.check_output(
-                ["ps", "-o", "rss=", "-p", str(pid)], text=True
-            ).strip()
-            if not out:
-                return None
-            return int(out.split()[0]) * 1024
-        if plat.startswith("win"):
-            PROCESS_QUERY_INFORMATION = 0x0400
-            PROCESS_VM_READ = 0x0010
-            handle = ctypes.windll.kernel32.OpenProcess(
-                PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid
-            )
-            if not handle:
-                return None
-            try:
-
-                class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
-                    _fields_ = [
-                        ("cb", ctypes.c_ulong),
-                        ("PageFaultCount", ctypes.c_ulong),
-                        ("PeakWorkingSetSize", ctypes.c_size_t),
-                        ("WorkingSetSize", ctypes.c_size_t),
-                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                        ("PagefileUsage", ctypes.c_size_t),
-                        ("PeakPagefileUsage", ctypes.c_size_t),
-                        ("PrivateUsage", ctypes.c_size_t),
-                    ]
-
-                counters = PROCESS_MEMORY_COUNTERS_EX()
-                counters.cb = ctypes.sizeof(counters)
-                ok = ctypes.windll.psapi.GetProcessMemoryInfo(
-                    handle, ctypes.byref(counters), counters.cb
-                )
-                if not ok:
-                    return None
-                return int(counters.WorkingSetSize)
-            finally:
-                ctypes.windll.kernel32.CloseHandle(handle)
-    except Exception:  # noqa: BLE001
-        return None
-    return None
-
-
-def format_mib(n: int) -> str:
-    return f"{n / (1024 * 1024):.0f} MiB"
-
-
-@dataclass
-class MemController:
-    warned: bool = False
-    last_total: Optional[int] = None
-    last_avail: Optional[int] = None
-    last_swap_used: Optional[int] = None
-    swap_baseline: Optional[int] = None
-    swap_samples: deque = field(default_factory=deque)
-    swap_block_logged_at: float = 0.0
-
-    def note_swap(self, swap_used: int, now: float) -> None:
-        """Record one swap sample and relax the baseline on a long plateau."""
-        self.last_swap_used = swap_used
-        if self.swap_baseline is None:
-            self.swap_baseline = swap_used
-        self.swap_samples.append((now, swap_used))
-        cutoff = now - SWAP_BASELINE_WINDOW_S
-        while self.swap_samples and self.swap_samples[0][0] < cutoff:
-            self.swap_samples.popleft()
-        self._relax_baseline(now)
-
-    def sample(self, now: Optional[float] = None) -> Optional[float]:
-        if now is None:
-            now = time.time()
-        info = mem_bytes()
-        if info is None:
-            return None
-        total, avail, swap_total, swap_free = info
-        self.last_total = total
-        self.last_avail = avail
-        if swap_total > 0:
-            self.note_swap(max(0, swap_total - swap_free), now)
-        if total <= 0:
-            return None
-        return max(0.0, min(1.0, 1.0 - avail / total))
-
-    def _value_before(self, age_s: float, now: float) -> Optional[int]:
-        cutoff = now - age_s
-        older = [v for t, v in self.swap_samples if t <= cutoff]
-        return older[-1] if older else None
-
-    def _relax_baseline(self, now: float) -> None:
-        """Accept a plateau as the new normal so old spikes stop blocking growth.
-
-        Samples are retained for SWAP_BASELINE_WINDOW_S. The plateau is only
-        the last SWAP_BASELINE_STABLE_S of that window, so the check does not
-        require the oldest retained sample to be older than the stable period.
-        """
-        if len(self.swap_samples) < 2:
-            return
-        stable_from = now - SWAP_BASELINE_STABLE_S
-        if self.swap_samples[0][0] > stable_from:
-            return
-        values = [v for t, v in self.swap_samples if t >= stable_from]
-        if len(values) < 2:
-            return
-        if max(values) - min(values) <= SWAP_ALARM_BYTES:
-            self.swap_baseline = min(values)
-
-    def swap_growth(self) -> int:
-        """Bytes of swap added since the baseline (0 if none or unmeasured)."""
-        if self.last_swap_used is None or self.swap_baseline is None:
-            return 0
-        return max(0, self.last_swap_used - self.swap_baseline)
-
-    def swap_growing(self, now: Optional[float] = None) -> bool:
-        """True while swap keeps climbing well above the baseline.
-
-        A flat plateau, or jitter smaller than SWAP_GROW_STEP_BYTES over
-        SWAP_WINDOW_S, does not count. Missing history does not count either.
-        """
-        if self.swap_growth() <= SWAP_ALARM_BYTES:
-            return False
-        if now is None:
-            now = time.time()
-        earlier = self._value_before(SWAP_WINDOW_S, now)
-        if earlier is None:
-            return False
-        return (self.last_swap_used or 0) - earlier >= SWAP_GROW_STEP_BYTES
-
-
-def metatile_cost_key(mt: MetaTile) -> Tuple[int, int]:
-    """Cost bucket: zoom plus core edge length, since both drive memory use."""
-    return mt.z, max(mt.width_tiles, mt.height_tiles)
-
-
-@dataclass
-class WorkerCostTracker:
-    """Peak process weight per in-flight pid; median of the last N metatiles per bucket."""
-
-    peaks: Dict[int, int] = field(default_factory=dict)
-    by_key: Dict[Tuple[int, int], deque] = field(default_factory=dict)
-
-    def begin(self, pid: int) -> None:
-        self.peaks[pid] = 0
-        self.sample(pid)
-
-    def sample(self, pid: int) -> None:
-        pss = process_pss_bytes(pid)
-        if pss is None:
-            return
-        self.peaks[pid] = max(self.peaks.get(pid, 0), pss)
-
-    def sample_all(self, pids: Sequence[int]) -> None:
-        for pid in pids:
-            self.sample(pid)
-
-    def _record(self, key: Tuple[int, int], peak: int) -> None:
-        if peak <= 0:
-            return
-        bucket = self.by_key.setdefault(key, deque(maxlen=PSS_WINDOW))
-        bucket.append(peak)
-
-    def finish(self, pid: int, key: Optional[Tuple[int, int]]) -> Optional[int]:
-        peak = self.peaks.pop(pid, None)
-        if peak and key is not None:
-            self._record(key, peak)
-        return peak
-
-    def abort(self, pid: int, key: Optional[Tuple[int, int]]) -> None:
-        self.finish(pid, key)
-
-    def median_for(self, key: Tuple[int, int]) -> Optional[int]:
-        bucket = self.by_key.get(key)
-        if not bucket or len(bucket) < PSS_MIN_SAMPLES:
-            return None
-        return int(statistics.median(bucket))
-
-    def has_any_median(self) -> bool:
-        return any(len(b) >= PSS_MIN_SAMPLES for b in self.by_key.values())
-
-    def max_observed(self) -> Optional[int]:
-        vals = [v for v in self.peaks.values() if v]
-        for bucket in self.by_key.values():
-            vals.extend(bucket)
-        return max(vals) if vals else None
-
-
-def decide_target_jobs(
-    *,
-    used: Optional[float],
-    available: Optional[int],
-    total: Optional[int],
-    median_pss: Optional[int],
-    current: int,
-    max_jobs: int,
-) -> int:
-    """Grow by 1 if another median-cost worker still fits under GROW_HEADROOM."""
-    if used is None or current >= max_jobs:
-        return current
-    if (
-        median_pss
-        and available is not None
-        and total
-        and total > 0
-    ):
-        room = available - (1.0 - GROW_HEADROOM) * total
-        if room > PSS_GROW_MARGIN * median_pss:
-            return current + 1
-    return current
+        for xdir in os.scandir(zdir):
+            if not xdir.is_dir():
+                continue
+            for entry in os.scandir(xdir.path):
+                if _PARTIAL_TILE_RE.search(entry.name):
+                    try:
+                        os.remove(entry.path)
+                        removed += 1
+                    except OSError:
+                        pass
+    return removed
 
 
 def metatile_tiles_present(mt: MetaTile, out_dir: str, fmt: str) -> bool:
@@ -1266,7 +1267,7 @@ def collect_metatiles(
     ymax: float,
     zmin: int,
     zmax: int,
-    metatile: int,
+    metatile: "MetatileSizes | int",
     gutter: int,
     *,
     inside: bool = False,
@@ -1276,6 +1277,7 @@ def collect_metatiles(
     With inside=True only tiles fully contained in the bbox are kept. Edge
     metatiles shrink to that core; their gutter is still rendered and discarded.
     """
+    sizes = MetatileSizes.parse(metatile)
     metas: List[MetaTile] = []
     total_tiles = 0
     for z in range(zmin, zmax + 1):
@@ -1297,7 +1299,7 @@ def collect_metatiles(
                 )
         else:
             tr = tile_range_for_bbox(xmin, ymin, xmax, ymax, z)
-        zoom_metas = iter_metatiles(tr, z, metatile, gutter)
+        zoom_metas = iter_metatiles(tr, z, sizes.at(z), gutter)
         metas.extend(zoom_metas)
         total_tiles += sum(m.tile_count for m in zoom_metas)
     return hilbert_sort_metatiles(metas), total_tiles
@@ -1417,6 +1419,47 @@ def init_render_context(
 _worker: Dict[str, Any] = {}
 
 
+def _load_malloc_trim():
+    """glibc malloc_trim, or None (musl, macOS, Windows)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        func = ctypes.CDLL("libc.so.6").malloc_trim
+    except (OSError, AttributeError):
+        return None
+    func.argtypes = [ctypes.c_size_t]
+    func.restype = ctypes.c_int
+    return func
+
+
+def worker_max_metas() -> int:
+    return WORKER_MAX_METAS if _load_malloc_trim() is not None else WORKER_MAX_METAS_NO_TRIM
+
+
+class RenderInterrupted(Exception):
+    """Raised when SIGINT/SIGTERM/SIGHUP stops a render; carries progress."""
+
+    def __init__(self, done_tiles: int, total_tiles: int) -> None:
+        super().__init__("Interrupted")
+        self.done_tiles = done_tiles
+        self.total_tiles = total_tiles
+
+
+def _raise_keyboard_interrupt(signum, _frame) -> None:
+    raise KeyboardInterrupt(signal.Signals(signum).name)
+
+
+def install_stop_signal_handlers() -> None:
+    """Turn SIGTERM/SIGHUP into KeyboardInterrupt so the render can clean up."""
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _raise_keyboard_interrupt)
+            except (OSError, ValueError):
+                pass
+
+
 def _worker_atexit() -> None:
     app = _worker.get("app")
     if app is not None:
@@ -1454,22 +1497,73 @@ def _init_worker(cfg: dict) -> None:
     _worker["out"] = cfg["out"]
     _worker["fmt"] = cfg["fmt"]
     _worker["quality"] = cfg["quality"]
+    _worker["layer_group"] = cfg.get("layer_group", DEFAULT_LAYER_GROUP)
+    _worker["presence"] = (
+        LayerPresence(ctx.layers) if cfg.get("skip_empty", True) else None
+    )
     atexit.register(_worker_atexit)
+
+
+_PAGE_SIZE = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+
+
+def _self_rss() -> Optional[int]:
+    """Resident set size of this process (Linux), cheap enough for 10 Hz sampling."""
+    try:
+        with open("/proc/self/statm", encoding="ascii") as fh:
+            return int(fh.read().split()[1]) * _PAGE_SIZE
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class _RssPeak:
+    """Track this process' peak RSS while one metatile renders."""
+
+    def __init__(self) -> None:
+        self.start = 0
+        self.peak = 0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def __enter__(self) -> "_RssPeak":
+        self.start = _self_rss() or 0
+        self.peak = self.start
+        if self.start:
+            self._thread = threading.Thread(target=self._run, name="rss-peak", daemon=True)
+            self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        while not self._stop.wait(WORKER_RSS_SAMPLE_S):
+            rss = _self_rss()
+            if rss and rss > self.peak:
+                self.peak = rss
+
+    def __exit__(self, *_exc) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+        rss = _self_rss()
+        if rss and rss > self.peak:
+            self.peak = rss
 
 
 def _worker_render_metatile(mt: MetaTile) -> dict:
     try:
         ctx: RenderContext = _worker["ctx"]
-        written = render_metatile(
-            ctx.base_settings,
-            ctx.layers,
-            mt,
-            _worker["out"],
-            _worker["fmt"],
-            _worker["quality"],
-            ctx.crs_3857,
-            ctx.background,
-        )
+        with _RssPeak() as rss:
+            written = render_metatile(
+                ctx.base_settings,
+                ctx.layers,
+                mt,
+                _worker["out"],
+                _worker["fmt"],
+                _worker["quality"],
+                ctx.crs_3857,
+                ctx.background,
+                layer_group=_worker["layer_group"],
+                presence=_worker["presence"],
+            )
         return {
             "type": "done",
             "ok": True,
@@ -1478,6 +1572,8 @@ def _worker_render_metatile(mt: MetaTile) -> dict:
             "z": mt.z,
             "tile_count": mt.tile_count,
             "written": written,
+            "rss_start": rss.start,
+            "rss_peak": rss.peak,
         }
     except Exception as exc:  # noqa: BLE001 — send message back to parent
         return {
@@ -1502,7 +1598,9 @@ def _mt_label(mt: MetaTile) -> str:
     return f"z{mt.z} x{mt.x0}-{mt.x1} y{mt.y0}-{mt.y1}"
 
 
-def _worker_main(cfg, task_queue, result_queue, retire_n, stop_event, current_jobs) -> None:
+def _worker_main(
+    cfg, task_queue, result_queue, retire_n, stop_event, current_jobs, retire_pids
+) -> None:
     try:
         _init_worker(cfg)
     except Exception as exc:  # noqa: BLE001
@@ -1517,10 +1615,25 @@ def _worker_main(cfg, task_queue, result_queue, retire_n, stop_event, current_jo
         )
         return
     pid = os.getpid()
+    trim = _load_malloc_trim()
+    if trim is not None:
+        trim(0)
+    result_queue.put({"type": "ready", "pid": pid, "rss": _self_rss()})
     rendered = 0
+    # Safety net only; the parent recycles workers (see WORKER_RECYCLE_GROWTH).
+    hard_cap = 2 * worker_max_metas()
+
+    def told_to_retire() -> bool:
+        if _should_retire(retire_n):
+            return True
+        try:
+            return bool(retire_pids.get(pid))
+        except Exception:  # noqa: BLE001 — manager gone: parent is shutting down
+            return True
+
     try:
         while not stop_event.is_set():
-            if _should_retire(retire_n):
+            if told_to_retire():
                 break
             try:
                 mt = task_queue.get(timeout=0.5)
@@ -1537,13 +1650,14 @@ def _worker_main(cfg, task_queue, result_queue, retire_n, stop_event, current_jo
                 result = _worker_render_metatile(mt)
             finally:
                 current_jobs.pop(pid, None)
+            if trim is not None:
+                trim(0)  # hand freed heap back to the OS
+            rendered += 1
+            result["rss_after"] = _self_rss()
+            result["rendered"] = rendered
             result_queue.put(result)
             task_queue.task_done()
-            rendered += 1
-            if rendered >= WORKER_MAX_METAS:
-                # Recycle: QGIS/GDAL caches and heap fragmentation only grow.
-                break
-            if _should_retire(retire_n):
+            if rendered >= hard_cap or told_to_retire():
                 break
     finally:
         current_jobs.pop(pid, None)
@@ -1555,58 +1669,38 @@ def _alive_workers(workers: list) -> list:
 
 
 def _start_worker(
-    ctx_mp, cfg, task_queue, result_queue, retire_n, stop_event, workers, current_jobs
+    ctx_mp,
+    cfg,
+    task_queue,
+    result_queue,
+    retire_n,
+    stop_event,
+    workers,
+    current_jobs,
+    retire_pids,
 ):
     proc = ctx_mp.Process(
         target=_worker_main,
-        args=(cfg, task_queue, result_queue, retire_n, stop_event, current_jobs),
+        args=(cfg, task_queue, result_queue, retire_n, stop_event, current_jobs, retire_pids),
         name=f"srk-tile-{len(workers)}",
     )
     proc.start()
     workers.append(proc)
 
 
-def _pick_emergency_victim(workers, in_flight, current_jobs):
-    """Youngest in-flight worker, or the most recently started idle process."""
-    alive = _alive_workers(workers)
-    if not alive:
-        return None, None
-    candidates = []
-    for proc in alive:
-        pid = proc.pid
-        if pid in in_flight:
-            started, mt, _ = in_flight[pid]
-            candidates.append((started, proc, mt))
-        elif pid in current_jobs:
-            candidates.append((time.time(), proc, current_jobs[pid]))
-    if candidates:
-        _started, proc, mt = max(candidates, key=lambda item: item[0])
-        return proc, mt
-    return alive[-1], None
-
-
-def _emergency_kill_worker(proc, workers, in_flight, killed_pids, current_jobs) -> None:
-    """Kill a worker; the caller re-queues its metatile."""
-    pid = proc.pid
-    if pid is not None:
-        killed_pids.add(pid)
-        in_flight.pop(pid, None)
-        try:
-            current_jobs.pop(pid, None)
-        except Exception:  # noqa: BLE001
-            pass
-    if proc.is_alive():
-        proc.kill()
-        proc.join(timeout=5)
-        if proc.is_alive():
-            proc.terminate()
-            proc.join(timeout=2)
-    if proc in workers:
-        workers.remove(proc)
-
-
-def _stop_pool(workers, stop_event, task_queue) -> None:
+def _stop_pool(workers, stop_event, task_queue, *, now: bool = False) -> None:
+    """Stop all workers; with now=True (interrupted run) do not wait for metatiles."""
     stop_event.set()
+    if now:
+        for proc in workers:
+            if proc.is_alive():
+                proc.terminate()
+        for proc in workers:
+            proc.join(timeout=5)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout=2)
+        return
     for _ in list(workers):
         try:
             task_queue.put_nowait(_WORKER_SENTINEL)
@@ -1628,6 +1722,9 @@ def render_sequential(
     zmax: int,
     total_tiles: int,
     expected: Dict[int, Tuple[int, int]],
+    layer_group: int = DEFAULT_LAYER_GROUP,
+    reduced: Optional[ReducedMetatiles] = None,
+    presence: Optional[LayerPresence] = None,
 ) -> int:
     start = time.time()
     done_tiles = 0
@@ -1646,8 +1743,12 @@ def render_sequential(
                 quality,
                 ctx.crs_3857,
                 ctx.background,
+                layer_group=layer_group,
+                presence=presence,
             )
             written_total += written
+            if reduced is not None:
+                reduced.resolve(mt)
             done_tiles += mt.tile_count
             done_metas += 1
             now = time.time()
@@ -1665,8 +1766,23 @@ def render_sequential(
             if finished_z is not None:
                 tracker.log_if_done(finished_z)
         return written_total
+    except KeyboardInterrupt:
+        raise RenderInterrupted(done_tiles, total_tiles) from None
     finally:
         finish_progress_line()
+        if reduced is not None:
+            reduced.save()
+
+
+@dataclass
+class _Running:
+    mt: MetaTile
+    since: float
+    start_pss: int
+
+
+def _metatile_size(mt: MetaTile) -> int:
+    return max(mt.width_tiles, mt.height_tiles)
 
 
 def render_parallel(
@@ -1679,35 +1795,50 @@ def render_parallel(
     zmax: int,
     total_tiles: int,
     expected: Dict[int, Tuple[int, int]],
-    metatile: int,
+    metatile: "MetatileSizes | int",
     gutter: int,
+    reduced: Optional[ReducedMetatiles] = None,
 ) -> int:
+    """Render metatiles in worker processes.
+
+    Fixed mode keeps initial_jobs workers busy. Dynamic mode asks a
+    MemoryGovernor (render/render_control.py) once per tick how many
+    metatiles may run, whether to start, retire or stop a worker, and which
+    metatile size to hand out.
+    """
     start = time.time()
     done_tiles = 0
     done_metas = 0
     written_total = 0
     tracker = ZoomTracker(expected=expected)
-    mem = MemController()
-    cost = WorkerCostTracker()
-    last_ctrl = 0.0
-    last_key: Optional[Tuple[int, int]] = None
-    last_bootstrap = start
-    emergency_until = 0.0
-    emergency_ever = False
-    # Work waits on the parent side; the task queue stays shallow so a reduced
-    # metatile cap takes effect on the very next dispatch.
     pending: deque = deque(metas)
-    queued = 0
-    in_flight: Dict[int, Tuple[float, MetaTile, Any]] = {}
+    queued = 0  # put on task_queue, "started" not yet received
+    workers: list = []
+    ready: set = set()
+    running: Dict[int, _Running] = {}
+    pss_now: Dict[int, int] = {}
     done_ids: set = set()
     killed_pids: set = set()
     dead_seen: Dict[int, float] = {}
-    job_ceiling = max_jobs
-    size_cap = max(MIN_METATILE, metatile)
-    stable_metas = 0
-    last_pressure = 0.0
+    interrupted = False
+    sizes = MetatileSizes.parse(metatile)
+    size_cap = max(MIN_METATILE, sizes.max)
+    zmin = min((mt.z for mt in metas), default=0)
+    size_label = sizes.describe(zmin, zmax)
     idle_since: Optional[float] = None
-    logged_last_worker = False
+    estimator = PeakEstimator(gutter=gutter)
+    governor = (
+        MemoryGovernor(
+            max_jobs=max_jobs,
+            metatile=sizes,
+            min_metatile=MIN_METATILE,
+            estimator=estimator,
+        )
+        if dynamic
+        else None
+    )
+    meter = PressureMeter()
+    fixed_target = max(1, min(initial_jobs, max_jobs, len(metas)))
     ctx_mp = multiprocessing.get_context("spawn")
     manager = ctx_mp.Manager()
     current_jobs = manager.dict()
@@ -1715,88 +1846,120 @@ def render_parallel(
     result_queue = ctx_mp.Queue()
     retire_n = ctx_mp.Value("i", 0)
     stop_event = ctx_mp.Event()
-    workers: list = []
-    target = max(1, min(initial_jobs, max_jobs, len(metas)))
+    retire_pids = manager.dict()  # pid → 1: this worker retires after its metatile
+    ready_rss: Dict[int, int] = {}
+    recycling: set = set()
+    recycle_wait: deque = deque()  # old workers waiting for a ready replacement
+    replacement_pid: Optional[int] = None  # at most one replacement loads at a time
+    max_metas = worker_max_metas()
+    last_level = "ok"
+    originals = {_meta_key(mt) for mt in metas}
 
-    def spawn_one() -> None:
-        _start_worker(
-            ctx_mp,
-            cfg,
-            task_queue,
-            result_queue,
-            retire_n,
-            stop_event,
-            workers,
-            current_jobs,
+    def spawn(n: int) -> None:
+        for _ in range(n):
+            _start_worker(
+                ctx_mp,
+                cfg,
+                task_queue,
+                result_queue,
+                retire_n,
+                stop_event,
+                workers,
+                current_jobs,
+                retire_pids,
+            )
+
+    def is_alive(pid: int) -> bool:
+        return any(p.pid == pid and p.is_alive() for p in workers)
+
+    def maybe_recycle(pid: int, result: dict) -> None:
+        """Replace a worker whose memory grew too much or that rendered enough."""
+        if pid in recycling:
+            return
+        count = int(result.get("rendered") or 0)
+        rss_after = result.get("rss_after")
+        base = ready_rss.get(pid)
+        grown = int(rss_after) - base if rss_after and base else 0
+        if count < max_metas and grown <= WORKER_RECYCLE_GROWTH:
+            return
+        recycling.add(pid)
+        why = (
+            f"RSS +{format_mib(grown)} since start"
+            if grown > WORKER_RECYCLE_GROWTH
+            else f"{count} metatiles"
         )
+        if (pending or queued) and last_level == "ok":
+            # The replacement loads the project while this worker keeps
+            # rendering. One replacement at a time keeps the extra memory and
+            # CPU of loading bounded; other candidates wait in line.
+            recycle_wait.append(pid)
+            finish_progress_line()
+            log("INFO", f"Recycling worker pid={pid} ({why}); it keeps rendering until a replacement is ready")
+            start_replacement()
+        else:
+            retire_pids[pid] = 1
 
-    def note_stable_metatile() -> None:
-        """Undo memory penalties after a stretch without pressure."""
-        nonlocal job_ceiling, stable_metas, size_cap
-        if not dynamic:
+    def start_replacement() -> None:
+        nonlocal replacement_pid
+        if replacement_pid is not None and is_alive(replacement_pid):
             return
-        stable_metas += 1
-        if stable_metas < CEILING_RECOVERY_METAS:
-            return
-        if time.time() - last_pressure < RECOVERY_QUIET_S:
-            # Keep the penalty: pressure was seen only moments ago.
-            return
-        stable_metas = 0
-        if size_cap < metatile:
-            size_cap = min(metatile, size_cap * 2)
-            log(
-                "INFO",
-                f"RAM stable for {CEILING_RECOVERY_METAS} metatiles; "
-                f"raising metatile cap to {size_cap}x{size_cap}",
-            )
-        elif job_ceiling < max_jobs:
-            job_ceiling += 1
-            log(
-                "INFO",
-                f"RAM stable for {CEILING_RECOVERY_METAS} metatiles; "
-                f"raising job cap to {job_ceiling}",
-            )
-
-    def meta_total_estimate() -> int:
-        return done_metas + len(pending) + queued + len(in_flight)
+        replacement_pid = None
+        while recycle_wait and not is_alive(recycle_wait[0]):
+            recycle_wait.popleft()
+        if recycle_wait and (pending or queued):
+            spawn(1)
+            replacement_pid = workers[-1].pid
 
     def work_left() -> bool:
         if done_tiles >= total_tiles:
             return False
-        return bool(pending) or queued > 0 or bool(in_flight)
+        return bool(pending) or queued > 0 or bool(running)
 
     def apply_result(result: dict) -> None:
-        nonlocal done_tiles, done_metas, written_total, last_ctrl, last_key
-        nonlocal queued
+        nonlocal done_tiles, done_metas, written_total, queued, replacement_pid
         kind = result.get("type", "done")
         pid = result.get("pid")
+        if kind == "ready":
+            if pid is not None and pid not in killed_pids:
+                ready.add(pid)
+                if result.get("rss"):
+                    ready_rss[pid] = int(result["rss"])
+                base = process_pss_bytes(pid) or result.get("rss")
+                if base:
+                    estimator.record_base(int(base))
+                if pid == replacement_pid:
+                    replacement_pid = None
+                    while recycle_wait:
+                        old = recycle_wait.popleft()
+                        if is_alive(old):
+                            retire_pids[old] = 1
+                            break
+                    start_replacement()
+            return
         if kind == "started":
-            mt = result.get("mt")
             queued = max(0, queued - 1)
+            mt = result.get("mt")
             if pid is None or mt is None or pid in killed_pids:
                 return
-            proc = next((p for p in workers if p.pid == pid), None)
-            if proc is not None:
-                in_flight[pid] = (time.time(), mt, proc)
-                cost.begin(pid)
+            ready.add(pid)
+            running[pid] = _Running(mt, time.time(), process_pss_bytes(pid) or 0)
             return
 
         if pid is not None:
-            in_flight.pop(pid, None)
+            running.pop(pid, None)
             if pid in killed_pids:
-                cost.peaks.pop(pid, None)
                 return
-
         if not result.get("ok"):
             raise RuntimeError(result.get("error") or "Worker failed")
-
         mt = result.get("mt")
-        key = metatile_cost_key(mt) if mt is not None else None
         if pid is not None:
-            cost.finish(pid, key)
-        if key is not None:
-            last_key = key
+            maybe_recycle(pid, result)
         if mt is not None:
+            peak, base = result.get("rss_peak"), result.get("rss_start")
+            if peak and base:
+                estimator.record(mt.z, _metatile_size(mt), int(peak) - int(base))
+            if reduced is not None and _meta_key(mt) in originals:
+                reduced.resolve(mt)  # rendered at full size
             mt_id = (mt.z, mt.x0, mt.x1, mt.y0, mt.y1)
             if mt_id in done_ids:
                 # A re-queued metatile whose original result arrived late.
@@ -1808,23 +1971,20 @@ def render_parallel(
         done_tiles += tile_count
         done_metas += 1
         now = time.time()
-        jobs_n = len(_alive_workers(workers))
-        finished_z = tracker.add(z, tile_count, now, max(1, jobs_n))
+        jobs_n = max(1, len(_alive_workers(workers)))
+        finished_z = tracker.add(z, tile_count, now, jobs_n)
         print_progress(
             zoom=z,
             zmax=zmax,
             meta_done=done_metas,
-            meta_total=max(done_metas, meta_total_estimate()),
+            meta_total=done_metas + len(pending) + queued + len(running),
             done_tiles=done_tiles,
             total_tiles=total_tiles,
             elapsed=now - start,
-            jobs=max(1, jobs_n),
+            jobs=jobs_n,
         )
         if finished_z is not None:
             tracker.log_if_done(finished_z)
-        note_stable_metatile()
-        if dynamic:
-            last_ctrl = min(last_ctrl, now - MEM_SAMPLE_S)
 
     def drain_results(*, block_s: Optional[float] = None) -> bool:
         got = False
@@ -1842,359 +2002,183 @@ def render_parallel(
                 break
         return got
 
-    def feed_queue() -> None:
-        """Keep the task queue just deep enough that no worker idles."""
+    def feed(limit: int) -> None:
+        """Queue metatiles while fewer than `limit` are running or queued."""
         nonlocal queued
-        depth = len(_alive_workers(workers)) + 1
-        while pending and queued < depth:
-            for part in split_metatile(pending.popleft(), size_cap, gutter):
-                task_queue.put(part)
-                queued += 1
+        while pending and len(running) + queued < limit:
+            item = pending.popleft()
+            parts = split_metatile(item, size_cap, gutter)
+            if len(parts) > 1:
+                pending.extendleft(reversed(parts[1:]))
+                if reduced is not None and _meta_key(item) in originals:
+                    reduced.add(item)
+            task_queue.put(parts[0])
+            queued += 1
 
-    def shrink_tile_cap(reason: str) -> bool:
-        """Halve the metatile core so a single worker needs less peak memory."""
-        nonlocal size_cap, stable_metas
-        if size_cap <= MIN_METATILE:
-            return False
-        old = size_cap
-        size_cap = max(MIN_METATILE, size_cap // 2)
-        stable_metas = 0
-        log(
-            "WARN",
-            f"{reason}; reducing metatile size {old}x{old} → "
-            f"{size_cap}x{size_cap}",
-        )
-        return True
-
-    def reap_dead_workers(now: float) -> None:
-        """Account for exited workers and rescue metatiles lost to a crash."""
-        nonlocal target, job_ceiling, stable_metas, emergency_until, last_pressure
+    def take_back(pid: int) -> Optional[MetaTile]:
+        """The metatile a vanished worker held (running, or taken but not started)."""
         nonlocal queued
-        oom = False
+        entry = running.pop(pid, None)
+        lost = entry.mt if entry is not None else None
+        if lost is None:
+            try:
+                lost = current_jobs.get(pid)
+            except Exception:  # noqa: BLE001
+                lost = None
+            if lost is not None:
+                queued = max(0, queued - 1)  # its "started" never arrived
+        try:
+            current_jobs.pop(pid, None)
+        except Exception:  # noqa: BLE001
+            pass
+        return lost
+
+    def reap_dead(now: float) -> None:
         for proc in list(workers):
             if proc.is_alive():
                 continue
             pid = proc.pid
             first_seen = dead_seen.setdefault(pid, now)
             if now - first_seen < DEAD_GRACE_S:
-                # Let results still travelling through the queue land first.
-                continue
+                continue  # let results still in the queue land first
             workers.remove(proc)
             dead_seen.pop(pid, None)
-            cost.peaks.pop(pid, None)
-            if pid in killed_pids:
-                continue
-            entry = in_flight.pop(pid, None)
-            lost = entry[1] if entry is not None else None
-            if lost is None:
-                # Crash between task_queue.get() and the "started" message.
-                try:
-                    lost = current_jobs.get(pid)
-                except Exception:  # noqa: BLE001
-                    lost = None
-                if lost is not None:
-                    # No "started" arrived, so its queue slot is still counted.
-                    queued = max(0, queued - 1)
+            ready.discard(pid)
+            pss_now.pop(pid, None)
+            ready_rss.pop(pid, None)
+            recycling.discard(pid)
             try:
-                current_jobs.pop(pid, None)
+                retire_pids.pop(pid, None)
             except Exception:  # noqa: BLE001
                 pass
+            if pid in killed_pids:
+                continue
+            lost = take_back(pid)
             if lost is None:
                 continue  # clean exit: retired or recycled
             pending.appendleft(lost)
             code = proc.exitcode
-            if code == -9:
-                oom = True
             hint = " (OOM killer)" if code == -9 else ""
+            finish_progress_line()
             log(
                 "WARN",
                 f"Worker pid={pid} died unexpectedly, exitcode {code}{hint}, "
                 f"while rendering {_mt_label(lost)}; metatile re-queued",
             )
-        if oom and dynamic:
-            last_pressure = now
-            alive_n = max(1, len(_alive_workers(workers)))
-            if alive_n > 1 or size_cap <= MIN_METATILE:
-                job_ceiling = min(job_ceiling, alive_n)
-                target = min(target, alive_n)
-                log("INFO", f"Job cap lowered to {job_ceiling} after an OOM kill")
-            else:
-                shrink_tile_cap("OOM killer hit the last worker")
-            stable_metas = 0
-            emergency_until = now + EMERGENCY_COOLDOWN_S
+            if governor is not None and code == -9:
+                governor.note_worker_lost(now)
 
-    def reconcile_target(now: float) -> None:
-        """Replace recycled or crashed workers so the pool matches target."""
-        nonlocal target
-        cap = max(1, min(max_jobs, job_ceiling))
-        if target > cap:
-            target = cap
-        if now < emergency_until or not work_left():
-            return
-        missing = target - len(_alive_workers(workers))
-        if missing <= 0:
-            return
-        with retire_n.get_lock():
-            pending_retire = retire_n.value
-        if pending_retire > 0:
-            return
-        for _ in range(missing):
-            spawn_one()
-
-    def wait_and_respawn(used: Optional[float]) -> None:
-        nonlocal target, job_ceiling, stable_metas, last_pressure
-        job_ceiling = 1
-        stable_metas = 0
-        if used is not None:
-            state = f"RAM {used:.0%}"
-        else:
-            state = "RAM unknown"
-        if mem.swap_growth() > SWAP_ALARM_BYTES:
-            state += f", swap +{format_mib(mem.swap_growth())}"
-        log(
-            "WARN",
-            f"No tile workers left ({state}); waiting for memory to free up "
-            f"before restarting one.",
-        )
-        wait_start = time.time()
-        next_shrink = wait_start + NO_WORKER_SHRINK_S
-        while work_left():
-            time.sleep(1.0)
-            drain_results()
-            now = time.time()
-            sampled = mem.sample(now)
-            blocked = (sampled is not None and sampled >= GROW_HEADROOM) or (
-                mem.swap_growing(now)
-            )
-            waited = now - wait_start
-            if blocked:
-                last_pressure = now
-            if blocked and waited < NO_WORKER_FORCE_S:
-                if now >= next_shrink:
-                    next_shrink = now + NO_WORKER_SHRINK_S
-                    shrink_tile_cap(
-                        f"No worker could start for {waited:.0f}s under memory pressure"
-                    )
-                continue
-            spawn_one()
-            target = 1
-            ram_s = "unknown" if sampled is None else f"{sampled:.0%}"
-            if blocked:
-                # Something outside this render holds the memory; waiting
-                # longer would stall the run indefinitely.
-                log(
-                    "WARN",
-                    f"Starting 1 QGIS worker despite RAM {ram_s} after waiting "
-                    f"{waited:.0f}s (metatile {size_cap}x{size_cap}).",
-                )
-            else:
-                log(
-                    "INFO",
-                    f"Restarted 1 QGIS worker after RAM {ram_s} < {GROW_HEADROOM:.0%}.",
-                )
-            return
-
-    def maybe_emergency(used: Optional[float], now: float) -> Optional[float]:
-        nonlocal target, emergency_until, job_ceiling, stable_metas
-        nonlocal logged_last_worker, emergency_ever, last_pressure, queued
-        ram_full = used is not None and used >= EMERGENCY_USED
-        swap_up = mem.swap_growing(now)
-        if not (ram_full or swap_up):
-            logged_last_worker = False
-            return used
-        last_pressure = now
-        if now < emergency_until:
-            return used
-        if ram_full:
-            reason = f"RAM {used:.0%} ≥ {EMERGENCY_USED:.0%}"
-        else:
-            reason = f"swap grew {format_mib(mem.swap_growth())} above baseline"
-        alive_n = len(_alive_workers(workers))
-        if alive_n <= 1:
-            # Dropping the last job would stall the render, so shrink its work.
-            if shrink_tile_cap(reason):
-                emergency_until = now + EMERGENCY_COOLDOWN_S
-                logged_last_worker = False
-            elif not logged_last_worker:
-                log(
-                    "WARN",
-                    f"{reason}, but only one worker at the smallest metatile "
-                    f"({size_cap}x{size_cap}) remains; letting it finish",
-                )
-                logged_last_worker = True
-            return mem.sample(time.time())
-        logged_last_worker = False
-        proc, mt = _pick_emergency_victim(workers, in_flight, current_jobs)
+    def kill_worker(pid: int) -> None:
+        proc = next((p for p in workers if p.pid == pid), None)
         if proc is None:
-            return used
-        emergency_ever = True
-        pid = proc.pid
-        label = _mt_label(mt) if mt is not None else "idle"
-        log(
-            "WARN",
-            f"{reason}; killing youngest worker pid={pid} ({label}); "
-            f"jobs {alive_n} → {max(0, alive_n - 1)}",
-        )
-        key = metatile_cost_key(mt) if mt is not None else None
-        was_started = pid in in_flight
-        _emergency_kill_worker(proc, workers, in_flight, killed_pids, current_jobs)
-        cost.abort(pid, key)
-        if mt is not None:
-            pending.appendleft(mt)
-            if not was_started:
-                queued = max(0, queued - 1)
-        else:
-            log(
-                "WARN",
-                f"Killed worker pid={pid} had no tracked metatile; "
-                "work may need a re-run if a tile is missing.",
-            )
-        with retire_n.get_lock():
-            retire_n.value = 0
-        alive_n = len(_alive_workers(workers))
-        target = max(1, alive_n)
-        job_ceiling = max(1, alive_n)
-        stable_metas = 0
-        emergency_until = time.time() + EMERGENCY_COOLDOWN_S
-        log(
-            "INFO",
-            f"Job cap lowered to {job_ceiling} until "
-            f"{CEILING_RECOVERY_METAS} metatiles complete without a RAM kill",
-        )
-        return mem.sample(time.time())
-
-    def worst_median() -> Tuple[Optional[Tuple[int, int]], Optional[int]]:
-        """Most expensive known bucket among the metatiles currently in flight."""
-        keys = {metatile_cost_key(mt) for _t, mt, _p in in_flight.values()}
-        if last_key is not None:
-            keys.add(last_key)
-        worst_key: Optional[Tuple[int, int]] = None
-        worst: Optional[int] = None
-        for key in keys:
-            med = cost.median_for(key)
-            if med and (worst is None or med > worst):
-                worst_key, worst = key, med
-        return worst_key, worst
-
-    def scale_jobs(used: Optional[float]) -> None:
-        nonlocal target, last_bootstrap
-        remaining = len(pending) + queued + len(in_flight)
-        cap = min(max_jobs, job_ceiling, max(1, remaining))
-        if used is None and not mem.warned:
-            mem.warned = True
-            log(
-                "WARN",
-                "Could not read available RAM; keeping current worker count",
-            )
-        now = time.time()
-        if now < emergency_until:
             return
-        if mem.swap_growing(now):
-            if target < cap and now - mem.swap_block_logged_at >= SWAP_WINDOW_S:
-                mem.swap_block_logged_at = now
-                log(
-                    "INFO",
-                    f"Holding worker count at {target}: swap is "
-                    f"{format_mib(mem.swap_growth())} above baseline and still "
-                    f"growing.",
+        killed_pids.add(pid)
+        lost = take_back(pid)
+        if proc.is_alive():
+            proc.kill()
+            proc.join(timeout=5)
+            if proc.is_alive():
+                proc.terminate()
+                proc.join(timeout=2)
+        workers.remove(proc)
+        ready.discard(pid)
+        pss_now.pop(pid, None)
+        if lost is not None:
+            pending.appendleft(lost)
+
+    def worker_views() -> List[WorkerView]:
+        views = []
+        base = estimator.base()
+        for proc in _alive_workers(workers):
+            pid = proc.pid
+            pss = pss_now.get(pid, 0)
+            entry = running.get(pid)
+            if entry is not None:
+                expected_peak = entry.start_pss + estimator.expected(
+                    entry.mt.z, _metatile_size(entry.mt)
                 )
-            return
-        key, median_pss = worst_median()
-        extra_note = ""
-        if median_pss:
-            new_target = decide_target_jobs(
-                used=used,
-                available=mem.last_avail,
-                total=mem.last_total,
-                median_pss=median_pss,
-                current=target,
-                max_jobs=cap,
-            )
-        elif (
-            not emergency_ever
-            and not cost.has_any_median()
-            and now - last_bootstrap >= BOOTSTRAP_S
-        ):
-            last_bootstrap = now
-            peak = cost.max_observed()
-            new_target = target
-            total = mem.last_total
-            if (
-                peak
-                and total
-                and target < cap
-                and (target + 1) * peak <= total * GROW_HEADROOM
-            ):
-                new_target = target + 1
-                extra_note = (
-                    f"bootstrap {BOOTSTRAP_S:.0f}s, peak {format_mib(peak)}/job"
+                views.append(
+                    WorkerView(pid, "busy", pss, max(0, expected_peak - pss), entry.since)
                 )
-        else:
-            new_target = target
-        if new_target > target:
-            with retire_n.get_lock():
-                pending_retire = retire_n.value
-            if pending_retire > 0:
-                return
-            extra = new_target - target
-            for _ in range(extra):
-                spawn_one()
-            target = new_target
-            if key is not None:
-                key_s = f"z{key[0]} {key[1]}x{key[1]} "
+            elif pid in ready:
+                views.append(WorkerView(pid, "idle", pss, 0))
             else:
-                key_s = ""
-            med_s = format_mib(median_pss) if median_pss else "?"
-            ram_s = f", RAM {used:.0%}" if used is not None else ""
-            note = extra_note or f"{key_s}median peak {med_s}/job"
-            log(
-                "INFO",
-                f"Starting {extra} extra worker(s) ({note}{ram_s}, cap {cap}).",
-            )
+                views.append(WorkerView(pid, "starting", pss, max(0, base - pss)))
+        return views
 
     try:
-        for _ in range(target):
-            spawn_one()
-        log(
-            "INFO",
-            f"Started {target} QGIS worker process(es) "
-            f"({'dynamic' if dynamic else 'fixed'}, cap {max_jobs}, "
-            f"metatile {size_cap}x{size_cap}).",
-        )
-        feed_queue()
+        if dynamic:
+            log(
+                "INFO",
+                f"Dynamic workers: up to {max_jobs}, started and fed by RAM budget "
+                f"(metatile {size_label}, minimum {MIN_METATILE}x{MIN_METATILE} "
+                "with a single worker under pressure).",
+            )
+        else:
+            spawn(fixed_target)
+            log(
+                "INFO",
+                f"Started {fixed_target} QGIS worker process(es) (fixed, metatile "
+                f"{size_label}).",
+            )
 
         while work_left():
             drain_results()
             if not work_left():
                 break
-
             now = time.time()
-            used = mem.sample(now) if dynamic else None
-            reap_dead_workers(now)
-            if dynamic:
-                cost.sample_all(list(in_flight.keys()))
-                used = maybe_emergency(used, now)
+            reap_dead(now)
+            if recycle_wait:
+                start_replacement()  # e.g. the previous replacement died while loading
+            live = _alive_workers(workers)
+            for proc in live:
+                pss = process_pss_bytes(proc.pid)
+                if pss:
+                    pss_now[proc.pid] = pss
 
-            if not _alive_workers(workers):
-                pressure = (
-                    used is not None and used >= GROW_HEADROOM
-                ) or mem.swap_growing(now)
-                if dynamic and pressure:
-                    wait_and_respawn(used)
+            if governor is not None:
+                sample = take_sample(now)
+                if sample is None:
+                    limit = len(live) + 1
+                    if not live:
+                        spawn(1)
                 else:
-                    # Workers exit on purpose for recycling; just replace them.
-                    spawn_one()
-                feed_queue()
-                continue
+                    reading = meter.add(sample)
+                    last_level = reading.level
+                    plan = governor.plan(
+                        now,
+                        sample,
+                        reading,
+                        worker_views(),
+                        queued=queued,
+                        pending=len(pending),
+                        next_zoom=pending[0].z if pending else None,
+                    )
+                    for level, msg in plan.events:
+                        finish_progress_line()
+                        log(level, msg)
+                    if plan.kill_pid is not None:
+                        kill_worker(plan.kill_pid)
+                        meter.reset()  # judge the effect on fresh samples only
+                    with retire_n.get_lock():
+                        if plan.spawn:
+                            retire_n.value = 0  # pressure is over
+                        elif plan.retire:
+                            retire_n.value = max(retire_n.value, plan.retire)
+                    if plan.spawn:
+                        spawn(plan.spawn)
+                    size_cap = plan.size_cap
+                    limit = plan.dispatch_limit
+            else:
+                missing = fixed_target - len(live)
+                if missing > 0 and (pending or queued):
+                    spawn(missing)  # replace recycled or crashed workers
+                limit = len(_alive_workers(workers)) + 1
 
-            if dynamic and now - last_ctrl >= MEM_SAMPLE_S:
-                last_ctrl = now
-                scale_jobs(used)
-            reconcile_target(now)
-            feed_queue()
+            feed(limit)
             if drain_results(block_s=1.0):
                 idle_since = None
-            elif pending or in_flight or not task_queue.empty():
+            elif pending or running or not task_queue.empty():
                 idle_since = None
             elif idle_since is None:
                 idle_since = time.time()
@@ -2210,18 +2194,27 @@ def render_parallel(
                 break
 
         drain_results()
+        if governor is not None and (governor.kills or governor.shrinks):
+            log(
+                "INFO",
+                f"Memory governor: {governor.kills} worker(s) stopped, "
+                f"{governor.shrinks} metatile size reduction(s).",
+            )
         if done_tiles < total_tiles:
             log(
                 "WARN",
                 f"Only {done_tiles}/{total_tiles} tiles were rendered; "
-                "re-run the command to fill the gaps.",
+                "re-run the command with --resume to fill the gaps.",
             )
         return written_total
     except KeyboardInterrupt:
-        raise RuntimeError("Interrupted") from None
+        interrupted = True
+        raise RenderInterrupted(done_tiles, total_tiles) from None
     finally:
         finish_progress_line()
-        _stop_pool(workers, stop_event, task_queue)
+        if reduced is not None:
+            reduced.save()
+        _stop_pool(workers, stop_event, task_queue, now=interrupted)
         manager.shutdown()
 
 
@@ -2233,6 +2226,7 @@ def run(args: argparse.Namespace) -> int:
     except ValueError as exc:
         log("ERROR", str(exc))
         return 1
+    metatile_sizes = MetatileSizes.parse(args.metatile)
 
     metas, total_tiles = collect_metatiles(
         xmin,
@@ -2241,16 +2235,27 @@ def run(args: argparse.Namespace) -> int:
         ymax,
         args.zmin,
         args.zmax,
-        args.metatile,
+        metatile_sizes,
         args.gutter,
         inside=args.inside,
     )
+    reduced = ReducedMetatiles(args.out)
     if args.resume:
+        removed = remove_partial_tiles(args.out, args.zmin, args.zmax)
+        if removed:
+            log("INFO", f"Resume: removed {removed} partial tile file(s) from an interrupted run.")
         kept: List[MetaTile] = []
         skipped_metas = 0
         skipped_tiles = 0
+        redo = sum(1 for mt in metas if mt in reduced)
+        if redo:
+            log(
+                "INFO",
+                f"Resume: rendering {redo} metatile(s) again at full size that an "
+                f"earlier run split under memory pressure ({REDUCED_MANIFEST}).",
+            )
         for mt in metas:
-            if metatile_tiles_present(mt, args.out, fmt):
+            if mt not in reduced and metatile_tiles_present(mt, args.out, fmt):
                 skipped_metas += 1
                 skipped_tiles += mt.tile_count
             else:
@@ -2276,7 +2281,9 @@ def run(args: argparse.Namespace) -> int:
         "INFO",
         f"Rendering XYZ tiles z{args.zmin}-{args.zmax} "
         f"(~{total_tiles} tiles, {total_metas} metatiles, "
-        f"metatile={args.metatile}, gutter={args.gutter}, "
+        f"metatile={metatile_sizes.describe(args.zmin, args.zmax)}, gutter={args.gutter}, "
+        f"layer group={args.layer_group or 'off'}, "
+        f"skip empty layers={'on' if args.skip_empty else 'off'}, "
         f"jobs={jobs_label}, bg={bg_hex}"
         f"{', inside' if args.inside else ''}) → {args.out}",
     )
@@ -2297,6 +2304,8 @@ def run(args: argparse.Namespace) -> int:
         "out": args.out,
         "fmt": fmt,
         "quality": args.quality,
+        "layer_group": args.layer_group,
+        "skip_empty": args.skip_empty,
     }
 
     start = time.time()
@@ -2321,8 +2330,9 @@ def run(args: argparse.Namespace) -> int:
                         zmax=args.zmax,
                         total_tiles=total_tiles,
                         expected=expected,
-                        metatile=args.metatile,
+                        metatile=metatile_sizes,
                         gutter=args.gutter,
+                        reduced=reduced,
                     )
                     elapsed = time.time() - start
                     log(
@@ -2346,8 +2356,9 @@ def run(args: argparse.Namespace) -> int:
                         zmax=args.zmax,
                         total_tiles=total_tiles,
                         expected=expected,
-                        metatile=args.metatile,
+                        metatile=metatile_sizes,
                         gutter=args.gutter,
+                        reduced=reduced,
                     )
                     elapsed = time.time() - start
                     log(
@@ -2379,6 +2390,13 @@ def run(args: argparse.Namespace) -> int:
                     args.zmax,
                     total_tiles,
                     expected,
+                    layer_group=args.layer_group,
+                    reduced=reduced,
+                    presence=(
+                        LayerPresence(ctx.layers, log_info=True)
+                        if args.skip_empty
+                        else None
+                    ),
                 )
             finally:
                 ctx.app.exitQgis()
@@ -2392,9 +2410,22 @@ def run(args: argparse.Namespace) -> int:
                 zmax=args.zmax,
                 total_tiles=total_tiles,
                 expected=expected,
-                metatile=args.metatile,
+                metatile=metatile_sizes,
                 gutter=args.gutter,
+                reduced=reduced,
             )
+    except RenderInterrupted as exc:
+        pct = exc.done_tiles * 100.0 / exc.total_tiles if exc.total_tiles else 0.0
+        log(
+            "WARN",
+            f"Rendering interrupted after {format_duration(time.time() - start)}: "
+            f"{exc.done_tiles}/{exc.total_tiles} tiles ({pct:.1f}%) done. "
+            "Written tiles stay on disk; continue with --resume.",
+        )
+        return 130
+    except KeyboardInterrupt:
+        log("WARN", "Rendering interrupted before the first metatile finished.")
+        return 130
     except Exception as exc:  # noqa: BLE001
         log("ERROR", str(exc))
         return 1
@@ -2419,7 +2450,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True, help="Output tile directory")
     p.add_argument("--zmin", type=int, default=15)
     p.add_argument("--zmax", type=int, default=20)
-    p.add_argument("--metatile", type=int, default=8)
+    p.add_argument(
+        "--metatile",
+        default=DEFAULT_METATILE_SPEC,
+        metavar="SPEC",
+        help=(
+            "Metatile size in tiles per side: N for every zoom, or N,Z:M to use "
+            f"M from zoom Z on (default: {DEFAULT_METATILE_SPEC} = 8 below z18, "
+            "16 from z18; larger metatiles render less gutter but need more RAM)"
+        ),
+    )
     p.add_argument(
         "--gutter",
         type=int,
@@ -2444,6 +2484,27 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="JPEG/WebP quality 0-100 (default: 95; 100 = lossless WebP)",
     )
     p.add_argument(
+        "--layer-group",
+        type=int,
+        default=DEFAULT_LAYER_GROUP,
+        metavar="N",
+        help=(
+            "Render the layer stack in passes of N layers, labels last "
+            f"(default: {DEFAULT_LAYER_GROUP}; 0 = one job per metatile). "
+            "Same output, far less memory per worker."
+        ),
+    )
+    p.add_argument(
+        "--no-skip-empty",
+        dest="skip_empty",
+        action="store_false",
+        help=(
+            "Render every layer for every metatile. By default one batched "
+            "PostGIS query per metatile skips layers without features in it "
+            "(same output, ~30%% faster at z19/z20)."
+        ),
+    )
+    p.add_argument(
         "--resume",
         action="store_true",
         help="Skip metatiles whose core tiles already exist in --out",
@@ -2459,10 +2520,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="dynamic",
         metavar="N",
         help=(
-            "Worker processes: 'dynamic' (default; start 1, bootstrap every "
-            "60s if (n+1) peak worker RAM fits under 90%, then grow by "
-            "median peak; cap min(CPU-1, 8); kill extra workers at 95% RAM, "
-            "never the last one) "
+            "Worker processes: 'dynamic' (default; workers and metatiles "
+            "admitted by RAM budget, cap min(CPU-1, 8); under memory pressure "
+            "new metatiles wait, and at most one worker is stopped at a time) "
             "or an integer >= 1 (1 = sequential)"
         ),
     )
@@ -2470,15 +2530,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    install_stop_signal_handlers()
     args = build_arg_parser().parse_args(argv)
     if args.zmin > args.zmax:
         log("ERROR", f"Invalid zoom range: {args.zmin}-{args.zmax}")
         return 1
-    if args.metatile < 1:
-        log("ERROR", f"Invalid metatile size: {args.metatile}")
+    try:
+        MetatileSizes.parse(args.metatile)
+    except ValueError as exc:
+        log("ERROR", f"Invalid --metatile: {exc}")
         return 1
     if args.gutter < 0:
         log("ERROR", f"Invalid gutter: {args.gutter}")
+        return 1
+    if args.layer_group < 0:
+        log("ERROR", f"Invalid --layer-group: {args.layer_group} (use 0 or more)")
         return 1
     if args.quality < 0 or args.quality > 100:
         log("ERROR", f"Invalid --quality: {args.quality} (use 0-100)")

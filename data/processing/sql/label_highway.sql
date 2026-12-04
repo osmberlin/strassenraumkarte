@@ -34,6 +34,8 @@ CREATE TEMP TABLE highway_selection_raw AS
             WHEN highway IN ('primary', 'secondary', 'tertiary') THEN 'main'
             WHEN highway IN ('primary_link', 'secondary_link', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'pedestrian', 'road') THEN 'minor'
             WHEN highway IN ('path', 'footway', 'cycleway', 'bridleway', 'steps', 'corridor', 'via_ferrata') THEN 'path'
+            WHEN highway IN ('service', 'busway', 'bus_guideway', 'escape', 'raceway') THEN 'service'
+            WHEN highway = 'track' THEN 'track'
             WHEN highway IN ('construction') THEN 'construction'
             ELSE 'path'
         END AS class,
@@ -147,24 +149,27 @@ CREATE TEMP TABLE highway_selection_filtered AS
 
 -- 0c) Shift vertices toward carriageway center (placement_offset). Pin endpoints that meet
 -- another same-name/same-class segment so dissolve topology stays intact.
+-- Endpoints as indexed table (a CTE referenced twice is materialized without index → O(n²)).
+CREATE TEMP TABLE highway_filtered_ends AS
+    SELECT id, name, class, ST_SnapToGrid(a, metres(0.5)) AS pt FROM highway_selection_filtered
+    UNION ALL
+    SELECT id, name, class, ST_SnapToGrid(b, metres(0.5)) FROM highway_selection_filtered;
+
+CREATE INDEX highway_filtered_ends_pt_idx ON highway_filtered_ends (pt);
+
 CREATE TEMP TABLE highway_selection AS
-    WITH filtered_ends AS (
-        SELECT id, name, class, ST_SnapToGrid(a, metres(0.5)) AS pt FROM highway_selection_filtered
-        UNION ALL
-        SELECT id, name, class, ST_SnapToGrid(b, metres(0.5)) FROM highway_selection_filtered
-    ),
-    pin_flags AS (
+    WITH pin_flags AS (
         SELECT
             f.id,
             EXISTS (
-                SELECT 1 FROM filtered_ends e
+                SELECT 1 FROM highway_filtered_ends e
                 WHERE e.pt = ST_SnapToGrid(f.a, metres(0.5))
                   AND e.id <> f.id
                   AND e.name = f.name
                   AND e.class = f.class
             ) AS pin_start,
             EXISTS (
-                SELECT 1 FROM filtered_ends e
+                SELECT 1 FROM highway_filtered_ends e
                 WHERE e.pt = ST_SnapToGrid(f.b, metres(0.5))
                   AND e.id <> f.id
                   AND e.name = f.name
@@ -287,8 +292,15 @@ CREATE TEMP TABLE dual_carriageway_centerline AS
         SELECT
             name,
             class,
+            -- SFCGAL rejects polygons whose interior rings share the exterior ring's
+            -- orientation (ST_MakeValid does not normalise it): force CCW exterior / CW holes.
             CG_ApproximateMedialAxis(
-                ST_MakeValid(ST_SimplifyPreserveTopology(geom, metres(1.0)))
+                ST_ForcePolygonCCW(
+                    ST_CollectionExtract(
+                        ST_MakeValid(ST_SimplifyPreserveTopology(geom, metres(1.0))),
+                        3
+                    )
+                )
             ) AS geom
         FROM
             dc_buffer_parts

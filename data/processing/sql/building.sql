@@ -3,6 +3,8 @@
 -- Parameters: processing/sql/params/params.sql
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/metres.sql'
+\i 'processing/sql/helper/polygon_extrude.sql'
 
 SET work_mem = '256MB';
 
@@ -27,6 +29,8 @@ WHERE
     AND building IS NOT NULL;
     
 -- Step B: For building:parts: adopt heigth from their building outlines, if not explicitly specified
+-- A part inside several outlines (e.g. station within train_station) takes the
+-- smallest one; UPDATE ... FROM would otherwise pick an arbitrary match.
 UPDATE building AS part
 SET height =
     CASE
@@ -40,17 +44,27 @@ SET height =
         -- ...or adopt from building outline
         ELSE outline.height
     END
-FROM building AS outline
-WHERE
-    part.height IS NULL 
-    AND part."building:part" IS NOT NULL
-    AND outline."building" IS NOT NULL
-    AND ST_Contains(outline.geom, part.geom);
+FROM (
+    SELECT DISTINCT ON (p.ctid)
+        p.ctid AS part_ctid,
+        o."building:levels",
+        o.height
+    FROM building AS p
+    JOIN building AS o
+        ON o."building" IS NOT NULL
+       AND ST_Contains(o.geom, p.geom)
+    WHERE p.height IS NULL
+      AND p."building:part" IS NOT NULL
+    ORDER BY p.ctid, ST_Area(o.geom), o.osm_type, o.osm_id
+) AS outline
+WHERE part.ctid = outline.part_ctid;
 
 -- Step C: Workaround for flawed building:parts that aren't fully contained in building outlines and therefore still have no height (indicator for mapping errors)
 WITH overlap_areas AS (
     SELECT
+        part.osm_type AS part_type,
         part.osm_id AS part_id,
+        outline.osm_type AS outline_type,
         outline.osm_id AS outline_id,
         outline.building AS outline_building,
         outline."building:levels" AS outline_building_levels,
@@ -69,12 +83,13 @@ WITH overlap_areas AS (
 ),
 best_matches AS (
     SELECT
+        part_type,
         part_id,
         outline_id,
         outline_building,
         outline_building_levels,
         outline_height,
-        ROW_NUMBER() OVER (PARTITION BY part_id ORDER BY intersection_area DESC) AS rank
+        ROW_NUMBER() OVER (PARTITION BY part_type, part_id ORDER BY intersection_area DESC, outline_type, outline_id) AS rank
     FROM 
         overlap_areas
 )
@@ -87,7 +102,7 @@ SET height =
         ELSE 5
     END
 FROM best_matches
-WHERE part.osm_id = best_matches.part_id AND best_matches.rank = 1;
+WHERE part.osm_type = best_matches.part_type AND part.osm_id = best_matches.part_id AND best_matches.rank = 1;
 
 -- Step D: There can still be some parts without height attribute, namely building:parts that don't intersect building outlines at all (also an indicator for mapping errors)
 UPDATE building
@@ -145,6 +160,7 @@ WITH building_overlap AS (
         face.face_id,
         building.height,
         building.floating,
+        building.layer,
         (building.building IS NULL) AS is_part
     FROM temp_parts_raw face
     JOIN building ON ST_Intersects(building.geom, face.pt)
@@ -157,6 +173,13 @@ face_attributes AS (
             MAX(height) FILTER (WHERE is_part),
             MAX(height)
         ) AS height,
+        -- layer as mapped in OSM, picked like height: from building parts, or from the outline if there are no parts;
+        -- no layer tag at all = layer 0
+        COALESCE(
+            MAX(layer) FILTER (WHERE is_part),
+            MAX(layer),
+            0
+        ) AS layer,
         -- from all parts at this location, pick a fitting floating value...
         CASE
             WHEN BOOL_OR(floating = false) FILTER (WHERE is_part) THEN FALSE -- floating=false, if there is a non-floating building part at this location,
@@ -171,11 +194,13 @@ SELECT
     face.geom,
     face_attributes.height,
     face_attributes.floating,
+    face_attributes.layer,
     -- id of the group of touching faces: dissolving per cluster keeps every union small
     ST_ClusterDBSCAN(face.geom, 0, 1) OVER () AS cluster_id
 FROM face_attributes
 JOIN temp_parts_raw face USING (face_id);
 
+CREATE INDEX temp_parts_single_geom_idx ON temp_parts_single USING GIST (geom);
 ANALYZE temp_parts_single;
 
 -- Step D: Create a persistent table with polygons for rendering different building/height levels (merge building parts by height and floating)
@@ -183,24 +208,20 @@ ANALYZE temp_parts_single;
 DROP TABLE IF EXISTS building_parts;
 
 CREATE TABLE building_parts AS
-SELECT height, floating, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
+SELECT height, floating, layer, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
 FROM temp_parts_single
-GROUP BY cluster_id, height, floating;
+GROUP BY cluster_id, height, floating, layer;
 
--- Step E: Merge building parts by height only (dissolved into individual polygons, not multipolygons)
+-- Step E: Merge building parts by height (and layer) only (dissolved into individual polygons, not multipolygons)
 DROP TABLE IF EXISTS building_parts_dissolved_height;
 
 CREATE TABLE building_parts_dissolved_height AS
-SELECT height, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
+SELECT height, layer, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
 FROM temp_parts_single
-GROUP BY cluster_id, height;
+GROUP BY cluster_id, height, layer;
 
 -- Step F: Extrude building areas into shade polygons (NE direction; length asymptotic in height)
--- The 2D footprint of the extrusion is the sweep of the polygon along the shade vector:
--- polygon + translated polygon + the swept strips of all edges facing the shade direction
--- (with CCW exterior / CW interior rings, the outward normal of edge p1->p2 is (y2 - y1, x1 - x2)).
--- A chain of consecutive facing edges is monotone across the shade direction, so its swept strip is a simple polygon.
--- Shortcuts: no sweep for zero shade length; the sweep of a convex polygon is the convex hull of both copies.
+-- The sweep itself lives in helper/polygon_extrude.sql (shared with platform.sql).
 DROP TABLE IF EXISTS building_shade;
 
 CREATE TABLE building_shade AS
@@ -208,6 +229,7 @@ WITH src AS (
     SELECT
         ROW_NUMBER() OVER () AS id,
         height,
+        layer,
         ST_ForcePolygonCCW(ST_MakeValid(geom)) AS geom,
         :'building_shade_base_m'::double precision
             + (:'building_shade_max_m'::double precision
@@ -222,112 +244,38 @@ WITH src AS (
             AS shade_len_m
     FROM building_parts_dissolved_height
     WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom)
-),
-shade_vector AS (
-    SELECT
-        id,
-        height,
-        geom,
-        shade_len_m,
-        ST_NumInteriorRings(geom) = 0
-            AND ST_Area(ST_ConvexHull(geom)) - ST_Area(geom) < 1e-6 * ST_Area(geom) AS is_convex,
-        metres(shade_len_m) * cos(radians(:'building_shade_angle_deg'::double precision)) AS dx,
-        metres(shade_len_m) * sin(radians(:'building_shade_angle_deg'::double precision)) AS dy
-    FROM src
-),
-sweep_src AS (
-    SELECT * FROM shade_vector
-    WHERE shade_len_m > 0 AND NOT is_convex
-),
-edges AS (
-    SELECT
-        id,
-        dx,
-        dy,
-        ring,
-        idx,
-        p1,
-        p2,
-        (ST_Y(p2) - ST_Y(p1)) * dx + (ST_X(p1) - ST_X(p2)) * dy > 0 AS facing
-    FROM (
-        SELECT
-            v.id,
-            v.dx,
-            v.dy,
-            s.path[1] AS ring,
-            s.path[2] AS idx,
-            ST_StartPoint(s.geom) AS p1,
-            ST_EndPoint(s.geom) AS p2
-        FROM sweep_src v
-        CROSS JOIN LATERAL ST_DumpSegments(v.geom) s
-    ) segments
-),
-edge_chains AS (
-    -- number the runs of consecutive facing edges per ring
-    SELECT
-        *,
-        SUM(CASE WHEN facing AND NOT COALESCE(prev_facing, false) THEN 1 ELSE 0 END)
-            OVER (PARTITION BY id, ring ORDER BY idx) AS chain
-    FROM (
-        SELECT *, LAG(facing) OVER (PARTITION BY id, ring ORDER BY idx) AS prev_facing
-        FROM edges
-    ) e
-),
-chain_lines AS (
-    SELECT
-        id,
-        dx,
-        dy,
-        ST_MakeLine(array_agg(p1 ORDER BY idx) || (array_agg(p2 ORDER BY idx DESC))[1]) AS geom
-    FROM edge_chains
-    WHERE facing
-    GROUP BY id, dx, dy, ring, chain
-),
-pieces AS (
-    SELECT id, geom FROM sweep_src
-    UNION ALL
-    SELECT id, ST_Translate(geom, dx, dy) FROM sweep_src
-    UNION ALL
-    SELECT
-        id,
-        ST_MakePolygon(ST_AddPoint(ST_MakeLine(geom, ST_Reverse(ST_Translate(geom, dx, dy))), ST_StartPoint(geom)))
-    FROM chain_lines
 )
-SELECT height, geom
-FROM shade_vector
-WHERE shade_len_m <= 0
-UNION ALL
-SELECT height, ST_ConvexHull(ST_Collect(geom, ST_Translate(geom, dx, dy)))
-FROM shade_vector
-WHERE shade_len_m > 0 AND is_convex
-UNION ALL
 SELECT
-    sweep_src.height,
-    ST_MakeValid(ST_UnaryUnion(ST_Collect(pieces.geom))) AS geom
-FROM pieces
-JOIN sweep_src USING (id)
-GROUP BY sweep_src.id, sweep_src.height;
+    height,
+    layer,
+    polygon_extrude(
+        geom,
+        metres(shade_len_m) * cos(radians(:'building_shade_angle_deg'::double precision)),
+        metres(shade_len_m) * sin(radians(:'building_shade_angle_deg'::double precision))
+    ) AS geom
+FROM src
+ORDER BY id;
 
 CREATE INDEX building_shade_geom_idx ON building_shade USING GIST (geom);
 
 
 -- 3) Create building footprint outlines (the outlines of building areas that are connected to the ground) and derive whether they are covered by floating building parts or not
 
--- Step A: Create building footprints
+-- Step A: Create building footprints (per layer)
 CREATE TEMP TABLE temp_building_footprints AS
-SELECT (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
+SELECT layer, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
 FROM temp_parts_single
 WHERE floating IS false
-GROUP BY cluster_id;
+GROUP BY cluster_id, layer;
 
 CREATE INDEX temp_building_footprints_geom_idx ON temp_building_footprints USING GIST (geom);
 ANALYZE temp_building_footprints;
 
 -- Step B: Prepare building "footlines" (outlines of the footprints)
 CREATE TEMP TABLE temp_building_footlines AS
-SELECT ROW_NUMBER() OVER () AS id, geom
+SELECT ROW_NUMBER() OVER () AS id, layer, geom
 FROM (
-    SELECT (ST_DumpSegments(geom)).geom AS geom
+    SELECT layer, (ST_DumpSegments(geom)).geom AS geom
     FROM temp_building_footprints
 ) segments;
 
@@ -384,10 +332,10 @@ CREATE INDEX temp_building_outlines_geom_idx ON temp_building_outlines USING GIS
 ANALYZE temp_building_outlines;
 
 -- same two-stage containment test as in step C
-INSERT INTO temp_building_footlines (geom)
-SELECT outline.geom
+INSERT INTO temp_building_footlines (layer, geom)
+SELECT footprint.layer, outline.geom
 FROM (
-    SELECT geom, ST_Boundary(geom) AS boundary
+    SELECT layer, geom, ST_Boundary(geom) AS boundary
     FROM temp_building_footprints
 ) footprint
 CROSS JOIN LATERAL (
@@ -401,7 +349,7 @@ CROSS JOIN LATERAL (
 ) outline
 WHERE ST_Contains(footprint.geom, outline.geom);
 
--- Step E: Dissolve footlines by covered status, store in persistent table
+-- Step E: Dissolve footlines by covered status and layer, store in persistent table
 DROP TABLE IF EXISTS building_lines;
 
 CREATE TABLE building_lines AS
@@ -410,30 +358,36 @@ SELECT
         WHEN covered = true THEN 'footline_covered'
         ELSE 'footline_uncovered'
     END AS class,
+    layer,
     -- the segments are already free of duplicates (footprints don't share edges, separators lie inside them), so no union is needed
     (ST_Dump(ST_LineMerge(ST_Collect(geom)))).geom AS geom
 FROM temp_building_footlines
-GROUP BY covered;
+GROUP BY covered, layer;
 
 
 -- 4) Add all lines to the persistent building lines layer that are interesting for building rendering:
 --    - footprints (covered and non-covered) – already included (see above)
 --    - building part outlines
---    - roof ridges and edges
+-- Roof ridges and edges stay in roof_lines (import) and are not building lines.
 
--- Step A: Insert building part outlines (the noded "blade" from step 2A equals the union of all face boundaries)
-INSERT INTO building_lines (class, geom)
-SELECT 'part_outline' AS class, (ST_Dump(geom)).geom
-FROM temp_edges;
-
--- Step B: Insert roof lines (roof ridges and edges from separate table)
-INSERT INTO building_lines (class, geom)
-SELECT class, geom FROM roof_line;
+-- Insert building part outlines (the noded "blade" from step 2A equals the union of all face boundaries).
+-- Each noded edge borders the same one or two faces along its whole length; it gets the layer of each
+-- adjacent face (an edge between faces of different layers is drawn in both layers).
+INSERT INTO building_lines (class, layer, geom)
+SELECT DISTINCT ON (edge.id, face.layer)
+    'part_outline' AS class,
+    face.layer,
+    edge.geom
+FROM (
+    SELECT ROW_NUMBER() OVER () AS id, d.geom
+    FROM temp_edges, ST_Dump(temp_edges.geom) AS d
+) edge
+JOIN temp_parts_single face
+  ON ST_DWithin(face.geom, ST_LineInterpolatePoint(edge.geom, 0.5), 1e-6)
+ORDER BY edge.id, face.layer;
 
 END; -- delete temporary tables
 
 CREATE INDEX building_lines_geom_idx ON building_lines USING GIST (geom);
 
--- original tables no longer required
-DROP TABLE IF EXISTS roof_line;
 -- DROP TABLE IF EXISTS building;

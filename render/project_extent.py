@@ -27,7 +27,6 @@ CANDIDATE_TABLES = (
     "highway_area",
     "landuse",
     "building",
-    "building_parts",
     "lanes",
 )
 

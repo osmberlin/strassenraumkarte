@@ -13,6 +13,7 @@ DROP TABLE IF EXISTS _markings_raw;
 CREATE TEMP TABLE _markings_raw AS
 WITH lane_base AS (
     SELECT
+        row_number() OVER () AS frag_id,
         lc.osm_id,
         lc.lane_index,
         lc.type,
@@ -21,7 +22,7 @@ WITH lane_base AS (
         l.prev_lane_index,
         l.next_osm_id,
         l.next_lane_index,
-        h."lane_markings:temporary" AS lane_markings_temporary,
+        l.temporary,
         lc.width AS lane_width,
         lc.layer,
         lc.marking_left,
@@ -42,8 +43,6 @@ WITH lane_base AS (
                  ST_Length(lc.geom) DESC
         LIMIT 1
     ) l ON true
-    LEFT JOIN highway h
-      ON h.segment_id = l.segment_id
     WHERE lc.class IS DISTINCT FROM 'crossing'
 ),
 lane_marking_sides AS (
@@ -56,7 +55,7 @@ lane_marking_sides AS (
         prev_lane_index,
         next_osm_id,
         next_lane_index,
-        lane_markings_temporary,
+        temporary,
         lane_width,
         layer,
         lane_class,
@@ -78,7 +77,7 @@ lane_marking_sides AS (
         prev_lane_index,
         next_osm_id,
         next_lane_index,
-        lane_markings_temporary,
+        temporary,
         lane_width,
         layer,
         lane_class,
@@ -132,7 +131,7 @@ divider_lines AS (
             ELSE :'narrow_stroke_width'::numeric
         END AS width,
         CASE
-            WHEN lane_markings_temporary = 'yes' THEN :'road_marking_temporary_colour'::text
+            WHEN temporary = 'yes' THEN :'road_marking_temporary_colour'::text
             ELSE :'road_marking_default_colour'::text
         END AS colour,
         CASE
@@ -141,6 +140,7 @@ divider_lines AS (
                     lane_geom,
                     -- Note: line_offset() uses normal = (tangent.y, -tangent.x), i.e. positive values shift to the RIGHT
                     -- of the line direction. Therefore, left = negative, right = positive.
+                    -- Line markings sit between the lane and its buffer (lane edge).
                     CASE WHEN side = 'left' THEN -lane_width / 2.0 ELSE lane_width / 2.0 END,
                     0.0
                 )
@@ -149,6 +149,7 @@ divider_lines AS (
                 lane_geom,
                 -- Note: line_offset() uses normal = (tangent.y, -tangent.x), i.e. positive values shift to the RIGHT
                 -- of the line direction. Therefore, left = negative, right = positive.
+                -- Line markings sit between the lane and its buffer (lane edge).
                 CASE WHEN side = 'left' THEN -lane_width / 2.0 ELSE lane_width / 2.0 END,
                 0.0
             )
@@ -165,7 +166,7 @@ crossing_obstacles AS (
         h.width,
         h.geom
     FROM highway h
-    WHERE h.type = 'service'
+    WHERE h.type IN ('service', 'track')
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_GeometryType(h.geom) = 'ST_LineString'
@@ -176,6 +177,7 @@ crossing_obstacles AS (
 -- (mapped highway_area + centerline highway_areas with _highway_road_area values).
 lane_road_overlap AS (
     SELECT
+        lb.frag_id,
         lb.osm_id,
         lb.lane_index,
         CASE
@@ -214,6 +216,8 @@ lane_road_overlap AS (
               AND (lb.layer IS NULL OR hac.layer IS NOT DISTINCT FROM lb.layer)
         ) parts
     ) ru ON true
+    WHERE lb.buffer_left > :'buffer_lane_divider_min_m'::numeric
+       OR lb.buffer_right > :'buffer_lane_divider_min_m'::numeric
 ),
 buffer_edge_sides AS (
     SELECT
@@ -225,7 +229,7 @@ buffer_edge_sides AS (
         lb.prev_lane_index,
         lb.next_osm_id,
         lb.next_lane_index,
-        lb.lane_markings_temporary,
+        lb.temporary,
         lb.lane_width,
         lb.layer,
         lb.lane_class,
@@ -234,8 +238,7 @@ buffer_edge_sides AS (
         lb.buffer_left AS buffer_side
     FROM lane_base lb
     INNER JOIN lane_road_overlap lro
-        ON lro.osm_id = lb.osm_id
-       AND lro.lane_index = lb.lane_index
+        ON lro.frag_id = lb.frag_id
     WHERE lb.buffer_left > :'buffer_lane_divider_min_m'::numeric
       AND (lb.marking_left IS NULL OR lb.marking_left = 'solid_line')
       AND lro.road_overlap_frac >= :'buffer_lane_divider_min_road_overlap_frac'::double precision
@@ -251,7 +254,7 @@ buffer_edge_sides AS (
         lb.prev_lane_index,
         lb.next_osm_id,
         lb.next_lane_index,
-        lb.lane_markings_temporary,
+        lb.temporary,
         lb.lane_width,
         lb.layer,
         lb.lane_class,
@@ -260,8 +263,7 @@ buffer_edge_sides AS (
         lb.buffer_right AS buffer_side
     FROM lane_base lb
     INNER JOIN lane_road_overlap lro
-        ON lro.osm_id = lb.osm_id
-       AND lro.lane_index = lb.lane_index
+        ON lro.frag_id = lb.frag_id
     WHERE lb.buffer_right > :'buffer_lane_divider_min_m'::numeric
       AND (lb.marking_right IS NULL OR lb.marking_right = 'solid_line')
       AND lro.road_overlap_frac >= :'buffer_lane_divider_min_road_overlap_frac'::double precision
@@ -309,7 +311,7 @@ buffer_with_edge_clipped AS (
         ) AS zone_geom
         FROM crossing_obstacles o
         WHERE bwe.layer IS NOT DISTINCT FROM o.layer
-          AND bwe.lane_geom && ST_Expand(o.geom, metres(o.width / 2.0 + 0.001))
+          AND o.geom && bwe.lane_geom
           AND (
               ST_Crosses(bwe.lane_geom, o.geom)
               OR ST_Touches(bwe.lane_geom, o.geom)
@@ -337,7 +339,7 @@ buffer_edge_fragments AS (
         bec.prev_lane_index,
         bec.next_osm_id,
         bec.next_lane_index,
-        bec.lane_markings_temporary,
+        bec.temporary,
         bec.lane_width,
         bec.layer,
         bec.side,
@@ -369,7 +371,7 @@ buffer_edge_lines AS (
         NULL::text AS arrow,
         :'narrow_stroke_width'::numeric AS width,
         CASE
-            WHEN lane_markings_temporary = 'yes' THEN :'road_marking_temporary_colour'::text
+            WHEN temporary = 'yes' THEN :'road_marking_temporary_colour'::text
             ELSE :'road_marking_default_colour'::text
         END AS colour,
         geom
@@ -389,6 +391,7 @@ SELECT
 FROM buffer_edge_lines;
 
 CREATE INDEX _markings_raw_idx ON _markings_raw (road_marking, osm_id, lane_index);
+ANALYZE _markings_raw;
 
 -- Keep only proper LineStrings.
 DELETE FROM _markings_raw
@@ -406,6 +409,7 @@ USING lanes_clipped lc
 WHERE m.marking_kind = 'barred_area'
   AND lc.osm_id = m.osm_id
   AND lc.lane_index = m.lane_index
+  AND lc.geom && m.geom
   AND CASE WHEN m.side = 'left' THEN lc.buffer_left ELSE lc.buffer_right END IS NOT NULL
   AND CASE WHEN m.side = 'left' THEN lc.buffer_left ELSE lc.buffer_right END > 0
   AND EXISTS (
@@ -490,7 +494,7 @@ crossing_obstacles AS (
         h.width,
         h.geom
     FROM highway h
-    WHERE h.type = 'service'
+    WHERE h.type IN ('service', 'track')
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_GeometryType(h.geom) = 'ST_LineString'
@@ -522,6 +526,7 @@ crossing_candidates AS (
     INNER JOIN lanes_clipped lc
         ON lc.osm_id = m.osm_id
        AND lc.lane_index = m.lane_index
+       AND lc.geom && m.geom
     JOIN LATERAL (
         SELECT l2.geom AS lane_geom
         FROM lanes l2
@@ -543,7 +548,7 @@ crossing_candidates AS (
         ) AS zone_geom
         FROM crossing_obstacles o
         WHERE m.layer IS NOT DISTINCT FROM o.layer
-          AND lane_match.lane_geom && ST_Expand(o.geom, metres(o.width / 2.0 + 0.001))
+          AND o.geom && lane_match.lane_geom
           AND (
               ST_Crosses(lane_match.lane_geom, o.geom)
               OR ST_Touches(lane_match.lane_geom, o.geom)
@@ -725,19 +730,56 @@ CREATE INDEX _markings_raw_geom_idx ON _markings_raw USING GIST (geom);
 -- Runs before merge so per-segment osm_id and style attributes stay correct.
 ----------------------------------------------------------------------
 
-DROP TABLE IF EXISTS _junction_area_union;
-CREATE TEMP TABLE _junction_area_union AS
+DROP TABLE IF EXISTS _junction_area_parts;
+CREATE TEMP TABLE _junction_area_parts AS
 SELECT
     layer,
-    ST_UnaryUnion(ST_Collect(geom)) AS geom
+    geom
 FROM highway_area ha
-WHERE ha.type = 'junction'
+WHERE ha.role = 'junction'
+  AND ha.type IN ('road', 'motorway')
   AND ha.geom IS NOT NULL
-  AND NOT ST_IsEmpty(ha.geom)
-GROUP BY layer;
+  AND NOT ST_IsEmpty(ha.geom);
 
-CREATE INDEX _junction_area_union_geom_idx
-    ON _junction_area_union USING GIST (geom);
+CREATE INDEX _junction_area_parts_geom_idx
+    ON _junction_area_parts USING GIST (geom);
+ANALYZE _junction_area_parts;
+
+DROP TABLE IF EXISTS _bike_dash_eligible;
+CREATE TEMP TABLE _bike_dash_eligible AS
+SELECT DISTINCT
+    lc.osm_id,
+    lc.lane_index,
+    lc.geom AS lc_geom,
+    lc.width AS lc_width
+FROM lanes_clipped lc
+JOIN lanes l_bike
+  ON l_bike.osm_id = lc.osm_id
+ AND l_bike.lane_index = lc.lane_index
+ AND l_bike.type = 'bicycle'
+ AND l_bike.geom && ST_Expand(lc.geom, metres(0.001))
+ AND ST_DWithin(l_bike.geom, lc.geom, metres(0.001))
+JOIN lanes l_rm
+  ON l_bike.geom && ST_Expand(
+      l_rm.geom,
+      metres(:'junction_bicycle_motorized_lane_distance'::numeric)
+  )
+ AND ST_DWithin(
+      l_bike.geom,
+      l_rm.geom,
+      metres(:'junction_bicycle_motorized_lane_distance'::numeric)
+  )
+JOIN highway h_rm
+  ON h_rm.segment_id = l_rm.segment_id
+WHERE lc.type = 'bicycle'
+  AND l_rm.type IN ('vehicle', 'bus')
+  AND h_rm.type IN ('road', 'motorway');
+
+CREATE INDEX _bike_dash_eligible_key_idx
+    ON _bike_dash_eligible (osm_id, lane_index);
+CREATE INDEX _bike_dash_eligible_geom_idx
+    ON _bike_dash_eligible USING GIST (lc_geom);
+ANALYZE _bike_dash_eligible;
 
 DROP TABLE IF EXISTS _markings_raw_junction;
 CREATE TEMP TABLE _markings_raw_junction AS
@@ -769,40 +811,19 @@ pass_through AS (
         AND m.stroke LIKE '%dashed%'
         AND EXISTS (
             SELECT 1
-            FROM lanes_clipped lc
-            JOIN lanes l_bike
-              ON l_bike.osm_id = lc.osm_id
-             AND l_bike.lane_index = lc.lane_index
-             AND l_bike.type = 'bicycle'
-             AND l_bike.geom && ST_Expand(lc.geom, metres(0.001))
-             AND ST_DWithin(l_bike.geom, lc.geom, metres(0.001))
-            JOIN lanes l_rm
-              ON l_bike.geom && ST_Expand(
-                  l_rm.geom,
-                  metres(:'junction_bicycle_motorized_lane_distance'::numeric)
-              )
-             AND ST_DWithin(
-                  l_bike.geom,
-                  l_rm.geom,
-                  metres(:'junction_bicycle_motorized_lane_distance'::numeric)
-              )
-            JOIN highway h_rm
-              ON h_rm.segment_id = l_rm.segment_id
-            WHERE lc.osm_id = m.osm_id
-              AND lc.lane_index = m.lane_index
-              AND lc.type = 'bicycle'
-              AND l_rm.type IN ('vehicle', 'bus')
-              AND h_rm.type IN ('road', 'motorway')
-              AND m.geom && l_bike.geom
+            FROM _bike_dash_eligible e
+            WHERE e.osm_id = m.osm_id
+              AND e.lane_index = m.lane_index
+              AND m.geom && e.lc_geom
               AND ST_DWithin(
                   m.geom,
-                  l_bike.geom,
-                  metres(lc.width / 2.0 + 0.001)
+                  e.lc_geom,
+                  metres(e.lc_width / 2.0 + 0.001)
               )
         )
         AND EXISTS (
             SELECT 1
-            FROM _junction_area_union ju
+            FROM _junction_area_parts ju
             WHERE m.layer IS NOT DISTINCT FROM ju.layer
               AND m.geom && ju.geom
               AND ST_Intersects(m.geom, ju.geom)
@@ -828,49 +849,31 @@ candidates AS (
         m.colour,
         m.layer,
         m.geom,
-        ju.geom AS junction_geom,
-        ST_Length(ST_Intersection(m.geom, ju.geom)) AS inside_len,
-        ST_Length(ST_Intersection(m.geom, ju.geom))
+        ju.junction_geom,
+        ST_Length(ST_Intersection(m.geom, ju.junction_geom)) AS inside_len,
+        ST_Length(ST_Intersection(m.geom, ju.junction_geom))
             / NULLIF(ST_Length(m.geom), 0) AS junction_frac
     FROM _markings_raw m
-    INNER JOIN _junction_area_union ju
-        ON m.layer IS NOT DISTINCT FROM ju.layer
-       AND m.geom && ju.geom
-       AND ST_Intersects(m.geom, ju.geom)
+    INNER JOIN LATERAL (
+        SELECT ST_UnaryUnion(ST_Collect(p.geom)) AS junction_geom
+        FROM _junction_area_parts p
+        WHERE m.layer IS NOT DISTINCT FROM p.layer
+          AND p.geom && m.geom
+          AND ST_Intersects(p.geom, m.geom)
+    ) ju ON ju.junction_geom IS NOT NULL
     WHERE m.road_marking = 'lane_divider'
       AND m.type = 'bicycle'
       AND m.stroke LIKE '%dashed%'
       AND EXISTS (
           SELECT 1
-          FROM lanes_clipped lc
-          JOIN lanes l_bike
-            ON l_bike.osm_id = lc.osm_id
-           AND l_bike.lane_index = lc.lane_index
-           AND l_bike.type = 'bicycle'
-           AND l_bike.geom && ST_Expand(lc.geom, metres(0.001))
-           AND ST_DWithin(l_bike.geom, lc.geom, metres(0.001))
-          JOIN lanes l_rm
-            ON l_bike.geom && ST_Expand(
-                l_rm.geom,
-                metres(:'junction_bicycle_motorized_lane_distance'::numeric)
-            )
-           AND ST_DWithin(
-                l_bike.geom,
-                l_rm.geom,
-                metres(:'junction_bicycle_motorized_lane_distance'::numeric)
-            )
-          JOIN highway h_rm
-            ON h_rm.segment_id = l_rm.segment_id
-          WHERE lc.osm_id = m.osm_id
-            AND lc.lane_index = m.lane_index
-            AND lc.type = 'bicycle'
-            AND l_rm.type IN ('vehicle', 'bus')
-            AND h_rm.type IN ('road', 'motorway')
-            AND m.geom && l_bike.geom
+          FROM _bike_dash_eligible e
+          WHERE e.osm_id = m.osm_id
+            AND e.lane_index = m.lane_index
+            AND m.geom && e.lc_geom
             AND ST_DWithin(
                 m.geom,
-                l_bike.geom,
-                metres(lc.width / 2.0 + 0.001)
+                e.lc_geom,
+                metres(e.lc_width / 2.0 + 0.001)
             )
       )
 ),
@@ -1064,7 +1067,8 @@ CREATE INDEX _markings_raw_geom_idx ON _markings_raw USING GIST (geom);
 ----------------------------------------------------------------------
 -- 3.5) Trim small lane-divider overhangs past stop lines
 --
--- Lane divider lines are generated by offsetting lane centerlines by width/2.
+-- Lane divider lines are generated by offsetting lane centerlines by width/2
+-- (between the lane and its buffer).
 -- If stop lines are slightly skewed, the divider may extend a bit beyond the
 -- stop line. We trim only the *tail* (end of the oriented line) when:
 -- - the end point is close to a stop line
@@ -1308,7 +1312,8 @@ split_eligible AS (
           AND ha.geom IS NOT NULL
           AND NOT ST_IsEmpty(ha.geom)
           AND ST_Intersects(d.geom, ha.geom)
-          AND ha.type = 'junction'
+          AND ha.role = 'junction'
+          AND ha.type IN ('road', 'motorway')
           AND ha.markings = 'yes'
     )
 ),
@@ -1506,7 +1511,9 @@ WHERE m.geom IS NOT NULL
 DROP TABLE IF EXISTS _markings_raw;
 DROP TABLE IF EXISTS _markings_raw_seg;
 DROP TABLE IF EXISTS _markings_endpoints;
+DROP TABLE IF EXISTS _markings_snapped;
 DROP TABLE IF EXISTS _markings_merged;
 DROP TABLE IF EXISTS _markings_merged_trimmed;
-DROP TABLE IF EXISTS _junction_area_union;
+DROP TABLE IF EXISTS _junction_area_parts;
+DROP TABLE IF EXISTS _bike_dash_eligible;
 

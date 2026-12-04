@@ -57,6 +57,7 @@ base_lines AS (
         hierarchy,
         layer,
         "lane_markings:junction",
+        temporary,
         "offset",
         transition,
         (ST_Dump(ST_RemoveRepeatedPoints(geom_overridden, 0))).geom
@@ -90,6 +91,7 @@ final_lines AS (
         hierarchy,
         layer,
         "lane_markings:junction",
+        temporary,
         "offset",
         transition,
         line_offset(line_geom, "offset", transition) AS geom
@@ -109,5 +111,10 @@ ALTER TABLE lanes_transformed RENAME TO lanes;
 -- create spatial index
 DROP INDEX IF EXISTS lanes_geom_idx;
 DROP INDEX IF EXISTS lanes_segment_id_idx;
+DROP INDEX IF EXISTS lanes_osm_id_lane_index_idx;
+DROP INDEX IF EXISTS lanes_segment_id_lane_index_idx;
 CREATE INDEX lanes_geom_idx ON lanes USING GIST (geom);
 CREATE INDEX lanes_segment_id_idx ON lanes (segment_id);
+CREATE INDEX lanes_osm_id_lane_index_idx ON lanes (osm_id, lane_index);
+CREATE INDEX lanes_segment_id_lane_index_idx ON lanes (segment_id, lane_index);
+ANALYZE lanes;

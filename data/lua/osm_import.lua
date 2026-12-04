@@ -9,7 +9,7 @@
 --     - pitch (sport fields)
 --     - traffic_sign (traffic signs)
 --   - building (buildings and building parts)
---   - roof_line (roof ridges and roof edges)
+--   - roof_lines (roof ridges and roof edges; source=osm_feature, generic lines in roof_shape.sql)
 --   - barrier (barriers like fences, bollards or gates)
 --   - highway (road and way network)
 --   - highway_area (highway/carriageway polygons)
@@ -18,9 +18,11 @@
 --   - road_marking (lane and road markings, derived from highway tags or explicitely mapped with Key:road_marking)
 --   - highway_area also includes amenity=parking / motorcycle_parking / parking_space polygons
 --   - railway (railway tracks)
+--   - platform (outdoor railway / tram platform areas; bus-only platforms excluded)
+--   - bus_stop (bus platform areas / lines and highway=bus_stop nodes)
 --   - tunnel_way (non-highway tunnel lines + indoor tunnel highways, portal connectivity only; not rendered)
---   - bridge (bridge areas)
---   - landscape (landscape features like embankment or cliff lines, springs...)
+--   - bridge (bridge areas; source=osm_feature at import, generic decks in SQL)
+--   - landscape (landscape features like embankment or cliff lines, springs...; point rock/stone go to barrier)
 --   - water_body (natural=water and natural=wetland)
 --   - waterway (natural and artificial waterways)
 --   - landuse (landuse and landcover, including natural areas oder amenities like school grounds)
@@ -73,6 +75,7 @@ local layers = {
             'circumference',
             'genus',
             'source', -- 'osm_feature' at import; 'forest_generated' added in tree.sql
+            'layer',
         },
         geometries = { "node" }
     },
@@ -141,12 +144,15 @@ local layers = {
             'height',
             'min_height',
             'roof:shape',
+            'layer',
         },
         geometries = { "polygon" }
     },
-    roof_line = {
+    roof_lines = {
         attributes = {
-            'class',
+            'source', -- 'osm_feature' at import; 'generic' added in roof_shape.sql
+            'class',  -- 'ridge' or 'edge'
+            'layer',
         },
         geometries = { "way" }
     },
@@ -233,13 +239,13 @@ local layers = {
                              -- (e.g. crossing_width_default_footway) -- used by road_marking_buffer_marking.sql
                              -- to distinguish a genuinely mapped crossing width from that default.
             'width:effective', -- usable carriageway width for motorized traffic (OSM width:effective or derived)
-            'width:effective_source', -- 'mapped' (OSM tag) or 'derived' (width_mapped − parking − bicycle)
+            'width:effective_source', -- 'mapped' (OSM tag) or 'derived' (width_mapped − on-carriageway parking − bicycle)
             'placement_offset', -- offset between the centerline and the absolute center of the road
             'left_offset',      -- offset between the centerline and the left border of the road
             'transition',
-            'lane_markings:temporary', -- If set, render lane markings in temporary (default: yellow) colour. Used by road_marking_lane_divider.sql, road_marking_crossing_edge.sql and road_marking_arrows.sql.
 
             'bridge',
+            'bridge:name', -- copied onto generated bridge polygons as name
             'tunnel',
             'construction',
 
@@ -266,6 +272,10 @@ local layers = {
             'sett:length',
             'type',
             'class',
+            'role',
+            'subclass',
+            'construction',
+            'street_class',
             'markings',
             'direction',
             'temporary',
@@ -274,6 +284,7 @@ local layers = {
             'tunnel',
             'hierarchy',
             'layer',
+            'informal',
         },
         geometries = { "polygon" }
     },
@@ -303,6 +314,7 @@ local layers = {
             'hierarchy',
             'layer',
             'lane_markings:junction',
+            'temporary', -- lane paint is yellow when 'yes' (way temporary, temporary:lane_markings, or this cycle lane)
         },
         geometries = { "way" }
     },
@@ -355,10 +367,50 @@ local layers = {
             'usage',
             'service',
             'tunnel',
+            'bridge',
+            'bridge:name',
             'layer',
             'direction',
         },
         geometries = { "way", "node" }
+    },
+    -- Outdoor railway / tram platform areas (see is_rail_platform).
+    -- Track proximity, class (rail / tram), default height, dissolve and shade
+    -- are derived in processing/sql/platform.sql.
+    platform = {
+        attributes = {
+            'railway',
+            'public_transport',
+            'highway',
+            'train',
+            'light_rail',
+            'subway',
+            'tram',
+            'monorail',
+            'funicular',
+            'bus',
+            'covered',
+            'height',
+            'surface',
+            'tactile_paving',
+            'name',
+            'layer',
+        },
+        geometries = { "polygon" }
+    },
+    -- Bus stops: bus platforms (public_transport=platform / highway=platform
+    -- without rail mode, see is_bus_platform) as areas and lines, and
+    -- highway=bus_stop nodes for the stop sign (H symbol).
+    bus_stop = {
+        attributes = {
+            'highway',
+            'public_transport',
+            'bus',
+            'name',
+            'shelter',
+            'layer',
+        },
+        geometries = { "polygon", "way", "node" }
     },
     -- Lines with tunnel=* that are not a rendered highway / railway track /
     -- waterway: outdoor non-highway tunnels (e.g. railway=platform) and
@@ -379,6 +431,7 @@ local layers = {
             'man_made',
             'name',
             'layer',
+            'source', -- 'osm_feature' at import; 'generic' added in bridge_generic.sql
         },
         geometries = { "polygon" }
     },
@@ -386,6 +439,7 @@ local layers = {
         attributes = {
             'class',
             'subclass',
+            'layer',
         },
         geometries = { "way", "node" }
     },
@@ -394,6 +448,7 @@ local layers = {
             'natural',
             'water',
             'name',
+            'layer',
         },
         geometries = { "polygon" }
     },
@@ -404,6 +459,7 @@ local layers = {
             'tunnel',
             'covered',
             'width',
+            'layer',
         },
         geometries = { "way" }
     },
@@ -462,6 +518,7 @@ types = {
     overlap                 = 'real',
     placement_offset        = 'real',
     rotation                = 'integer',
+    ['sett:length']         = 'real',
     spacing                 = 'real',
     ['stop_line:angle']     = 'real',
     transition              = 'real',
@@ -472,51 +529,71 @@ types = {
 
 -- Highway class hierarchy
 highway_hierarchy = {
-    motorway        = 1,
-    trunk           = 2,
-    primary         = 11,
-    secondary       = 12,
-    tertiary        = 13,
-    unclassified    = 20,
-    residential     = 25,
-    living_street   = 30,
-    pedestrian      = 40,
+    traffic_island  = 5,
 
-    motorway_link   = 50,
-    trunk_link      = 51,
-    primary_link    = 52,
-    secondary_link  = 53,
-    tertiary_link   = 54,
+    motorway        = 10,
+    trunk           = 15,
+    primary         = 20,
+    secondary       = 22,
+    tertiary        = 24,
+    unclassified    = 30,
+    residential     = 35,
+    living_street   = 40,
+    pedestrian      = 50,
 
-    raceway         = 60,
-    service         = 65,
-    track           = 66,
-    bus_guideway    = 70,
-    busway          = 71,
-    escape          = 72,
-    road            = 79,
+    motorway_link   = 60,
+    trunk_link      = 61,
+    primary_link    = 62,
+    secondary_link  = 63,
+    tertiary_link   = 64,
 
-    path            = 80,
-    cycleway        = 81,
-    footway         = 82,
-    steps           = 83,
-    bridleway       = 84,
-    via_ferrata     = 85,
-    corridor        = 89,
+    raceway         = 70,
+    service         = 72,
+    bus_guideway    = 74,
+    busway          = 76,
+    escape          = 78,
+    road            = 80,
 
-    construction    = 90,
-    proposed        = 95,
+    track           = 92, -- 90..94, depending on tracktype, this is overridden in track_grade_hierarchy
 
-    parking_space      = 130,
-    parking_two_wheel  = 140,
-    parking            = 150,
+    path            = 100,
+    cycleway        = 101,
+    footway         = 102,
+    steps           = 103,
+    bridleway       = 104,
+    via_ferrata     = 105,
+    corridor        = 109,
+
+    construction    = 110,
+    proposed        = 115,
+
+    parking_space      = 200,
+    parking_two_wheel  = 210,
+    parking            = 220,
 }
+
+-- grade1 is drawn above grade2, and so on. Unknown or empty tracktype uses
+-- the track default, which is the grade3 slot.
+local track_grade_hierarchy = {
+    grade1 = 90,
+    grade2 = 91,
+    grade3 = 92,
+    grade4 = 93,
+    grade5 = 94,
+}
+
+local function hierarchy_for_track(tracktype)
+    if tracktype == nil or tracktype == '' then
+        return highway_hierarchy.track
+    end
+    return track_grade_hierarchy[tracktype] or highway_hierarchy.track
+end
 
 -- Some tables used for classifying map objects/features
 local feature_advertising = { 'column' }
 local feature_amenity = { 'bench', 'bicycle_parking', 'bicycle_rental', 'charging_station', 'clock', 'drinking_water', 'fountain', 'grit_bin', 'loading_ramp', 'mobility_hub', 'parking_entrance', 'post_box', 'public_bookcase', 'recycling', 'shelter', 'small_electric_vehicle_parking', 'telephone', 'toilets', 'vending_machine', 'waste_basket', 'waste_disposal' }
 local feature_emergency = { 'fire_hydrant' }
-local feature_highway = { 'street_lamp', 'traffic_sign', 'traffic_calming' }
+local feature_highway = { 'elevator', 'street_lamp', 'traffic_sign', 'traffic_calming' }
 local feature_historic = { 'memorial' }
 local feature_leisure = { 'outdoor_seating', 'picnic_table', 'table', 'parklet' }
 local feature_man_made = { 'chimney', 'flagpole', 'gantry', 'guard_stone', 'manhole', 'mast', 'monitoring_station', 'pier', 'planter', 'pole', 'street_cabinet', 'water_well' }
@@ -531,10 +608,13 @@ local road_marking_linear = { 'lane_divider', 'edge_line', 'crossing_edge' }
 
 local landuse_class = { 'allotments', 'bare_ground', 'bare_rock', 'basin', 'bbq', 'beach', 'biergarten', 'blockfield', 'brownfield', 'car_rental', 'cemetery', 'college', 'commercial', 'community_centre', 'construction', 'dog_park', 'dune', 'farmland', 'fell', 'fire_station', 'fitness_station', 'flowerbed', 'forest', 'fuel', 'garden', 'glacier', 'grass', 'grassland', 'gravel', 'greenery', 'greenhouse_horticulture', 'ground', 'heath', 'industrial', 'kindergarten', 'landfill', 'meadow', 'miniature_golf', 'mud', 'orchard', 'outdoor_seating', 'park', 'parking', 'motorcycle_parking', 'plant_nursery', 'playground', 'quarry', 'railway', 'recreation_ground', 'reef', 'rock', 'salt_pond', 'sand', 'school', 'schoolyard', 'scree', 'scrub', 'shingle', 'shoal', 'shrub', 'shrubbery', 'social_facility', 'swimming_pool', 'traffic_park', 'trees', 'tree_pit', 'tundra', 'village_green', 'vineyard', 'wood', 'woodchips' }
 local landscape_class = { 'arete', 'blowhole', 'cave_entrance', 'cliff', 'crevasse', 'dyke', 'earth_bank', 'embankment', 'fumarole', 'geyser', 'gully', 'hot_spring', 'peak', 'ridge', 'rock', 'spring', 'stone', 'tree_row', 'volcano' }
+-- Point rocks and stones are obstacles and go to barrier_node, not landscape_node.
+-- Ways keep rock/stone in landscape_way; natural=rock areas stay in landuse.
+local landscape_point_barrier = { 'rock', 'stone' }
 
 local highway_motorway_list = { 'motorway', 'motorway_link', 'trunk', 'trunk_link' }
 local highway_road_list = { 'primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'pedestrian', 'road' }
-local highway_service_list = { 'service', 'track', 'bus_guideway', 'busway', 'escape', 'raceway' }
+local highway_service_list = { 'service', 'bus_guideway', 'busway', 'escape', 'raceway' }
 local highway_path_list = { 'path', 'footway', 'cycleway', 'bridleway', 'steps', 'corridor', 'via_ferrata' }
 
 
@@ -549,6 +629,40 @@ local geom_types = {
     way = { column = 'geom', type = 'linestring', projection = crs, not_null = true },
     node = { column = 'geom', type = 'point', projection = crs, not_null = true }
 }
+
+-- A missing or unparsable layer tag (e.g. "1;2") means layer=0. Rows of every table with a
+-- layer column get 0 instead of NULL, so SQL comparisons and groupings never
+-- see NULL and 0 as two different levels.
+-- Exceptions: tables whose processing treats NULL as "take the layer of the
+-- object it belongs to" (building parts → outline, roof lines → building,
+-- bus stop nodes → platform). Their scripts set the remaining NULLs to 0.
+local layer_keeps_null = {
+    building = true,
+    roof_lines = true,
+    bus_stop_node = true,
+}
+
+local function has_layer_column(attributes)
+    for _, attribute in ipairs(attributes or {}) do
+        if attribute == 'layer' then
+            return true
+        end
+    end
+    return false
+end
+
+local function with_default_layer(tbl)
+    return {
+        insert = function(_, row)
+            local value = tonumber(row.layer)
+            if value == nil or value ~= math.floor(value) then
+                value = 0
+            end
+            row.layer = value
+            return tbl:insert(row)
+        end
+    }
+end
 
 local function define_tables(layers)
     local tables = {}
@@ -581,17 +695,81 @@ local function define_tables(layers)
             end
 
             -- Tabelle definieren
-            tables[table_name] = osm2pgsql.define_table({
+            local tbl = osm2pgsql.define_table({
                 name = table_name,
                 ids = { type = 'any', type_column = 'osm_type', id_column = 'osm_id' },
                 columns = columns
             })
+            if has_layer_column(details.attributes) and not layer_keeps_null[table_name] then
+                tables[table_name] = with_default_layer(tbl)
+            else
+                tables[table_name] = tbl
+            end
         end
     end
     return tables
 end
 
 local tables = define_tables(layers)
+
+-- Side tags for segregated paths. No geometry: highway_area_path_centerline.sql
+-- joins on osm_type/osm_id. Kept off the highway column lists, which drop
+-- extra columns when highway_transformed is built.
+tables.highway_path_tags = osm2pgsql.define_table({
+    name = 'highway_path_tags',
+    ids = { type = 'any', type_column = 'osm_type', id_column = 'osm_id' },
+    columns = {
+        { column = 'segregated', type = 'text' },
+        { column = 'foot', type = 'text' },
+        { column = 'bicycle', type = 'text' },
+        { column = 'footway', type = 'text' },
+        { column = 'cycleway:width', type = 'real' },
+        { column = 'footway:width', type = 'real' },
+        { column = 'cycleway:surface', type = 'text' },
+        { column = 'footway:surface', type = 'text' },
+    }
+})
+
+-- Raw step/handrail/ramp tags. No geometry: highway_steps.sql joins on
+-- osm_type/osm_id and resolves the side columns. Kept off highway, which
+-- drops extra columns when highway_transformed is built.
+tables.highway_steps_tags = osm2pgsql.define_table({
+    name = 'highway_steps_tags',
+    ids = { type = 'any', type_column = 'osm_type', id_column = 'osm_id' },
+    columns = {
+        { column = 'step_count', type = 'integer' },
+        { column = 'handrail', type = 'text' },
+        { column = 'handrail:both', type = 'text' },
+        { column = 'handrail:left', type = 'text' },
+        { column = 'handrail:right', type = 'text' },
+        { column = 'handrail:center', type = 'text' },
+        { column = 'ramp', type = 'text' },
+        { column = 'ramp:both', type = 'text' },
+        { column = 'ramp:left', type = 'text' },
+        { column = 'ramp:right', type = 'text' },
+        { column = 'ramp:center', type = 'text' },
+        { column = 'ramp:wheelchair', type = 'text' },
+        { column = 'ramp:wheelchair:both', type = 'text' },
+        { column = 'ramp:wheelchair:left', type = 'text' },
+        { column = 'ramp:wheelchair:right', type = 'text' },
+        { column = 'ramp:wheelchair:center', type = 'text' },
+        { column = 'ramp:stroller', type = 'text' },
+        { column = 'ramp:stroller:both', type = 'text' },
+        { column = 'ramp:stroller:left', type = 'text' },
+        { column = 'ramp:stroller:right', type = 'text' },
+        { column = 'ramp:stroller:center', type = 'text' },
+        { column = 'ramp:bicycle', type = 'text' },
+        { column = 'ramp:bicycle:both', type = 'text' },
+        { column = 'ramp:bicycle:left', type = 'text' },
+        { column = 'ramp:bicycle:right', type = 'text' },
+        { column = 'ramp:bicycle:center', type = 'text' },
+        { column = 'ramp:luggage', type = 'text' },
+        { column = 'ramp:luggage:both', type = 'text' },
+        { column = 'ramp:luggage:left', type = 'text' },
+        { column = 'ramp:luggage:right', type = 'text' },
+        { column = 'ramp:luggage:center', type = 'text' },
+    }
+})
 
 
 
@@ -877,6 +1055,22 @@ local function has_entrance_marker(tags)
     return false
 end
 
+-- Transport types of all entrance_marker:*=yes tags, joined by ";" (e.g. "s-train;subway"), or nil
+local function entrance_marker_subclass(tags)
+    local subclass_list = {}
+    for key, value in pairs(tags) do
+        local transport_type = key:match("^entrance_marker:(.+)$")
+        if transport_type and value == "yes" then
+            subclass_list[#subclass_list + 1] = transport_type
+        end
+    end
+    if #subclass_list == 0 then
+        return nil
+    end
+    table.sort(subclass_list)
+    return join_list(subclass_list, ";")
+end
+
 -- OSM tag value helpers (shared by processing functions below)
 local function tag_empty(v)
     return v == nil or v == ''
@@ -896,20 +1090,160 @@ local function is_indoor_or_underground(tags)
     return is_in(tags.location, {'indoor', 'underground'}) or tag_present(tags.indoor)
 end
 
--- Same grouping as process_highway (motorway / road / service / path)
+-- Railway / tram platform areas (callers check closed way / multipolygon).
+-- railway=platform always; public_transport=platform / highway=platform only
+-- with a rail mode, so bus-only platforms are skipped. Tunnels are excluded
+-- (indoor/underground is filtered by the callers). Platforms that are also
+-- tagged as building are left to the building layer.
+local platform_rail_modes = { 'train', 'light_rail', 'subway', 'tram', 'monorail', 'funicular' }
+local function is_rail_platform(tags)
+    if tags.area == 'no' or is_real_tunnel(tags)
+        or tag_present(tags.building) or tag_present(tags['building:part'])
+    then
+        return false
+    end
+    if tags.railway == 'platform' then
+        return true
+    end
+    if tags.public_transport == 'platform' or tags.highway == 'platform' then
+        for _, mode in ipairs(platform_rail_modes) do
+            if tags[mode] == 'yes' then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Bus platforms: public_transport=platform / highway=platform that are not
+-- railway / tram platforms (no railway=platform, no rail mode=yes). Same
+-- tunnel / building exclusions as is_rail_platform; indoor/underground is
+-- filtered by the callers. Callers decide area vs. line.
+local function is_bus_platform(tags)
+    if not (tags.public_transport == 'platform' or tags.highway == 'platform') then
+        return false
+    end
+    if tags.railway == 'platform' or is_real_tunnel(tags)
+        or tag_present(tags.building) or tag_present(tags['building:part'])
+    then
+        return false
+    end
+    for _, mode in ipairs(platform_rail_modes) do
+        if tags[mode] == 'yes' then
+            return false
+        end
+    end
+    return true
+end
+
+-- Bus stop sign nodes: highway=bus_stop, or a bus platform node without it.
+-- highway=bus_stop on a stop_position node (on the carriageway) is kept and
+-- moved onto its platform in processing/sql/bus_stop.sql.
+local function is_bus_stop_node(tags)
+    return tags.highway == 'bus_stop'
+        or (tags.public_transport == 'platform' and tags.bus == 'yes' and is_bus_platform(tags))
+end
+
+-- Highest level from an OSM level value ("0;1", "-1;0", "0-4", "-2;-1", ...).
+-- Returns nil if no numeric level can be read.
+local function max_level(level)
+    if tag_empty(level) then
+        return nil
+    end
+    local max = nil
+    for part in string.gmatch(level, '[^;]+') do
+        local a, b = string.match(part, '^%s*(%-?%d+%.?%d*)%s*%-%s*(%-?%d+%.?%d*)%s*$')
+        local values = a and { tonumber(a), tonumber(b) } or { tonumber(string.match(part, '^%s*(%-?%d+%.?%d*)%s*$')) }
+        for _, v in ipairs(values) do
+            if v and (max == nil or v > max) then
+                max = v
+            end
+        end
+    end
+    return max
+end
+
+-- Elevators that only serve levels below ground (e.g. level=-2;-1) are not visible outdoors.
+-- Elevators inside buildings are removed later in processing/sql/feature_elevator.sql.
+local function is_underground_elevator(tags)
+    local max = max_level(tags.level)
+    return max ~= nil and max < 0
+end
+
+-- Underground buildings / building:parts: location/indoor or real tunnel (not building_passage)
+local function is_underground_building(tags)
+    return is_indoor_or_underground(tags) or is_real_tunnel(tags)
+end
+
+-- Map an OSM highway=* / area:highway=* value to motorway|road|service|track|path
+-- or area-only types (parking / parking_space / traffic_island).
+-- Extra: bus_bay / turning_* → road; parking / parking_two_wheel → parking.
+-- track is its own group; class still holds tracktype.
+local function highway_group_type_from_value(highway_value)
+    if not highway_value or highway_value == '' then
+        return nil
+    end
+    if is_in(highway_value, highway_motorway_list) then
+        return 'motorway'
+    elseif is_in(highway_value, highway_road_list)
+        or is_in(highway_value, { 'bus_bay', 'turning_circle', 'turning_loop' })
+    then
+        return 'road'
+    elseif highway_value == 'track' then
+        return 'track'
+    elseif is_in(highway_value, highway_service_list) then
+        return 'service'
+    elseif is_in(highway_value, highway_path_list) then
+        return 'path'
+    elseif is_in(highway_value, { 'parking', 'parking_two_wheel' }) then
+        return 'parking'
+    elseif highway_value == 'parking_space' then
+        return 'parking_space'
+    elseif highway_value == 'traffic_island' then
+        return 'traffic_island'
+    end
+    return nil
+end
+
+-- Same grouping as process_highway (motorway / road / service / track / path)
 local function highway_group_type(tags)
     local highway_value = tags.highway
     if tags.highway == 'construction' and tag_present(tags.construction) then
         highway_value = tags.construction
     end
-    if is_in(highway_value, highway_motorway_list) then
-        return 'motorway'
-    elseif is_in(highway_value, highway_road_list) then
-        return 'road'
-    elseif is_in(highway_value, highway_service_list) then
-        return 'service'
-    elseif is_in(highway_value, highway_path_list) then
-        return 'path'
+    return highway_group_type_from_value(highway_value)
+end
+
+-- Class from parking / parking_space / position tag: ignore yes/no/none/empty
+local function parking_class_value(v)
+    if tag_empty(v) or v == 'yes' or v == 'no' or v == 'none' then
+        return nil
+    end
+    return v
+end
+
+-- Line-compatible class from highway / area:highway value + subtags.
+-- Parking areas: class = parking=* (or position=* / parking_space=*).
+local function highway_line_class(highway_value, tags)
+    if not highway_value then
+        return nil
+    end
+    if highway_value == 'service' then
+        return tags.service
+    elseif highway_value == 'track' then
+        return tags.tracktype
+    elseif highway_value == 'footway' then
+        return tags.footway
+    elseif highway_value == 'cycleway' then
+        return tags.cycleway
+    elseif highway_value == 'path' then
+        return tags.path
+    elseif string.match(highway_value, '_link$') then
+        return 'link'
+    elseif is_in(highway_value, { 'parking', 'parking_two_wheel' }) then
+        return parking_class_value(tags.parking) or parking_class_value(tags.position)
+    elseif highway_value == 'parking_space' then
+        return parking_class_value(tags.parking_space)
     end
     return nil
 end
@@ -922,7 +1256,9 @@ local function process_tunnel_way(object)
         width = tometricnumber(object.tags.width)
             or tometricnumber(object.tags['width:carriageway'])
             or tometricnumber(object.tags.est_width)
-            or (typ == 'path' and 2.0 or 3.0)
+            or (typ == 'path' and 2.0
+                or (typ == 'track' and lanes_module.track_default_width(object.tags.tracktype)
+                    or 3.0))
     end
     tables.tunnel_way:insert({
         tunnel = object.tags.tunnel,
@@ -949,6 +1285,9 @@ function process(object, geom, table, keys)
             else
                 entry[key] = object.tags.colour
             end
+        -- provenance: OSM-imported features (not OSM's source=* tag)
+        elseif key == 'source' then
+            entry[key] = 'osm_feature'
         elseif types[key] then
             entry[key] = tometricnumber(object.tags[key])
         else
@@ -1069,12 +1408,20 @@ end
 
 -- feature: get class and some normalizations
 function process_feature(object, geom, table, keys)
+    -- only outdoor elevators (indoor/location=indoor/underground are filtered by the callers)
+    if object.tags.highway == 'elevator' and is_underground_elevator(object.tags) then
+        return
+    end
+
     local entry = {}
     for _, key in ipairs(keys) do
 
         -- fill in feature "class" value
         if key == 'class' then
-            if is_in(object.tags.advertising, feature_advertising) then
+            -- elevators take precedence (e.g. over entrance=* / entrance_marker:* on subway elevators)
+            if object.tags.highway == 'elevator' then
+                entry[key] = 'elevator'
+            elseif is_in(object.tags.advertising, feature_advertising) then
                 -- advertising features: add an advertising prefix for more clarity
                 entry[key] = "advertising_" .. object.tags.advertising
             elseif is_in(object.tags["disused:advertising"], feature_advertising) then
@@ -1194,16 +1541,7 @@ function process_feature(object, geom, table, keys)
                     entry[key] = 'parking_entrance'
                 -- concat "entrance_marker:"-Tags
                 elseif has_entrance_marker(object.tags) then
-                    local subclass_list = {}
-                    for key, value in pairs(object.tags) do
-                        local prefix, transport_type = key:match("^(entrance_marker:)(.+)$")
-                        if prefix and value == "yes" then
-                            subclass_list[#subclass_list + 1] = transport_type
-                        end
-                    end
-                    if #subclass_list > 0 then
-                        entry[key] = join_list(subclass_list, ";")
-                    end
+                    entry[key] = entrance_marker_subclass(object.tags)
                 elseif object.tags.entrance and object.tags.entrance ~= 'yes' then
                     entry[key] = object.tags.entrance
                 end
@@ -1221,7 +1559,10 @@ function process_feature(object, geom, table, keys)
                 entry[key] = object.tags.network
             elseif feature_class == 'post_box' and object.tags.operator == 'PIN Mail' then
                 entry[key] = 'PIN Mail'
-            elseif is_in(feature_class, {'recycling', 'shelter', 'toilets', 'waste_disposal'}) and object.tags.building then
+            -- elevator nodes leading to platforms keep their entrance markers (rendered on top in the entrance layer)
+            elseif feature_class == 'elevator' and geom:geometry_type() == 'POINT' and has_entrance_marker(object.tags) then
+                entry[key] = entrance_marker_subclass(object.tags)
+            elseif is_in(feature_class, {'elevator', 'recycling', 'shelter', 'toilets', 'waste_disposal'}) and object.tags.building then
                 entry[key] = 'is_building'
             elseif feature_class == 'skatepark_obstacle' and object.tags["skatepark:obstacles"] ~= 'yes' then
                 entry[key] = object.tags["skatepark:obstacles"]
@@ -1379,13 +1720,16 @@ function process_traffic_sign(object, geom, table, keys)
     table:insert(entry)
 end
 
--- barrier (only nodes): Interpret access values
-function process_barrier_node(object, geom, table, keys)
+-- barrier (only nodes): Interpret access values.
+-- barrier_value overrides tags.barrier (natural/man_made=rock|stone points).
+function process_barrier_node(object, geom, table, keys, barrier_value)
     local entry = {}
     for _, key in ipairs(keys) do
         -- interpret basic access values for different traffic modes
         if is_in(key, { 'foot', 'bicycle', 'motor_vehicle' }) then
             entry[key] = getaccess(object.tags, key)
+        elseif key == 'barrier' and barrier_value then
+            entry[key] = barrier_value
         elseif key == 'direction' then
             local deg = directiontodegree(object.tags.direction)
             if deg ~= nil then
@@ -1448,16 +1792,18 @@ function process_crossing(object, geom, table, keys)
     table:insert(entry)
 end
 
--- roof_line: merge ridges and edges into a class attribute
+-- roof_lines: merge ridges and edges into a class attribute
 function process_roof_line(object, geom, table, keys)
     local entry = {}
     for _, key in ipairs(keys) do
         if key == 'class' then
             if object.tags["roof:ridge"] then
-                entry[key] = 'roof_ridge'
+                entry[key] = 'ridge'
             elseif object.tags["roof:edge"] then
-                entry[key] = 'roof_edge'
+                entry[key] = 'edge'
             end
+        elseif key == 'source' then
+            entry[key] = 'osm_feature'
         elseif types[key] then
             entry[key] = tometricnumber(object.tags[key])
         else
@@ -1500,6 +1846,9 @@ function process_highway(object, geom, table, keys)
     if derive_lanes then
         for i, lane in ipairs(lane_list) do
             local hierarchy = highway_hierarchy[object.tags.highway] or 999
+            if highway_value == 'track' then
+                hierarchy = hierarchy_for_track(object.tags.tracktype)
+            end
             tables.lanes:insert({
             highway = object.tags.highway,
             name = object.tags.name,
@@ -1525,6 +1874,7 @@ function process_highway(object, geom, table, keys)
             hierarchy = hierarchy,
             layer = object.tags.layer,
             ["lane_markings:junction"] = object.tags["lane_markings:junction"],
+            temporary = lane.temporary,
             geom = geom
             })
         end
@@ -1534,23 +1884,20 @@ function process_highway(object, geom, table, keys)
     -- we aren't using the OSM centerlines, but offset centerlines representing the middle of the road instead of the driving line
     local entry = {}
     for _, key in ipairs(keys) do
-        -- deriving a type (motorway, road, service, path) and class (e.g. sidewalk, crossing, driveway) for each highway
+        -- deriving a type (motorway, road, service, track, path) and class
+        -- (e.g. sidewalk, crossing, driveway, tracktype) for each highway
         local highway_value = object.tags.highway
         if object.tags.highway == 'construction' and object.tags.construction then
             highway_value = object.tags.construction
         end
-        local highway_type = nil
         if key == 'type' then
-            if is_in(highway_value, highway_motorway_list) then
-                highway_type = 'motorway'
-            elseif is_in(highway_value, highway_road_list) then
-                highway_type = 'road'
-            elseif is_in(highway_value, highway_service_list) then
-                highway_type = 'service'
-            elseif is_in(highway_value, highway_path_list) then
-                highway_type = 'path'
+            entry[key] = highway_group_type_from_value(highway_value)
+        elseif key == 'surface' then
+            if highway_value == 'track' and tag_empty(object.tags.surface) then
+                entry[key] = lanes_module.track_default_surface(object.tags.tracktype)
+            else
+                entry[key] = object.tags.surface
             end
-            entry[key] = highway_type
         elseif key == 'class' then
             if highway_value == 'service' then
                 entry[key] = object.tags.service
@@ -1583,39 +1930,98 @@ function process_highway(object, geom, table, keys)
         elseif key == 'transition' then
             entry[key] = transition
         elseif key == 'hierarchy' then
-            entry[key] = highway_hierarchy[object.tags.highway] or 999
+            if highway_value == 'track' then
+                entry[key] = hierarchy_for_track(object.tags.tracktype)
+            else
+                entry[key] = highway_hierarchy[object.tags.highway] or 999
+            end
+        elseif key == 'sett:length' then
+            entry[key] = tometricnumber(object.tags['sett:length'])
         else
             entry[key] = object.tags[key]
         end
     end
     entry['geom'] = geom
     table:insert(entry)
+
+    -- path side tags for the segregated split (highway_area_path_centerline.sql)
+    local path_highway = object.tags.highway
+    if object.tags.highway == 'construction' and tag_present(object.tags.construction) then
+        path_highway = object.tags.construction
+    end
+    if is_in(path_highway, highway_path_list) then
+        tables.highway_path_tags:insert({
+            segregated = object.tags.segregated,
+            foot = object.tags.foot,
+            bicycle = object.tags.bicycle,
+            footway = object.tags.footway,
+            ['cycleway:width'] = tometricnumber(object.tags['cycleway:width']),
+            ['footway:width'] = tometricnumber(object.tags['footway:width']),
+            ['cycleway:surface'] = object.tags['cycleway:surface'],
+            ['footway:surface'] = object.tags['footway:surface'],
+        })
+    end
+
+    -- step count and handrail/ramp tags for highway_steps.sql
+    if path_highway == 'steps' then
+        local step_count = nil
+        local step_n = tonumber(object.tags.step_count)
+        if step_n ~= nil and step_n > 0 then
+            step_count = math.floor(step_n + 0.5)
+        end
+        local tags = object.tags
+        tables.highway_steps_tags:insert({
+            step_count = step_count,
+            handrail = tags.handrail,
+            ['handrail:both'] = tags['handrail:both'],
+            ['handrail:left'] = tags['handrail:left'],
+            ['handrail:right'] = tags['handrail:right'],
+            ['handrail:center'] = tags['handrail:center'],
+            ramp = tags.ramp,
+            ['ramp:both'] = tags['ramp:both'],
+            ['ramp:left'] = tags['ramp:left'],
+            ['ramp:right'] = tags['ramp:right'],
+            ['ramp:center'] = tags['ramp:center'],
+            ['ramp:wheelchair'] = tags['ramp:wheelchair'],
+            ['ramp:wheelchair:both'] = tags['ramp:wheelchair:both'],
+            ['ramp:wheelchair:left'] = tags['ramp:wheelchair:left'],
+            ['ramp:wheelchair:right'] = tags['ramp:wheelchair:right'],
+            ['ramp:wheelchair:center'] = tags['ramp:wheelchair:center'],
+            ['ramp:stroller'] = tags['ramp:stroller'],
+            ['ramp:stroller:both'] = tags['ramp:stroller:both'],
+            ['ramp:stroller:left'] = tags['ramp:stroller:left'],
+            ['ramp:stroller:right'] = tags['ramp:stroller:right'],
+            ['ramp:stroller:center'] = tags['ramp:stroller:center'],
+            ['ramp:bicycle'] = tags['ramp:bicycle'],
+            ['ramp:bicycle:both'] = tags['ramp:bicycle:both'],
+            ['ramp:bicycle:left'] = tags['ramp:bicycle:left'],
+            ['ramp:bicycle:right'] = tags['ramp:bicycle:right'],
+            ['ramp:bicycle:center'] = tags['ramp:bicycle:center'],
+            ['ramp:luggage'] = tags['ramp:luggage'],
+            ['ramp:luggage:both'] = tags['ramp:luggage:both'],
+            ['ramp:luggage:left'] = tags['ramp:luggage:left'],
+            ['ramp:luggage:right'] = tags['ramp:luggage:right'],
+            ['ramp:luggage:center'] = tags['ramp:luggage:center'],
+        })
+    end
 end
 
--- Map OSM junction/crossing tags to highway_area type + class.
--- no/none are ignored; yes sets type only (class stays NULL).
-local function highway_area_type_class(junction, crossing)
-    local typ, class
+-- Map OSM junction/crossing tags to highway_area role + subclass.
+-- no/none are ignored; yes sets role only (subclass stays NULL).
+local function highway_area_role_subclass(junction, crossing)
+    local role, subclass
     if tag_present(junction) then
-        typ = 'junction'
+        role = 'junction'
         if junction ~= 'yes' then
-            class = junction
+            subclass = junction
         end
     elseif tag_present(crossing) then
-        typ = 'crossing'
+        role = 'crossing'
         if crossing ~= 'yes' then
-            class = crossing
+            subclass = crossing
         end
     end
-    return typ, class
-end
-
--- Class from parking / parking_space tag: ignore yes/no/none/empty
-local function parking_class_value(v)
-    if tag_empty(v) or v == 'yes' or v == 'no' or v == 'none' then
-        return nil
-    end
-    return v
+    return role, subclass
 end
 
 -- Street parking positions that stay in highway_area (not landuse)
@@ -1661,35 +2067,68 @@ local function parking_space_symbol(tags)
 end
 
 -- highway_area: highway=* + area=yes is handled in the same way as regular area:highway
+-- type/class match highway lines (+ area-only parking / traffic_island);
+-- role/subclass hold junction|crossing (+ detail); construction holds construction=*.
 function process_highway_area(object, geom, table, keys)
     local entry = {}
     local highway_class = object.tags['area:highway'] or object.tags.highway
+    local construction_val = nil
+    -- Resolve highway=construction (+ area=yes) like centerlines: area:highway = target value
+    if highway_class == 'construction' and tag_present(object.tags.construction) then
+        construction_val = object.tags.construction
+        highway_class = object.tags.construction
+    elseif tag_present(object.tags.construction) then
+        construction_val = object.tags.construction
+    end
     -- exclude area:highway=prohibited (converted to road_marking=restriction in process_road_marking)
-    if highway_class == 'prohibited' then
+    -- and highway=platform areas (rail platforms go to the platform table, bus platforms to bus_stop_polygon)
+    if highway_class == 'prohibited' or highway_class == 'platform' then
         return
     end
     -- tunnel polygons are imported, then moved to highway_area_tunnel in
     -- highway_area_centerline.sql (portal shared-edge); they are not rendered as roads.
     -- building_passage stays in highway_area and remains visible.
-    local typ, class = highway_area_type_class(object.tags.junction, object.tags.crossing)
+    local role, subclass = highway_area_role_subclass(object.tags.junction, object.tags.crossing)
+    local typ = highway_group_type_from_value(highway_class)
+    local class = highway_line_class(highway_class, object.tags)
     for _, key in ipairs(keys) do
         if key == 'area:highway' then
             entry[key] = highway_class
         elseif key == 'surface:colour' then
             entry[key] = object.tags[key] or object.tags.colour
         elseif key == 'hierarchy' then
-            entry[key] = highway_hierarchy[highway_class] or 999
+            if highway_class == 'track' then
+                entry[key] = hierarchy_for_track(object.tags.tracktype)
+            else
+                entry[key] = highway_hierarchy[highway_class] or 999
+            end
         elseif key == 'source' then
             entry[key] = 'osm_feature'
+        elseif key == 'surface' then
+            if highway_class == 'track' and tag_empty(object.tags.surface) then
+                entry[key] = lanes_module.track_default_surface(object.tags.tracktype)
+            else
+                entry[key] = object.tags.surface
+            end
         elseif key == 'type' then
             entry[key] = typ
         elseif key == 'class' then
             entry[key] = class
+        elseif key == 'role' then
+            entry[key] = role
+        elseif key == 'subclass' then
+            entry[key] = subclass
+        elseif key == 'construction' then
+            entry[key] = construction_val
+        elseif key == 'street_class' then
+            entry[key] = nil
         elseif key == 'markings' then
             -- OSM tag remains lane_markings; column is markings
             entry[key] = object.tags.lane_markings
         elseif key == 'symbol' then
             entry[key] = nil
+        elseif key == 'sett:length' then
+            entry[key] = tometricnumber(object.tags['sett:length'])
         else
             entry[key] = object.tags[key]
         end
@@ -1700,33 +2139,34 @@ end
 
 -- amenity=parking / motorcycle_parking / parking_space → highway_area
 -- parking / motorcycle_parking only when lane/street_side (see parking_goes_to_highway_area)
--- Street parking: type=lane|street_side; class filled later in highway_area_parking_class.sql
+-- type=parking (or parking_space); class = parking=* / position=* / parking_space=*
+-- role/subclass unused for parking; street_class filled later in highway_area_parking_class.sql
 function process_parking_highway_area(object, geom, table, keys)
     local amenity = object.tags.amenity
-    local area_highway, typ, class_val, symbol
+    local area_highway, typ, class, symbol
     if amenity == 'parking_space' then
         area_highway = 'parking_space'
         typ = 'parking_space'
-        class_val = parking_class_value(object.tags.parking_space)
+        class = parking_class_value(object.tags.parking_space)
         symbol = parking_space_symbol(object.tags)
     elseif amenity == 'motorcycle_parking' then
         if not parking_goes_to_highway_area(object.tags) then
             return
         end
         area_highway = 'parking_two_wheel'
+        typ = 'parking'
         if is_in(object.tags.parking, parking_highway_positions) then
-            typ = object.tags.parking
+            class = parking_class_value(object.tags.parking)
         else
-            typ = object.tags.position
+            class = parking_class_value(object.tags.position)
         end
-        class_val = nil
     elseif amenity == 'parking' then
         if not parking_goes_to_highway_area(object.tags) then
             return
         end
         area_highway = 'parking'
-        typ = object.tags.parking
-        class_val = nil
+        typ = 'parking'
+        class = parking_class_value(object.tags.parking)
     else
         return
     end
@@ -1738,7 +2178,15 @@ function process_parking_highway_area(object, geom, table, keys)
         elseif key == 'type' then
             entry[key] = typ
         elseif key == 'class' then
-            entry[key] = class_val
+            entry[key] = class
+        elseif key == 'role' then
+            entry[key] = nil
+        elseif key == 'subclass' then
+            entry[key] = nil
+        elseif key == 'construction' then
+            entry[key] = nil
+        elseif key == 'street_class' then
+            entry[key] = nil
         elseif key == 'hierarchy' then
             entry[key] = highway_hierarchy[area_highway] or 999
         elseif key == 'source' then
@@ -1753,6 +2201,8 @@ function process_parking_highway_area(object, geom, table, keys)
             entry[key] = symbol
         elseif key == 'direction' then
             entry[key] = nil
+        elseif key == 'sett:length' then
+            entry[key] = tometricnumber(object.tags['sett:length'])
         else
             entry[key] = object.tags[key]
         end
@@ -2003,13 +2453,15 @@ function osm2pgsql.process_way(object)
     end
 
     -- building
-    if (object.tags.building or object.tags['building:part']) and object.is_closed then
+    if (object.tags.building or object.tags['building:part']) and object.is_closed
+        and not is_underground_building(object.tags)
+    then
         process(object, object:as_polygon(), tables.building, layers.building.attributes)
     end
 
-    -- roof_line
+    -- roof_lines
     if object.tags["roof:ridge"] or object.tags["roof:edge"] then
-        process_roof_line(object, object:as_linestring(), tables.roof_line, layers.roof_line.attributes)
+        process_roof_line(object, object:as_linestring(), tables.roof_lines, layers.roof_lines.attributes)
     end
 
     -- highway
@@ -2019,12 +2471,14 @@ function osm2pgsql.process_way(object)
         is_in(object.tags.highway, highway_motorway_list)
         or is_in(object.tags.highway, highway_road_list)
         or is_in(object.tags.highway, highway_service_list)
+        or object.tags.highway == 'track'
         or is_in(object.tags.highway, highway_path_list)
     )
     or (object.tags.highway == 'construction' and (
         is_in(object.tags.construction, highway_motorway_list)
         or is_in(object.tags.construction, highway_road_list)
         or is_in(object.tags.construction, highway_service_list)
+        or object.tags.construction == 'track'
         or is_in(object.tags.construction, highway_path_list)
     ))) then
         process_highway(object, object:as_linestring(), tables.highway, layers.highway.attributes)
@@ -2055,16 +2509,30 @@ function osm2pgsql.process_way(object)
     end
 
     -- railway
-    if is_in(object.tags.railway, {'abandoned', 'construction', 'disused', 'funicular', 'light_rail', 'miniature', 'monorail', 'narrow_gauge', 'rail', 'subway', 'tram'}) then
+    if is_in(object.tags.railway, {'construction', 'disused', 'funicular', 'light_rail', 'miniature', 'monorail', 'narrow_gauge', 'rail', 'subway', 'tram'}) then
         -- same integer direction normalization as nodes; ways rarely carry the tag
         process_railway_node(object, object:as_linestring(), tables.railway_way, layers.railway.attributes)
+    end
+
+    -- platform
+    if object.is_closed and is_rail_platform(object.tags) then
+        process(object, object:as_polygon(), tables.platform, layers.platform.attributes)
+    end
+
+    -- bus stop platforms (closed ways are areas unless area=no)
+    if is_bus_platform(object.tags) then
+        if object.is_closed and object.tags.area ~= 'no' then
+            process(object, object:as_polygon(), tables.bus_stop_polygon, layers.bus_stop.attributes)
+        else
+            process(object, object:as_linestring(), tables.bus_stop_way, layers.bus_stop.attributes)
+        end
     end
 
     -- other tunnel=yes lines (platforms, …) for portal connectivity
     if is_real_tunnel(object.tags)
         and not object.tags.highway
         and not object.tags.waterway
-        and not is_in(object.tags.railway, {'abandoned', 'construction', 'disused', 'funicular', 'light_rail', 'miniature', 'monorail', 'narrow_gauge', 'rail', 'subway', 'tram'})
+        and not is_in(object.tags.railway, {'construction', 'disused', 'funicular', 'light_rail', 'miniature', 'monorail', 'narrow_gauge', 'rail', 'subway', 'tram'})
     then
         process_tunnel_way(object)
     end
@@ -2151,7 +2619,9 @@ function osm2pgsql.process_relation(object)
         end
 
         -- building
-        if object.tags.building or object.tags['building:part'] then
+        if (object.tags.building or object.tags['building:part'])
+            and not is_underground_building(object.tags)
+        then
             for geom in mp:geometries() do
                 process(object, geom, tables.building, layers.building.attributes)
             end
@@ -2177,6 +2647,20 @@ function osm2pgsql.process_relation(object)
         if is_in(object.tags.amenity, {'parking', 'parking_space', 'motorcycle_parking'}) then
             for geom in mp:geometries() do
                 process_parking_highway_area(object, geom, tables.highway_area, layers.highway_area.attributes)
+            end
+        end
+
+        -- platform
+        if is_rail_platform(object.tags) then
+            for geom in mp:geometries() do
+                process(object, geom, tables.platform, layers.platform.attributes)
+            end
+        end
+
+        -- bus stop platforms
+        if is_bus_platform(object.tags) then
+            for geom in mp:geometries() do
+                process(object, geom, tables.bus_stop_polygon, layers.bus_stop.attributes)
             end
         end
 
@@ -2248,9 +2732,24 @@ function osm2pgsql.process_node(object)
         process_traffic_sign(object, object:as_point(), tables.traffic_sign_node, layers.traffic_sign.attributes)
     end
 
-    -- barrier
+    -- barrier (explicit barrier=*, plus point natural/man_made rock and stone)
     if object.tags.barrier then
         process_barrier_node(object, object:as_point(), tables.barrier_node, layers.barrier.attributes)
+    else
+        local point_barrier = nil
+        if is_in(object.tags.man_made, landscape_point_barrier) then
+            point_barrier = object.tags.man_made
+        elseif is_in(object.tags.natural, landscape_point_barrier) then
+            point_barrier = object.tags.natural
+        end
+        if point_barrier then
+            process_barrier_node(object, object:as_point(), tables.barrier_node, layers.barrier.attributes, point_barrier)
+        end
+    end
+
+    -- bus stop sign
+    if is_bus_stop_node(object.tags) then
+        process(object, object:as_point(), tables.bus_stop_node, layers.bus_stop.attributes)
     end
 
     -- stop_positions
@@ -2290,8 +2789,10 @@ function osm2pgsql.process_node(object)
         process_railway_node(object, object:as_point(), tables.railway_node, layers.railway.attributes)
     end
 
-    -- landscape
-    if is_in(object.tags.man_made, landscape_class) or is_in(object.tags.natural, landscape_class) then
+    -- landscape (point rock/stone are barrier nodes above)
+    if (is_in(object.tags.man_made, landscape_class) or is_in(object.tags.natural, landscape_class))
+        and not is_in(object.tags.man_made, landscape_point_barrier)
+        and not is_in(object.tags.natural, landscape_point_barrier) then
         process_landscape(object, object:as_point(), tables.landscape_node, layers.landscape.attributes)
     end
 

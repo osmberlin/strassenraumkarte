@@ -8,6 +8,7 @@ WITH rect_analysis AS (
     SELECT
         geom,
         osm_id,
+        layer,
         sport,
         surface,
         "surface:colour",
@@ -28,6 +29,7 @@ oriented_calc AS (
     SELECT
         centroid,
         osm_id,
+        layer,
         sport,
         surface,
         "surface:colour",
@@ -41,6 +43,7 @@ length_calc AS (
     SELECT
         centroid,
         osm_id,
+        layer,
         sport,
         surface,
         "surface:colour",
@@ -56,6 +59,7 @@ length_calc AS (
 )
 SELECT
     osm_id,
+    layer,
     sport,
     surface,
     "surface:colour",

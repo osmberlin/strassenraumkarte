@@ -52,6 +52,7 @@ WHERE geom IS NOT NULL
   AND NOT ST_IsEmpty(geom);
 
 CREATE INDEX temp_forest_shrinked_geom_idx ON temp_forest_shrinked USING GIST (geom);
+ANALYZE temp_forest_shrinked;
 
 -- Step B: OSM trees inside (shrunk) forests only — small set for the occupancy check
 CREATE TEMP TABLE temp_tree_osm_forest ON COMMIT DROP AS
@@ -80,13 +81,17 @@ SELECT
     (
         abs(hashtext(ST_AsText(ST_Centroid(g.geom))))::bigint % 2147483646 + 1
     )::integer AS seed,
-    ST_Intersection(g.geom, f.geom) AS geom
+        CASE
+            WHEN ST_Within(g.geom, f.geom) THEN g.geom
+            ELSE ST_Intersection(g.geom, f.geom)
+        END AS geom
 FROM temp_forest_shrinked f
 CROSS JOIN LATERAL ST_HexagonGrid(metres(f.grid_size_m), f.geom) AS g
 WHERE ST_Intersects(g.geom, f.geom);
 
 CREATE INDEX temp_grid_clipped_geom_idx ON temp_grid_clipped USING GIST (geom);
 CREATE INDEX temp_grid_clipped_gid_idx ON temp_grid_clipped (gid);
+ANALYZE temp_grid_clipped;
 -- Step E: Occupied cells — join from the few forest OSM trees into the grid (GiST),
 --         not the other way around (avoids probing every empty cell).
 CREATE TEMP TABLE temp_occupied_gids ON COMMIT DROP AS
@@ -170,6 +175,7 @@ INSERT INTO tree (
     circumference,
     genus,
     source,
+    layer,
     geom
 )
 SELECT
@@ -183,6 +189,7 @@ SELECT
     ROUND((g.diameter_crown / 7.6)::numeric, 1),
     NULL,
     'forest_generated',
+    0,  -- generated forest trees stand on the ground
     g.geom
 FROM temp_tree_forest_generated g
 WHERE g.geom IS NOT NULL

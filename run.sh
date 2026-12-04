@@ -3,7 +3,7 @@
 # Usage:
 #   ./run.sh --data <url|path> [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing]
 #            [--skip-render] [--render-only] [--setup-db] [--project path] [--out dir] [--zmin N] [--zmax N]
-#            [--metatile N] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
+#            [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
 #
 #   ./run.sh --check            # verify tools + database connectivity
 #   ./run.sh --setup-db         # create database + PostGIS if missing, then exit
@@ -50,6 +50,36 @@ log() {
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [$1] $2"
 }
 
+# Ctrl+C, a stop from the preview UI (SIGTERM) or a closed terminal (SIGHUP):
+# bash runs this after the current child (psql, osm2pgsql, the renderer) has
+# exited, so the renderer's own progress summary comes first in the log.
+PHASE="setup"
+RENDER_ARGS=()
+on_stop_signal() {
+  local sig="$1" code="$2"
+  trap - INT TERM HUP
+  log WARN "Pipeline interrupted by SIG$sig during $PHASE."
+  if [[ "$PHASE" = "render" ]]; then
+    local resume=("./run.sh" --render-only) arg
+    for arg in "${RENDER_ARGS[@]}"; do
+      [[ "$arg" = "--resume" ]] || resume+=("$arg")
+    done
+    resume+=(--resume)
+    local quoted=() word
+    for word in "${resume[@]}"; do
+      # Quote only what the shell needs quoted (e.g. "#ededed"), keep bbox commas readable.
+      if [[ "$word" =~ ^[A-Za-z0-9_./,:=+-]+$ ]]; then quoted+=("$word"); else quoted+=("$(printf '%q' "$word")"); fi
+    done
+    log INFO "Tiles written so far stay on disk. Continue with: ${quoted[*]}"
+  elif [[ "$PHASE" = "data preparation" ]]; then
+    log INFO "Data preparation did not finish; run the same command again."
+  fi
+  exit "$code"
+}
+trap 'on_stop_signal INT 130' INT
+trap 'on_stop_signal TERM 143' TERM
+trap 'on_stop_signal HUP 129' HUP
+
 usage() {
   cat <<EOF
 Usage:
@@ -73,7 +103,7 @@ Optional:
   --project <path>               QGIS project (default: style/strassenraumkarte.qgz)
   --out <dir>                    Tile output directory (default: render/tiles)
   --zmin / --zmax                Zoom range (defaults: 15 / 20)
-  --metatile                     Metatile size (default: 8)
+  --metatile                     Metatile size: N, or N,Z:M for M from zoom Z (default: 8,18:16)
   --gutter                       Extra tiles around each metatile (default: 1; discarded after render)
   --dpi                          Render DPI (default: 96)
   --background #rrggbb           Tile background colour (default: #ededed)
@@ -248,7 +278,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --metatile)
-      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--metatile requires a number"; usage; exit 1; }
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--metatile requires a size (N or N,Z:M)"; usage; exit 1; }
       METATILE="$2"
       shift 2
       ;;
@@ -375,6 +405,7 @@ else
   [[ "$SKIP_PROCESSING" = "true" ]] && PREP_ARGS+=(--skip-processing)
 
   log INFO "Running data preparation..."
+  PHASE="data preparation"
   bash "$PREP_SCRIPT" "${PREP_ARGS[@]}"
 fi
 
@@ -384,7 +415,6 @@ if [[ "$SKIP_RENDER" = "true" ]]; then
   exit 0
 fi
 
-RENDER_ARGS=()
 [[ -n "$BBOX" ]] && RENDER_ARGS+=(--bbox "$BBOX")
 [[ -n "$PROJECT" ]] && RENDER_ARGS+=(--project "$PROJECT")
 [[ -n "$OUT" ]] && RENDER_ARGS+=(--out "$OUT")
@@ -401,6 +431,7 @@ RENDER_ARGS=()
 [[ "$INSIDE" = "true" ]] && RENDER_ARGS+=(--inside)
 
 log INFO "Running tile rendering..."
+PHASE="render"
 # CRS remains exported for project_extent.py when --bbox is omitted
 bash "$RENDER_SCRIPT" "${RENDER_ARGS[@]}"
 

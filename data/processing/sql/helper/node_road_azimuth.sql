@@ -16,8 +16,9 @@
 -- of near-opposite azimuths degenerates towards an arbitrary value close to 0°.
 --
 -- Road selection at each node: primarily highway.type IN ('road', 'motorway'); for nodes
--- without such a road (typically service-road-only locations), highway.type = 'service' is
--- used as a fallback so a road_azimuth can still be determined.
+-- without such a road (typically service-road-only locations), highway.type
+-- IN ('service', 'track') is used as a fallback so a road_azimuth can still
+-- be determined.
 
 DROP TABLE IF EXISTS _node_road_azimuth;
 CREATE TEMP TABLE _node_road_azimuth AS
@@ -45,7 +46,7 @@ roads_at_node_service AS (
     JOIN highway hr
       ON hr.geom && inp.geom
      AND ST_Intersects(hr.geom, inp.geom)
-     AND hr.type = 'service'
+     AND hr.type IN ('service', 'track')
     WHERE NOT EXISTS (
         SELECT 1
         FROM roads_at_node_primary p

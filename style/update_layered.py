@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-"""Rebuild highway (layered) from highway (unlayered) template with layer filters."""
+"""Rebuild map (layered) from the map (unlayered) template with layer filters.
+
+Every child group of "map (unlayered)" is cloned once per entry of
+LAYER_FILTERS into "map (layered)". Groups outside this template (label,
+land) are not touched."""
 
 from __future__ import annotations
 
 import copy
 import re
-import shutil
 import sys
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+UNLAYERED_GROUP = "map (unlayered)"
+LAYERED_GROUP = "map (layered)"
 
 LAYER_FILTERS: list[tuple[str, str]] = [
     ("layer >= 3", '"layer" >= 3'),
@@ -232,17 +239,17 @@ def process_qgs(qgs_path: Path) -> None:
 
     unlayered_tree = layered_tree = layered_legend = None
     for elem in root.iter("layer-tree-group"):
-        if elem.get("name") == "highway (unlayered)":
+        if elem.get("name") == UNLAYERED_GROUP:
             unlayered_tree = elem
-        elif elem.get("name") == "highway (layered)":
+        elif elem.get("name") == LAYERED_GROUP:
             layered_tree = elem
 
     for elem in root.iter("legendgroup"):
-        if elem.get("name") == "highway (layered)":
+        if elem.get("name") == LAYERED_GROUP:
             layered_legend = elem
 
     if unlayered_tree is None or layered_tree is None:
-        raise RuntimeError("Could not find highway (unlayered) or highway (layered) groups")
+        raise RuntimeError(f"Could not find {UNLAYERED_GROUP} or {LAYERED_GROUP} groups")
 
     old_layered_ids = collect_layer_ids(layered_tree)
 
@@ -264,7 +271,7 @@ def process_qgs(qgs_path: Path) -> None:
 
     new_layered_tree = ET.Element("layer-tree-group")
     new_layered_tree.set("expanded", layered_tree.get("expanded", "0"))
-    new_layered_tree.set("name", "highway (layered)")
+    new_layered_tree.set("name", LAYERED_GROUP)
     new_layered_tree.set("checked", layered_tree.get("checked", "Qt::Unchecked"))
     new_layered_tree.set("groupLayer", "")
     cp = ET.SubElement(new_layered_tree, "customproperties")
@@ -272,7 +279,7 @@ def process_qgs(qgs_path: Path) -> None:
 
     new_layered_legend = ET.Element("legendgroup")
     new_layered_legend.set("open", layered_legend.get("open", "false") if layered_legend is not None else "false")
-    new_layered_legend.set("name", "highway (layered)")
+    new_layered_legend.set("name", LAYERED_GROUP)
     new_layered_legend.set("checked", layered_legend.get("checked", "Qt::Unchecked") if layered_legend is not None else "Qt::Unchecked")
 
     all_new_ids: list[str] = []
@@ -316,7 +323,7 @@ def process_qgs(qgs_path: Path) -> None:
 
     tree_parent = find_parent(root, layered_tree)
     if tree_parent is None:
-        raise RuntimeError("Could not find parent of highway (layered) tree group")
+        raise RuntimeError(f"Could not find parent of {LAYERED_GROUP} tree group")
     replace_element(tree_parent, layered_tree, new_layered_tree)
 
     if layered_legend is not None:
@@ -335,38 +342,36 @@ def process_qgs(qgs_path: Path) -> None:
 
 
 def process_qgz(qgz_path: Path) -> None:
-    work_dir = qgz_path.parent / f".{qgz_path.stem}_layered_work"
-    if work_dir.exists():
-        shutil.rmtree(work_dir)
-    work_dir.mkdir()
+    # The .qgs is unpacked into a temporary directory that is removed again
+    # when done (also on errors); the .qgz is only replaced once fully written.
+    with tempfile.TemporaryDirectory(prefix=f"{qgz_path.stem}_layered_") as work:
+        work_dir = Path(work)
+        others: list[tuple[str, bytes]] = []
+        qgs_path: Path | None = None
 
-    others: list[tuple[str, bytes]] = []
-    qgs_path: Path | None = None
+        with zipfile.ZipFile(qgz_path, "r") as zf:
+            for name in zf.namelist():
+                data = zf.read(name)
+                if name.endswith(".qgs"):
+                    qgs_path = work_dir / name
+                    qgs_path.write_bytes(data)
+                else:
+                    others.append((name, data))
 
-    with zipfile.ZipFile(qgz_path, "r") as zf:
-        for name in zf.namelist():
-            data = zf.read(name)
-            if name.endswith(".qgs"):
-                qgs_path = work_dir / name
-                qgs_path.write_bytes(data)
-            else:
-                others.append((name, data))
+        if qgs_path is None:
+            raise FileNotFoundError(f"No .qgs in {qgz_path}")
 
-    if qgs_path is None:
-        raise FileNotFoundError(f"No .qgs in {qgz_path}")
+        process_qgs(qgs_path)
 
-    bak = qgz_path.with_suffix(qgz_path.suffix + ".bak")
-    shutil.copy2(qgz_path, bak)
-    print(f"Backup: {bak}")
-
-    process_qgs(qgs_path)
-
-    tmp = qgz_path.with_suffix(qgz_path.suffix + ".tmp")
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.write(qgs_path, qgs_path.name)
-        for name, data in others:
-            zf.writestr(name, data)
-    tmp.replace(qgz_path)
+        tmp = qgz_path.with_suffix(qgz_path.suffix + ".tmp")
+        try:
+            with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.write(qgs_path, qgs_path.name)
+                for name, data in others:
+                    zf.writestr(name, data)
+            tmp.replace(qgz_path)
+        finally:
+            tmp.unlink(missing_ok=True)
     print(f"Updated {qgz_path}")
 
 

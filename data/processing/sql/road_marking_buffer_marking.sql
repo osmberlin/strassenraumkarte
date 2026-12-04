@@ -1903,3 +1903,6 @@ DROP TABLE IF EXISTS buffer_marking_path_segments;
 DROP TABLE IF EXISTS buffer_marking_sides;
 DROP TABLE IF EXISTS buffer_marking_azimuth;
 DROP TABLE IF EXISTS buffer_marking_filtered;
+
+-- crossing_marking_lines_clipped (road_marking_crossing.sql): this is its last consumer.
+DROP TABLE IF EXISTS crossing_marking_lines_clipped;

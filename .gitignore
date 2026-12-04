@@ -14,21 +14,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# QGIS backups / working copies
+# QGIS backups
 *.qgz.bak*
 style/*.qgz.bak*
 *.bak
-style/.*_work/
 
-# Local backups / editor
-backup/
-.cursor/
-
-# Local / env
-data/.venv/
+# Credentials
 .pgpass
-
-# Local notes / legacy
-TODO.txt
-todo_from_post_processing.py
-style/lanes.qgz

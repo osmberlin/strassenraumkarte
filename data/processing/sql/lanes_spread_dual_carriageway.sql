@@ -82,6 +82,8 @@ start_candidates AS (
       ON s.name = d.name
      AND s.highway = d.highway
      AND (s.dual_carriageway IS DISTINCT FROM 'yes')
+     -- bbox prefilter: lets the GiST index drive the endpoint match
+     AND s.geom && d.start_pt
      AND (
          ST_Equals(ST_StartPoint(s.geom), d.start_pt)
          OR
@@ -145,6 +147,8 @@ start_candidates_any AS (
     JOIN highway s
       ON s.highway = d.highway
      AND (s.dual_carriageway IS DISTINCT FROM 'yes')
+     -- bbox prefilter: lets the GiST index drive the endpoint match
+     AND s.geom && d.start_pt
      AND s.name IS DISTINCT FROM d.name
      AND (
          ST_Equals(ST_StartPoint(s.geom), d.start_pt)
@@ -257,6 +261,8 @@ end_candidates AS (
       ON s.name = d.name
      AND s.highway = d.highway
      AND (s.dual_carriageway IS DISTINCT FROM 'yes')
+     -- bbox prefilter: lets the GiST index drive the endpoint match
+     AND s.geom && d.end_pt
      AND (
          ST_Equals(ST_StartPoint(s.geom), d.end_pt)
          OR
@@ -317,6 +323,8 @@ end_candidates_any AS (
     JOIN highway s
       ON s.highway = d.highway
      AND (s.dual_carriageway IS DISTINCT FROM 'yes')
+     -- bbox prefilter: lets the GiST index drive the endpoint match
+     AND s.geom && d.end_pt
      AND s.name IS DISTINCT FROM d.name
      AND (
          ST_Equals(ST_StartPoint(s.geom), d.end_pt)
@@ -433,8 +441,8 @@ updated_dual_final AS (
         u.placement_offset,
         u.left_offset,
         u.transition,
-        u."lane_markings:temporary",
         u.bridge,
+        u."bridge:name",
         u.tunnel,
         u.construction,
         u.is_sidepath,
@@ -486,8 +494,8 @@ SELECT
     placement_offset,
     left_offset,
     transition,
-    "lane_markings:temporary",
     bridge,
+    "bridge:name",
     tunnel,
     construction,
     is_sidepath,
@@ -519,8 +527,8 @@ SELECT
     placement_offset,
     left_offset,
     transition,
-    "lane_markings:temporary",
     bridge,
+    "bridge:name",
     tunnel,
     construction,
     is_sidepath,

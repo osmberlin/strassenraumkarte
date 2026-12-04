@@ -19,7 +19,13 @@ INSERT INTO render_prepare_tables (table_name) VALUES
     ('barrier_way'),
     ('bridge'),
     ('bridge_shade'),
-    ('highway_service'),
+    ('platform_area'),
+    ('platform_shade'),
+    ('platform_edge'),
+    ('bus_stop_polygon'),
+    ('bus_stop_way'),
+    ('bus_stop_sign'),
+    ('highway_steps'),
     ('highway_oneway'),
     ('street_parking'),
     ('street_parking_point'),
@@ -39,6 +45,8 @@ INSERT INTO render_prepare_tables (table_name) VALUES
     ('building_lines'),
     ('building_parts_dissolved_height'),
     ('building_shade'),
+    ('roof_parts'),
+    ('roof_lines'),
     ('housenumber'),
     ('label_highway'),
     ('label_waterway'),
@@ -48,7 +56,8 @@ INSERT INTO render_prepare_tables (table_name) VALUES
     ('place_node'),
     ('place_polygon'),
     ('building'),
-    ('waterway_clipped');
+    ('waterway_clipped'),
+    ('highway_area_building_passage');
 
 DO $$
 DECLARE

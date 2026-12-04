@@ -59,6 +59,15 @@
       max-width: none;
       gap: 0.3em;
     }
+    .srk-meta input[type="text"] {
+      font: inherit;
+      width: 6em;
+      padding: 0.2em 0.3em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
     .srk-meta input[type="number"] {
       font: inherit;
       width: 3.5em;
@@ -115,6 +124,7 @@
     }
     .srk-run input[type="number"] { width: 4.5em; }
     .srk-run #srk-jobs { width: 6em; }
+    .srk-run #srk-metatile { width: 7em; }
     .srk-run button {
       font: inherit;
       padding: 0.35em 0.65em;
@@ -427,8 +437,10 @@
   </div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // Match render defaults (render_tiles.sh / xyz_tiles.py)
-    let metatileSize = 8;
+    // Match render defaults (render_tiles.sh / xyz_tiles.py / render_control.py)
+    const DEFAULT_METATILE_SPEC = "8,18:16";
+    const METATILE_SPEC_RE = /^[1-9][0-9]*(,[0-9]+:[1-9][0-9]*)*$/;
+    let metatileSpec = DEFAULT_METATILE_SPEC;
     let gutterSize = 1;
     const TILE_PX = 256;
     const MIN_BBOX_DELTA = 1e-7;
@@ -447,6 +459,23 @@
         zmin: 13,
         zmax: 20,
         data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        id: "berlin-innenstadt-erweitert",
+        label: "Berlin Innenstadt erweitert",
+        bbox: "13.229942,52.418283,13.542366,52.582609",
+        zmin: 13,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        // BBOX: Berlin incl. surrounding towns (e.g. Potsdam, Bernau)
+        id: "berlin-gesamtstadt",
+        label: "Berlin Gesamtstadt",
+        bbox: "13.008499,52.334460,13.813934,52.707595",
+        zmin: 12,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
       },
     ];
 
@@ -978,9 +1007,27 @@
       }
     }
 
+    /** Normalise a metatile spec ("8" or "8,18:16"); null if invalid. */
+    function normalizeMetatileSpec(raw) {
+      const spec = String(raw || "").replace(/\s+/g, "");
+      if (spec === "") return DEFAULT_METATILE_SPEC;
+      return METATILE_SPEC_RE.test(spec) ? spec : null;
+    }
+
+    /** Metatile size at zoom z for a spec "N,Z:M,..." (M from zoom Z on). */
+    function metatileAt(z, spec) {
+      const parts = (spec || metatileSpec).split(",");
+      let size = parseInt(parts[0], 10);
+      const steps = parts.slice(1).map((p) => p.split(":").map(Number)).sort((a, b) => a[0] - b[0]);
+      for (const [zoom, m] of steps) {
+        if (z >= zoom) size = m;
+      }
+      return size;
+    }
+
     /** True if (tx,ty) lies in some metatile's gutter ring (render-only, not core). */
     function isGutterTile(tx, ty, z) {
-      const m = metatileSize;
+      const m = metatileAt(z);
       const g = gutterSize;
       if (g < 1 || m < 1) return false;
       const n = Math.pow(2, z);
@@ -1026,7 +1073,7 @@
         ctx.lineWidth = 1;
         ctx.strokeRect(0.5, 0.5, TILE_PX - 1, TILE_PX - 1);
 
-        const m = metatileSize;
+        const m = metatileAt(z);
         ctx.strokeStyle = "#000";
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -1177,10 +1224,10 @@
         const mtLabel = L.DomUtil.create("label", "", params);
         mtLabel.appendChild(document.createTextNode("Metatile"));
         const mtInput = L.DomUtil.create("input", "", mtLabel);
-        mtInput.type = "number";
-        mtInput.min = "1";
-        mtInput.max = "64";
-        mtInput.value = String(metatileSize);
+        mtInput.type = "text";
+        mtInput.size = 8;
+        mtInput.title = "N für alle Zoomstufen oder N,Z:M für M ab Zoomstufe Z (z. B. 8,18:16)";
+        mtInput.value = metatileSpec;
         mtInput.id = "srk-metatile-size";
 
         const gLabel = L.DomUtil.create("label", "", params);
@@ -1196,17 +1243,18 @@
         L.DomEvent.disableScrollPropagation(div);
 
         function applyMetaParams() {
-          const m = parseInt(mtInput.value, 10);
+          const spec = normalizeMetatileSpec(mtInput.value);
           const g = parseInt(gInput.value, 10);
-          if (!Number.isFinite(m) || m < 1) {
-            mtInput.value = String(metatileSize);
+          if (spec === null) {
+            mtInput.value = metatileSpec;
             return;
           }
           if (!Number.isFinite(g) || g < 0) {
             gInput.value = String(gutterSize);
             return;
           }
-          metatileSize = m;
+          metatileSpec = spec;
+          mtInput.value = spec;
           gutterSize = g;
           rebuildMetatileLayer();
         }
@@ -1334,6 +1382,7 @@
             <label class="srk-check" title="Beendet die Pipeline nach der Datenaufbereitung, ohne Kacheln zu schreiben"><input type="checkbox" id="srk-skip-render" title="Beendet die Pipeline nach der Datenaufbereitung, ohne Kacheln zu schreiben" /> --skip-render</label>
             <label class="srk-check" title="Rendert aus der bestehenden Datenbank, ohne Import und Prozessierung"><input type="checkbox" id="srk-render-only" title="Rendert aus der bestehenden Datenbank, ohne Import und Prozessierung" /> --render-only</label>
             <label class="srk-check" title="Schreibt nur Kacheln, die vollständig in der BBOX liegen. Randkacheln bleiben unverändert."><input type="checkbox" id="srk-inside" title="Schreibt nur Kacheln, die vollständig in der BBOX liegen. Randkacheln bleiben unverändert." /> --inside</label>
+            <label class="srk-check" title="Überspringt Metatiles, deren Kacheln schon vollständig im Ausgabeordner liegen (z. B. nach einem abgebrochenen Lauf)"><input type="checkbox" id="srk-resume" title="Überspringt Metatiles, deren Kacheln schon vollständig im Ausgabeordner liegen (z. B. nach einem abgebrochenen Lauf)" /> --resume</label>
           </div>
           <div class="srk-zoom-row">
             <label title="Niedrigste Zoomstufe, die gerendert wird">--zmin <input type="number" id="srk-zmin" min="10" max="20" value="15" title="Niedrigste Zoomstufe, die gerendert wird" /></label>
@@ -1347,6 +1396,7 @@
             </label>
             <label title="Qualität für JPEG und WebP von 0 bis 100. 100 ist verlustfreies WebP.">--quality <input type="number" id="srk-quality" min="0" max="100" value="95" title="Qualität für JPEG und WebP von 0 bis 100. 100 ist verlustfreies WebP." /></label>
             <label title="Worker-Prozesse: dynamic passt die Anzahl an den freien Speicher an, 1 rendert nacheinander.">--jobs <input type="text" id="srk-jobs" value="dynamic" title="Worker-Prozesse: dynamic passt die Anzahl an den freien Speicher an, 1 rendert nacheinander." /></label>
+            <label title="Metatile-Größe in Kacheln pro Seite: N für alle Zoomstufen oder N,Z:M für M ab Zoomstufe Z. Standard 8,18:16 = 8 bis z17, 16 ab z18. Größere Metatiles rendern schneller, brauchen aber mehr RAM.">--metatile <input type="text" id="srk-metatile" value="8,18:16" title="Metatile-Größe in Kacheln pro Seite: N für alle Zoomstufen oder N,Z:M für M ab Zoomstufe Z. Standard 8,18:16 = 8 bis z17, 16 ab z18. Größere Metatiles rendern schneller, brauchen aber mehr RAM." /></label>
           </div>
 
           <div class="srk-row">
@@ -1376,18 +1426,31 @@
           skipRender: root.querySelector("#srk-skip-render"),
           renderOnly: root.querySelector("#srk-render-only"),
           inside: root.querySelector("#srk-inside"),
+          resume: root.querySelector("#srk-resume"),
           dataField: root.querySelector("#srk-data-field"),
           zmin: root.querySelector("#srk-zmin"),
           zmax: root.querySelector("#srk-zmax"),
           format: root.querySelector("#srk-format"),
           quality: root.querySelector("#srk-quality"),
           jobs: root.querySelector("#srk-jobs"),
+          metatile: root.querySelector("#srk-metatile"),
           start: root.querySelector("#srk-start"),
           stop: root.querySelector("#srk-stop"),
           copy: root.querySelector("#srk-copy-cmd"),
           status: root.querySelector("#srk-status"),
           log: root.querySelector("#srk-log"),
         };
+
+        // Keep the metatile debug overlay in step with the run's --metatile.
+        els.metatile.addEventListener("change", function () {
+          const spec = normalizeMetatileSpec(els.metatile.value);
+          if (spec === null) return;
+          els.metatile.value = spec;
+          metatileSpec = spec;
+          const overlayInput = document.getElementById("srk-metatile-size");
+          if (overlayInput) overlayInput.value = spec;
+          rebuildMetatileLayer();
+        });
 
         let apiOk = false;
         let currentBbox = null;
@@ -1399,6 +1462,11 @@
         let pollTimer = null;
         let logSince = 0;
         let wasRunning = false;
+        let logRunId = null;
+        let logLines = [];
+        const LOG_MAX_LINES = 3000;
+        // Renderer progress lines ("12.3%  zoom 20/20 …") overwrite each other.
+        const PROGRESS_RE = /^\s*\d+(?:\.\d+)?%\s+zoom\s/;
         let suppressBboxInput = false;
         let moveState = null;
 
@@ -1728,6 +1796,10 @@
           return n;
         }
 
+        function selectedMetatile() {
+          return normalizeMetatileSpec(els.metatile.value);
+        }
+
         function buildCommand() {
           const renderOnly = els.renderOnly.checked;
           const data = selectedData();
@@ -1743,6 +1815,7 @@
           if (!renderOnly && els.refresh.checked) parts.push("--refresh");
           if (!renderOnly && els.skipRender.checked) parts.push("--skip-render");
           if (els.inside.checked) parts.push("--inside");
+          if (els.resume.checked) parts.push("--resume");
           const zmin = els.zmin.value.trim();
           const zmax = els.zmax.value.trim();
           if (zmin) parts.push("--zmin", zmin);
@@ -1752,7 +1825,14 @@
           if (quality != null) parts.push("--quality", String(quality));
           const jobs = selectedJobs();
           if (jobs != null) parts.push("--jobs", String(jobs));
+          const metatile = selectedMetatile();
+          if (metatile != null && metatile !== DEFAULT_METATILE_SPEC) parts.push("--metatile", metatile);
           return parts.join(" ");
+        }
+
+        function clearLog() {
+          logLines = [];
+          els.log.textContent = "";
         }
 
         function appendLogLines(lines) {
@@ -1760,8 +1840,18 @@
           els.log.hidden = false;
           const atBottom =
             els.log.scrollTop + els.log.clientHeight >= els.log.scrollHeight - 8;
-          els.log.textContent +=
-            (els.log.textContent ? "\n" : "") + lines.join("\n");
+          for (const line of lines) {
+            const n = logLines.length;
+            if (n && PROGRESS_RE.test(line) && PROGRESS_RE.test(logLines[n - 1])) {
+              logLines[n - 1] = line;
+            } else {
+              logLines.push(line);
+            }
+          }
+          if (logLines.length > LOG_MAX_LINES) {
+            logLines.splice(0, logLines.length - LOG_MAX_LINES);
+          }
+          els.log.textContent = logLines.join("\n");
           if (atBottom) els.log.scrollTop = els.log.scrollHeight;
         }
 
@@ -1777,6 +1867,17 @@
             const res = await fetch("/api/run/status?since=" + logSince);
             if (!res.ok) return;
             const data = await res.json();
+            if (data.run_id !== logRunId || data.next < logSince) {
+              // Another run, or the server restarted and re-read the log:
+              // start over so offsets match the server's line numbering.
+              const hadLog = logSince > 0 || logLines.length > 0;
+              logRunId = data.run_id;
+              if (hadLog) {
+                clearLog();
+                logSince = 0;
+                return;
+              }
+            }
             if (data.lines && data.lines.length) {
               appendLogLines(data.lines);
               logSince = data.next;
@@ -1845,7 +1946,7 @@
               const s = await st.json();
               if (s.running) {
                 logSince = 0;
-                els.log.textContent = "";
+                clearLog();
                 els.log.hidden = false;
                 startPolling();
               }
@@ -2006,6 +2107,7 @@
             skip_render: renderOnly ? false : els.skipRender.checked,
             render_only: renderOnly,
             inside: els.inside.checked,
+            resume: els.resume.checked,
             format: selectedFormat(),
           };
           const zmin = els.zmin.value.trim();
@@ -2024,8 +2126,14 @@
             return;
           }
           payload.jobs = jobs;
+          const metatile = selectedMetatile();
+          if (metatile === null) {
+            setStatus("--metatile muss N oder N,Z:M sein (z. B. 8,18:16)", "error");
+            return;
+          }
+          payload.metatile = metatile;
 
-          els.log.textContent = "";
+          clearLog();
           els.log.hidden = false;
           logSince = 0;
           wasRunning = true;

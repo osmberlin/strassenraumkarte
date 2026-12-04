@@ -6,6 +6,10 @@ Serves XYZ tiles and preview.html, lists local PBFs under data/osm, can
 start ./run.sh with a bbox + data source chosen in the UI, and can overlay
 a second local XYZ tile directory for comparison.
 
+A run started here writes directly into its logs/srk-*.log and lives in its
+own session, so stopping or restarting this server does not end it; a
+restarted server finds it again via logs/preview-run.json and follows the log.
+
 Usage (from repository root):
   ./render/preview_server.py
   # then open http://127.0.0.1:8000/preview.html
@@ -47,17 +51,34 @@ _run_lock = threading.Lock()
 _compare_lock = threading.Lock()
 _pick_lock = threading.Lock()
 _compare_root: Path | None = None
+
+# The pipeline runs in its own session and writes straight into its log file
+# (SRK_LOG_FILE), never into a pipe of this server. A server restart or crash
+# therefore cannot kill a run; the server only follows the file. The state
+# file lets a restarted server find and follow a run that is still going.
+LOGS_DIR = REPO_ROOT / "logs"
+RUN_STATE_FILE = LOGS_DIR / "preview-run.json"
+RUN_MARKER = "srk-preview-run"
+LOG_LINES_KEPT = 5000
+LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
+# Metatile size: N for every zoom, or N,Z:M[,Z:M...] (M from zoom Z on).
+METATILE_RE = re.compile(r"^[1-9][0-9]*(,[0-9]+:[1-9][0-9]*)*$")
+
 _run_state: dict = {
     "running": False,
     "pid": None,
+    "run_id": None,
+    "log_file": None,
+    "exit_file": None,
     "started_at": None,
     "finished_at": None,
     "exit_code": None,
     "command": None,
     "lines": [],
+    # Lines dropped from the front of "lines"; keeps client offsets stable.
+    "line_base": 0,
 }
 _run_proc: subprocess.Popen | None = None
-
 
 def _json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -132,23 +153,147 @@ def append_log(line: str) -> None:
     lines = _run_state["lines"]
     lines.append(line.rstrip("\n"))
     # Cap memory usage for long runs
-    if len(lines) > 5000:
-        del lines[: len(lines) - 5000]
+    if len(lines) > LOG_LINES_KEPT:
+        drop = len(lines) - LOG_LINES_KEPT
+        del lines[:drop]
+        _run_state["line_base"] += drop
 
 
-def _reader_thread(proc: subprocess.Popen) -> None:
-    assert proc.stdout is not None
+def _save_run_state() -> None:
+    keys = (
+        "pid",
+        "run_id",
+        "log_file",
+        "exit_file",
+        "started_at",
+        "finished_at",
+        "exit_code",
+        "command",
+        "running",
+    )
+    data = {k: _run_state.get(k) for k in keys}
     try:
-        for raw in proc.stdout:
-            append_log(raw.rstrip("\n"))
-    finally:
-        code = proc.wait()
-        with _run_lock:
-            _run_state["running"] = False
-            _run_state["exit_code"] = code
-            _run_state["finished_at"] = time.time()
-            _run_state["pid"] = None
-            append_log(f"[preview] run.sh exited with code {code}")
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = RUN_STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(RUN_STATE_FILE)
+    except OSError:
+        pass
+
+
+def _pid_is_our_run(pid: int | None) -> bool:
+    """True while the run's session leader (the bash wrapper) is alive."""
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return False
+    cmdline = Path(f"/proc/{pid}/cmdline")
+    if cmdline.exists():
+        try:
+            return RUN_MARKER.encode() in cmdline.read_bytes()
+        except OSError:
+            return False
+    return True  # no /proc (macOS): trust the pid
+
+
+def _read_exit_code(exit_file: str | None) -> int | None:
+    if not exit_file:
+        return None
+    try:
+        return int(Path(exit_file).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _follow_run(run_id: str, proc: subprocess.Popen | None) -> None:
+    """Tail the run's log file until the run has ended and the file is drained."""
+    log_path = Path(_run_state["log_file"])
+    pid = _run_state["pid"]
+    pos = 0
+    rest = ""
+    draining = False
+    while True:
+        chunk = b""
+        try:
+            with log_path.open("rb") as fh:
+                fh.seek(pos)
+                chunk = fh.read()
+        except OSError:
+            pass
+        if chunk:
+            pos += len(chunk)
+            parts = LINE_SPLIT_RE.split(rest + chunk.decode("utf-8", errors="replace"))
+            rest = parts.pop()
+            with _run_lock:
+                if _run_state["run_id"] != run_id:
+                    return
+                for part in parts:
+                    if part.strip():
+                        append_log(part)
+            continue
+        alive = proc.poll() is None if proc is not None else _pid_is_our_run(pid)
+        if not alive:
+            if draining:
+                break
+            draining = True  # one more read for output written just before exit
+            continue
+        time.sleep(0.5)
+    code = proc.returncode if proc is not None else None
+    if code is None:
+        code = _read_exit_code(_run_state.get("exit_file"))
+    with _run_lock:
+        if _run_state["run_id"] != run_id:
+            return
+        if rest.strip():
+            append_log(rest)
+        _run_state["running"] = False
+        _run_state["exit_code"] = code
+        _run_state["finished_at"] = time.time()
+        _run_state["pid"] = None
+        append_log(
+            f"[preview] run.sh exited with code {code}"
+            if code is not None
+            else "[preview] run.sh ended (exit code unknown)"
+        )
+        _save_run_state()
+
+
+def reattach_run() -> None:
+    """Pick up a run started by an earlier server process (if any)."""
+    try:
+        data = json.loads(RUN_STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    log_file = data.get("log_file")
+    if not data.get("run_id") or not log_file or not Path(log_file).is_file():
+        return
+    alive = bool(data.get("running")) and _pid_is_our_run(data.get("pid"))
+    with _run_lock:
+        _run_state.update(
+            {
+                "running": alive,
+                "pid": data.get("pid") if alive else None,
+                "run_id": data["run_id"],
+                "log_file": log_file,
+                "exit_file": data.get("exit_file"),
+                "started_at": data.get("started_at"),
+                "finished_at": data.get("finished_at"),
+                "exit_code": data.get("exit_code"),
+                "command": data.get("command"),
+                "lines": [],
+                "line_base": 0,
+            }
+        )
+    if alive:
+        print(f"Following running pipeline (pid {data.get('pid')}): {log_file}")
+        threading.Thread(target=_follow_run, args=(data["run_id"], None), daemon=True).start()
+    elif data.get("running"):
+        # Ended while no server was watching: replay its log once.
+        threading.Thread(target=_follow_run, args=(data["run_id"], None), daemon=True).start()
 
 
 def start_run(
@@ -163,7 +308,9 @@ def start_run(
     tile_format: str | None = None,
     quality: int | None = None,
     jobs: int | str | None = None,
+    metatile: str | None = None,
     inside: bool = False,
+    resume: bool = False,
 ) -> tuple[dict, int]:
     global _run_proc
 
@@ -198,36 +345,69 @@ def start_run(
         cmd.extend(["--quality", str(quality)])
     if jobs is not None:
         cmd.extend(["--jobs", str(jobs)])
+    if metatile is not None:
+        cmd.extend(["--metatile", metatile])
     if inside:
         cmd.append("--inside")
+    if resume:
+        cmd.append("--resume")
 
     with _run_lock:
         if _run_state["running"]:
             return {"ok": False, "error": "A run is already in progress"}, 409
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        log_file = LOGS_DIR / f"srk-{stamp}.log"
+        exit_file = LOGS_DIR / f".srk-{stamp}.exit"
+        command = " ".join(cmd)
         _run_state.update(
             {
                 "running": True,
                 "pid": None,
+                "run_id": stamp,
+                "log_file": str(log_file),
+                "exit_file": str(exit_file),
                 "started_at": time.time(),
                 "finished_at": None,
                 "exit_code": None,
-                "command": " ".join(cmd),
-                "lines": [
-                    f"[preview] Starting: {' '.join(cmd)}",
-                ],
+                "command": command,
+                "lines": [],
+                "line_base": 0,
             }
         )
 
+    env = os.environ.copy()
+    # log_tee.sh sees SRK_LOG_FILE and does not tee: run.sh writes the file directly.
+    env["SRK_LOG_FILE"] = str(log_file)
+    env["SRK_EXIT_FILE"] = str(exit_file)
+    # The wrapper records run.sh's exit code for a server that reattaches later.
+    # A trap handler (not an ignored signal) lets it outlive SIGTERM/SIGINT long
+    # enough to write the code, while run.sh still receives the signal.
+    wrapper = [
+        "bash",
+        "-c",
+        'trap ":" INT TERM HUP; "$@"; code=$?; echo "$code" > "$SRK_EXIT_FILE"; exit "$code"',
+        RUN_MARKER,
+        *cmd,
+    ]
     try:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(REPO_ROOT),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            start_new_session=True,
-        )
+        with log_file.open("ab") as fh:
+            fh.write(
+                (
+                    f"{time.strftime('%Y-%m-%d %H:%M:%S')}  [INFO] Logging to {log_file} "
+                    f"(started from preview server)\n"
+                    f"{time.strftime('%Y-%m-%d %H:%M:%S')}  [INFO] Command: {command}\n"
+                ).encode("utf-8")
+            )
+            proc = subprocess.Popen(
+                wrapper,
+                cwd=str(REPO_ROOT),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
     except OSError as exc:
         with _run_lock:
             _run_state["running"] = False
@@ -239,43 +419,49 @@ def start_run(
     with _run_lock:
         _run_proc = proc
         _run_state["pid"] = proc.pid
+        _save_run_state()
 
-    threading.Thread(target=_reader_thread, args=(proc,), daemon=True).start()
+    threading.Thread(target=_follow_run, args=(stamp, proc), daemon=True).start()
     return {
         "ok": True,
         "pid": proc.pid,
-        "command": _run_state["command"],
+        "command": command,
+        "log_file": str(log_file),
     }, 202
 
 
 def stop_run() -> tuple[dict, int]:
-    global _run_proc
     with _run_lock:
-        proc = _run_proc
-        if not _run_state["running"] or proc is None:
+        pid = _run_state["pid"]
+        if not _run_state["running"] or not pid:
             return {"ok": False, "error": "No run in progress"}, 409
-        pid = proc.pid
     try:
         os.killpg(pid, signal.SIGTERM)
-        append_log(f"[preview] Sent SIGTERM to process group {pid}")
+        with _run_lock:
+            append_log(f"[preview] Sent SIGTERM to process group {pid}")
     except ProcessLookupError:
-        append_log("[preview] Process already gone")
+        with _run_lock:
+            append_log("[preview] Process already gone")
     return {"ok": True}, 200
 
 
 def run_status(since: int = 0) -> dict:
     with _run_lock:
         lines = _run_state["lines"]
+        base = _run_state["line_base"]
+        start = max(0, since - base)
         return {
             "running": _run_state["running"],
             "pid": _run_state["pid"],
+            "run_id": _run_state["run_id"],
+            "log_file": _run_state["log_file"],
             "started_at": _run_state["started_at"],
             "finished_at": _run_state["finished_at"],
             "exit_code": _run_state["exit_code"],
             "command": _run_state["command"],
             "since": since,
-            "next": len(lines),
-            "lines": lines[since:],
+            "next": base + len(lines),
+            "lines": lines[start:],
         }
 
 
@@ -983,6 +1169,21 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                         return
             else:
                 jobs = None
+            metatile = payload.get("metatile")
+            if metatile is not None and str(metatile).strip() != "":
+                metatile = re.sub(r"\s+", "", str(metatile))
+                if not METATILE_RE.match(metatile):
+                    status, body, ctype = _json_bytes(
+                        {
+                            "ok": False,
+                            "error": "metatile must be N or N,Z:M (e.g. 8,18:16)",
+                        },
+                        400,
+                    )
+                    self._send(status, body, ctype)
+                    return
+            else:
+                metatile = None
             result, code = start_run(
                 str(payload.get("data", "")),
                 str(payload.get("bbox", "")),
@@ -994,7 +1195,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 tile_format=tile_format,
                 quality=quality,
                 jobs=jobs,
+                metatile=metatile,
                 inside=bool(payload.get("inside", False)),
+                resume=bool(payload.get("resume", False)),
             )
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
@@ -1047,6 +1250,7 @@ def main() -> None:
     if not RUN_SCRIPT.is_file():
         raise SystemExit(f"run.sh missing: {RUN_SCRIPT}")
 
+    reattach_run()
     server = ThreadingHTTPServer((HOST, PORT), PreviewHandler)
     print(f"Preview: http://{HOST}:{PORT}/preview.html")
     print(f"Tiles:   {TILES_DIR}")
@@ -1059,6 +1263,12 @@ def main() -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down.")
+        with _run_lock:
+            if _run_state["running"]:
+                print(
+                    f"The pipeline keeps running (pid {_run_state['pid']}), log: "
+                    f"{_run_state['log_file']}. Restart this server to follow it again."
+                )
     finally:
         server.server_close()
 

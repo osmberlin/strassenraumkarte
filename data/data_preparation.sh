@@ -183,8 +183,8 @@ else
 
   #          + # Script adds new tables only, no changes in existing tables
   #          * # Script changes existing tables
-  #      00:00 # Script runtime (MM:SS) – time for processing Neukölln reference area on a reference machine (32 GB RAM, i7-7700HQ × 8 CPU)
-  #              (total SQL ~02:53)
+  #      00:00 # Script runtime (MM:SS) – Berlin Innenstadt (~180 km²; bbox 13.2746,52.4431,13.4849,52.5582)
+  #              on a reference machine (32 GB RAM, i7-7700HQ × 8 CPU); total SQL ~22 min
   # Dependency # Information about requirements (tables) that must be generated earlier by other scripts
 
   # Optional mid-latitude from --bbox (WGS84 ymin,ymax → mean) for mercator scale.
@@ -200,10 +200,16 @@ else
   run_sql() {
     # Pass CRS / optional bbox mid-lat so crs_scale.sql (and others) can read them.
     # ON_ERROR_STOP: abort the pipeline instead of cascading missing-table errors.
-    if ! psql_base -d "$DB_NAME" \
+    # jit=off: on large extracts the planner cost crosses jit_optimize_above_cost and
+    # LLVM spends minutes compiling the huge CASE/LATERAL expressions (e.g. tunnel_entrance).
+    # max_parallel_workers_per_gather=0: parallel workers return rows in varying order,
+    # which makes order-dependent steps (row_number() OVER (), DISTINCT ON / LIMIT 1 ties,
+    # geometry aggregates) differ between runs. No measurable runtime cost (36 km²: 275 s vs 279 s).
+    if ! PGOPTIONS="${PGOPTIONS:-} -c jit=off -c max_parallel_workers_per_gather=0" psql_base -d "$DB_NAME" \
       -v ON_ERROR_STOP=1 \
       -v crs="$CRS" \
       -v bbox_mid_lat="$BBOX_MID_LAT" \
+      -v driving_side="$DRIVING_SIDE" \
       < "$1"
     then
       echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] SQL failed: $1" >&2
@@ -215,13 +221,17 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive CRS / Mercator scale factor..."
   run_sql "processing/sql/crs_scale.sql"
 
-  # * | 00:04
+  # * | 00:25
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Interpolate forest trees..."
   run_sql "processing/sql/tree.sql"
 
-  # * | 00:00
+  # * | 00:02
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Adjust feature direction..."
   run_sql "processing/sql/feature_direction.sql"
+
+  # * | 00:00 | Dependency: building outlines from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Remove elevators inside buildings..."
+  run_sql "processing/sql/feature_elevator.sql"
 
   # * | 00:00
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Generate textures for pitches..."
@@ -231,11 +241,15 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Convert table tennis areas to points..."
   run_sql "processing/sql/table_tennis.sql"
 
-  # * | 00:18
+  # * | 01:32
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Process building outlines..."
   run_sql "processing/sql/building.sql"
 
-  # * | 00:05 | Dependency: building_parts from building.sql
+  # * | 03:41 | Dependency: building outlines and height from building.sql; roof_lines from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive roof shapes..."
+  run_sql "processing/sql/roof_shape.sql"
+
+  # * | 00:15 | Dependency: building_parts from building.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Uniform housenumbers..."
   run_sql "processing/sql/housenumber.sql"
 
@@ -243,63 +257,71 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Generate tactile paving..."
   run_sql "processing/sql/tactile_paving.sql"
 
-  # * | 00:02
+  # * | 00:08
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Prepare highway segments..."
   run_sql "processing/sql/highway_preparation.sql"
 
-  # * | 00:03 | Dependency: highway from highway_preparation.sql
+  # * | 00:06 | Dependency: highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive traffic_calming / barrier node direction and width from highway..."
   run_sql "processing/sql/node_highway_direction.sql"
 
-  # * | 00:01 | Dependency: railway_node, railway_way from import; metres() from crs_scale.sql
+  # * | 00:02 | Dependency: railway_node, railway_way from import; metres() from crs_scale.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive railway node direction from railway lines..."
   run_sql "processing/sql/node_railway_direction.sql"
 
-  # * | 00:01 | Dependency: highway from highway_preparation.sql
+  # + | 00:01 | Dependency: platform, railway_way from import; metres() from crs_scale.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Dissolve platforms and create platform shade..."
+  run_sql "processing/sql/platform.sql"
+
+  # + | 00:00 | Dependency: bus_stop_node, bus_stop_way, bus_stop_polygon from import; metres() from crs_scale.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Place bus stop signs at bus platforms..."
+  run_sql "processing/sql/bus_stop.sql"
+
+  # * | 00:04 | Dependency: highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Split lanes to highway segments..."
   run_sql "processing/sql/lanes_split.sql"
 
-  # + | 00:06 | Dependency: highway from highway_preparation.sql
+  # + | 00:02 | Dependency: highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Spread dual carriageway branches..."
   run_sql "processing/sql/lanes_spread_dual_carriageway.sql"
 
-  # * | 00:00 | Dependency: highway, lanes from lanes_split.sql; highway_transformed from lanes_spread_dual_carriageway.sql
+  # * | 00:01 | Dependency: highway, lanes from lanes_split.sql; highway_transformed from lanes_spread_dual_carriageway.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Spread oneway Y-junctions..."
   run_sql "processing/sql/lanes_spread_y_junctions.sql"
 
-  # * | 00:08 | Dependency: lanes from lanes_split.sql; highway_transformed from lanes_spread_dual_carriageway.sql / lanes_spread_y_junctions.sql
+  # * | 00:05 | Dependency: lanes from lanes_split.sql; highway_transformed from lanes_spread_dual_carriageway.sql / lanes_spread_y_junctions.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Offset lanes..."
   run_sql "processing/sql/lanes_offset.sql"
 
-  # * | 00:06 | Dependency: lanes from lanes_offset.sql; highway from highway_preparation.sql
+  # * | 00:37 | Dependency: lanes from lanes_offset.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Compute lane connectivity (prev/next) ..."
   run_sql "processing/sql/lanes_connectivity.sql"
 
-  # * | 00:03 | Dependency: lanes from lanes_connectivity.sql
+  # * | 00:04 | Dependency: lanes from lanes_connectivity.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Snap lane endpoints to connected neighbours ..."
   run_sql "processing/sql/lanes_connect_endpoints.sql"
 
-  # + | 00:02 | Dependency: highway_transformed from lanes_spread_dual_carriageway.sql; highway from highway_preparation.sql
+  # + | 00:17 | Dependency: highway_transformed from lanes_spread_dual_carriageway.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create highway areas from centerlines..."
   run_sql "processing/sql/highway_area_centerline.sql"
 
-  # * | 00:09 | Dependency: highway_areas, highway_junctions from highway_area_centerline.sql; highway from highway_preparation.sql
+  # * | 00:35 | Dependency: highway_areas, highway_junctions from highway_area_centerline.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create stop lines (road_marking_stop_lines)..."
   run_sql "processing/sql/road_marking_stop_lines.sql"
 
-  # + | 00:04 | Dependency: highway_areas, highway_junctions from highway_area_centerline.sql; road_marking_way stop_line rows from road_marking_stop_lines.sql; lanes from lanes_connect_endpoints.sql
+  # + | 00:15 | Dependency: highway_areas, highway_junctions from highway_area_centerline.sql; road_marking_way stop_line rows from road_marking_stop_lines.sql; lanes from lanes_connect_endpoints.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip lanes at junctions (road_marking_lanes_prepare)..."
   run_sql "processing/sql/road_marking_lanes_prepare.sql"
 
-  # * | 00:01 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; lanes, highway
+  # * | 00:04 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Barred area polygons..."
   run_sql "processing/sql/road_marking_barred_area.sql"
 
-  # + | 00:06 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; lanes, highway
+  # + | 00:11 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Separation lines..."
   run_sql "processing/sql/road_marking_separation.sql"
 
-  # * | 00:14 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; highway_areas from highway_area_centerline.sql; lanes, highway
+  # * | 00:12 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; highway_areas from highway_area_centerline.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Lane divider markings..."
   run_sql "processing/sql/road_marking_lane_divider.sql"
 
@@ -307,7 +329,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Crossing edge markings..."
   run_sql "processing/sql/road_marking_crossing_edge.sql"
 
-  # * | 00:01 | Dependency: lanes_clipped_for_arrows from road_marking_lanes_prepare.sql; lanes from lanes_connect_endpoints.sql; road_marking_stop_lines.sql
+  # * | 00:05 | Dependency: lanes_clipped_for_arrows from road_marking_lanes_prepare.sql; lanes from lanes_connect_endpoints.sql; road_marking_stop_lines.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Turn lane arrows..."
   run_sql "processing/sql/road_marking_arrows.sql"
 
@@ -315,25 +337,34 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Snap directional road marking nodes..."
   run_sql "processing/sql/road_marking_nodes.sql"
 
-  # * | 00:02 | Dependency: highway_areas from highway_area_centerline.sql; highway_junctions_clipping_areas from road_marking_lanes_prepare.sql
+  # * | 00:27 | Dependency: highway_areas from highway_area_centerline.sql; highway_junctions_clipping_areas from road_marking_lanes_prepare.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Merge centerline areas at junctions..."
   run_sql "processing/sql/highway_area_centerline_junctions.sql"
 
-  # * | 00:00 | Dependency: highway_areas from highway_area_centerline_junctions.sql
+  # * | 00:15 | Dependency: highway_areas from highway_area_centerline_junctions.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Merge centerline areas into highway_area..."
   run_sql "processing/sql/highway_area_merge.sql"
 
-  # * | 00:03 | Dependency: highway_transformed; highway_area from highway_area_merge.sql;
+  # + | 04:38 | Dependency: highway_transformed; highway_area from highway_area_merge.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create path/service areas from centerlines..."
+  run_sql "processing/sql/highway_area_path_centerline.sql"
+
+  # + | 00:01 | Dependency: highway_transformed; highway_area from highway_area_path_centerline.sql;
+  #            highway_steps_tags from osm_import.lua
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip step lines to steps areas..."
+  run_sql "processing/sql/highway_steps.sql"
+
+  # * | 00:11 | Dependency: highway_transformed; highway_area from highway_area_merge.sql;
   #            highway_area_tunnel from highway_area_centerline.sql;
   #            railway_way / waterway / tunnel_way: shared OSM vertices (no distance snap)
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create tunnel entrance polygons..."
   run_sql "processing/sql/tunnel_entrance.sql"
 
-  # * | 00:01 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
+  # * | 00:02 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive surface for OSM highway_area without surface..."
   run_sql "processing/sql/highway_area_surface.sql"
 
-  # + | 00:27 | Dependency: highway_area from highway_area_merge.sql;
+  # + | 02:40 | Dependency: highway_area from highway_area_merge.sql;
   #            parking/street_parking.gpkg (TILDA) or parking/street_parking_lines.geojson
   PARKING_FILE=""
   if [ -f "$DIR/parking/street_parking.gpkg" ]; then
@@ -366,7 +397,7 @@ else
       exit 1
     fi
     run_sql "processing/sql/street_parking.sql"
-    # + | 00:10 | Dependency: street_parking; landuse
+    # + | 01:01 | Dependency: street_parking; landuse
     echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Place vehicle points on street parking..."
     run_sql "processing/sql/street_parking_point.sql"
   else
@@ -375,19 +406,23 @@ else
     psql_base -d "$DB_NAME" -c "DROP TABLE IF EXISTS street_parking_point;"
   fi
 
-  # * | 00:00 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
+  # * | 00:07 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive street class for parking highway_area..."
   run_sql "processing/sql/highway_area_parking_class.sql"
 
-  # * | 00:03 | Dependency: highway_area from highway_area_merge.sql; highway_transformed from lanes_spread_dual_carriageway.sql; lanes
+  # * | 00:12 | Dependency: highway_area from highway_area_merge.sql; highway_transformed from lanes_spread_dual_carriageway.sql; lanes
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Parking road markings (outlines + symbols)..."
   run_sql "processing/sql/road_marking_parking.sql"
 
-  # * | 00:00 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; highway_area from highway_area_merge.sql
+  # * | 00:01 | Dependency: lanes_clipped from road_marking_lanes_prepare.sql; highway_area from highway_area_merge.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Surface colour road markings (lanes + highway_area)..."
   run_sql "processing/sql/road_marking_colour.sql"
 
-  # * | 00:03 | Dependency: highway_transformed from lanes_spread_dual_carriageway.sql
+  # * | 00:04 | Dependency: highway_area (osm_feature) from import / highway_area_merge.sql; highway from highway_preparation.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Split OSM area:highway polygons at centerline bends..."
+  run_sql "processing/sql/highway_area_osm_bend_split.sql"
+
+  # * | 00:11 | Dependency: highway_transformed from lanes_spread_dual_carriageway.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Get direction of area polygons (highway, landuse paving_stones/sett, road marking)..."
   run_sql "processing/sql/highway_area_direction.sql"
 
@@ -395,23 +430,23 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Generate restriction road marking patterns..."
   run_sql "processing/sql/road_marking_restriction.sql"
 
-  # * | 00:14 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
+  # * | 00:45 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Crossing road markings..."
   run_sql "processing/sql/road_marking_crossing.sql"
 
-  # * | 00:02 | Dependency: highway_area from highway_area_merge.sql; crossing_marking_lines_clipped from road_marking_crossing.sql; lanes, highway
+  # * | 00:03 | Dependency: highway_area from highway_area_merge.sql; crossing_marking_lines_clipped from road_marking_crossing.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Buffer marking road markings..."
   run_sql "processing/sql/road_marking_buffer_marking.sql"
 
-  # + | 00:00 | Dependency: highway from highway_preparation.sql; highway_area from highway_area_merge.sql
-  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Unify service roads..."
-  run_sql "processing/sql/service.sql"
-
-  # + | 00:02 | Dependency: highway from highway_preparation.sql; highway_area from highway_area_merge.sql; lanes.turn
+  # + | 00:17 | Dependency: highway from highway_preparation.sql; highway_area from highway_area_merge.sql; lanes.turn
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create one-way street lines..."
   run_sql "processing/sql/oneway.sql"
 
-  # + | 00:01
+  # + | 00:00 | Dependency: highway_transformed; railway_way.bridge; bridge from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Generate generic bridge areas from lines..."
+  run_sql "processing/sql/bridge_generic.sql"
+
+  # + | 00:01 | Dependency: bridge (import + generic)
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create bridge shadow areas..."
   run_sql "processing/sql/bridge.sql"
 
@@ -419,7 +454,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Dissolve water body..."
   run_sql "processing/sql/water_body.sql"
 
-  # + | 00:00 | Dependency: water_body_dissolved from water_body.sql
+  # + | 00:01 | Dependency: water_body_dissolved from water_body.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip waterways..."
   run_sql "processing/sql/waterway.sql"
 
@@ -427,15 +462,28 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create geometries for waterway labeling..."
   run_sql "processing/sql/label_waterway.sql"
 
-  # + | 00:13 | Dependency: highway from highway_preparation.sql
+  # + | 00:27 | Dependency: highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create geometries for highway labeling..."
   run_sql "processing/sql/label_highway.sql"
 
-  # * | 00:01 | Dependency: barrier_way from import; after scripts that cover/clip against kerbs
+  # * | 00:03 | Dependency: barrier_node, barrier_way, highway; after scripts that cover/clip against kerbs
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Copy kerb=lowered/flush from nodes onto kerb lines..."
+  run_sql "processing/sql/kerb_height.sql"
+
+  # * | 00:01 | Dependency: barrier_way after kerb_height.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Open closed kerb rings for Lineburst offset..."
   run_sql "processing/sql/barrier_kerb_open_rings.sql"
 
-  # + | 00:04 | GIST + tid key + VACUUM ANALYZE for every rendered table
+  # * | 01:39 | Dependency: highway_area, highway. After scripts that snap to sharp
+  #            carriageway edges (street parking, tunnel portals, road markings).
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Fringe informal paths and soft tracks..."
+  run_sql "processing/sql/highway_area_fringe.sql"
+
+  # + | 00:08 | Dependency: highway_area after fringe; building outlines from building.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip highway areas to building outlines for passages..."
+  run_sql "processing/sql/highway_area_building_passage.sql"
+
+  # + | 00:20 | GIST + tid key + VACUUM ANALYZE for every rendered table
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Index, tid key and VACUUM ANALYZE render tables..."
   run_sql "processing/sql/render_prepare.sql"
 

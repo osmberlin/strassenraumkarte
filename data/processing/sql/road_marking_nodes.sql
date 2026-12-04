@@ -136,3 +136,45 @@ SET
             * :'traffic_sign_distortion_factor'::real
     )
 WHERE road_marking = 'traffic_sign';
+
+----------------------------------------------------------------------
+-- Default width and length for OSM road_marking=symbol nodes (when empty in OSM)
+--   Neither tagged: longest side = road_marking_symbol_default_size, other side from the
+--   SVG aspect ratio (aspect = length / width). Only one tagged: derive the other via aspect.
+--   Only OSM features; generated symbols (parking_space, crossing_attribute) carry own sizes.
+----------------------------------------------------------------------
+
+WITH sym AS (
+    SELECT
+        n.ctid AS row_ctid,
+        n.width,
+        n.length,
+        :'road_marking_symbol_default_size'::real AS size,
+        CASE n.symbol
+            WHEN 'bicycle' THEN :'road_marking_symbol_aspect_bicycle'::real
+            WHEN 'footway' THEN :'road_marking_symbol_aspect_footway'::real
+            WHEN 'pedestrian' THEN :'road_marking_symbol_aspect_footway'::real
+            WHEN 'wheelchair' THEN :'road_marking_symbol_aspect_wheelchair'::real
+            ELSE :'road_marking_symbol_aspect_default'::real
+        END AS aspect
+    FROM road_marking_node n
+    WHERE n.road_marking = 'symbol'
+      AND n.source LIKE 'osm_feature%'
+      AND (n.width IS NULL OR n.length IS NULL)
+)
+UPDATE road_marking_node n
+SET
+    width = CASE
+        WHEN s.width IS NOT NULL THEN s.width
+        WHEN s.length IS NOT NULL THEN s.length / s.aspect
+        WHEN s.aspect <= 1 THEN s.size
+        ELSE s.size / s.aspect
+    END,
+    length = CASE
+        WHEN s.length IS NOT NULL THEN s.length
+        WHEN s.width IS NOT NULL THEN s.width * s.aspect
+        WHEN s.aspect <= 1 THEN s.size * s.aspect
+        ELSE s.size
+    END
+FROM sym s
+WHERE n.ctid = s.row_ctid;

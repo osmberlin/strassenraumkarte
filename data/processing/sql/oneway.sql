@@ -251,8 +251,8 @@ WHERE source = 'osm_feature'
   AND geom IS NOT NULL
   AND NOT ST_IsEmpty(geom)
   AND (
-        (type = 'junction' AND class IS NULL)
-     OR (type = 'crossing' AND class IN ('traffic_signals', 'marked', 'zebra'))
+        (role = 'junction' AND subclass IS NULL)
+     OR (role = 'crossing' AND subclass IN ('traffic_signals', 'marked', 'zebra'))
   );
 
 CREATE INDEX _ow_area_junc_geom_idx ON _ow_area_junc USING GIST (geom);

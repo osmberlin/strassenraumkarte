@@ -2,7 +2,7 @@
 #
 # Usage:
 #   ./render_tiles.sh [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir]
-#                     [--zmin N] [--zmax N] [--metatile N] [--gutter N]
+#                     [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N]
 #                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
 #
 #   --bbox         Optional WGS84 extent (xmin,ymin,xmax,ymax). Without it, combined
@@ -11,8 +11,10 @@
 #   --out          Output directory for XYZ tiles. Default: <repo>/render/tiles
 #   --zmin         Minimum zoom (default: 15)
 #   --zmax         Maximum zoom (default: 20)
-#   --metatile     Metatile size (default: 8); upper bound with --jobs dynamic,
-#                  halved down to 2 under memory pressure
+#   --metatile     Metatile size in tiles per side: N for every zoom, or N,Z:M to
+#                  use M from zoom Z on (default: 8,18:16 = 8 below z18, 16 from
+#                  z18); with --jobs dynamic only a single remaining worker under
+#                  memory pressure gets smaller ones (min 2)
 #   --gutter       Extra tiles around each metatile for labels/symbols (default: 1);
 #                  rendered then discarded (not written)
 #   --dpi          Render DPI (default: 96)
@@ -45,7 +47,7 @@ PROJECT="$REPO_ROOT/style/strassenraumkarte.qgz"
 OUT="$REPO_ROOT/render/tiles"
 ZMIN=15
 ZMAX=20
-METATILE=8
+METATILE=8,18:16
 GUTTER=1
 DPI=96
 BACKGROUND="#ededed"
@@ -60,7 +62,7 @@ log() {
 }
 
 usage() {
-  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]"
+  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -91,7 +93,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --metatile)
-      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--metatile requires a number"; usage; exit 1; }
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--metatile requires a size (N or N,Z:M)"; usage; exit 1; }
       METATILE="$2"
       shift 2
       ;;
@@ -170,7 +172,7 @@ if ! [[ "$ZMIN" =~ ^[0-9]+$ && "$ZMAX" =~ ^[0-9]+$ && "$ZMIN" -le "$ZMAX" ]]; th
   exit 1
 fi
 
-if ! [[ "$METATILE" =~ ^[0-9]+$ && "$METATILE" -ge 1 ]]; then
+if ! [[ "$METATILE" =~ ^[1-9][0-9]*(,[0-9]+:[1-9][0-9]*)*$ ]]; then
   log ERROR "Invalid --metatile: $METATILE"
   exit 1
 fi

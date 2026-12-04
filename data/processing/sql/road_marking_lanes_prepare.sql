@@ -13,10 +13,18 @@
 --
 -- lanes_clipped: highway_area junction/crossing is omitted from clipping when markings=yes
 --   (markings may continue through the junction polygon), and for area:highway
---   motorway/motorway_link with junction=y_junction (class = y_junction).
+--   motorway/motorway_link with junction=y_junction (role=junction, subclass=y_junction).
 -- lanes_clipped_for_arrows: same hulls + junction footprints, but junction/crossing areas
 --   clip turn arrows even if markings=yes. motorway/motorway_link y-junctions are omitted
 --   here as well, so their markings continue through the polygon.
+
+-- (osm_id, lane_index) lookups on lanes for this and the following road-marking scripts.
+-- Created only here, after road_marking_stop_lines.sql: with the index present earlier,
+-- the planner picks different join orders there and the order-sensitive stop-line
+-- geometry (temporary junction stop lines → turn-arrow end_offset) changes slightly.
+-- lanes_original (renamed in lanes_offset.sql) still owns lanes_osm_id_lane_index_idx.
+DROP INDEX IF EXISTS lanes_osm_id_lane_idx;
+CREATE INDEX lanes_osm_id_lane_idx ON lanes (osm_id, lane_index);
 
 -- 1a) Shared basis: junction footprints + hulls between each stop_line and its nearest junction.
 --     This is the expensive part; compute once and reuse.
@@ -81,12 +89,15 @@ WITH merged AS (
     -- y-junctions keep their markings too)
     SELECT ha.layer, ha.geom
     FROM highway_area ha
-    WHERE ha.type IN ('junction', 'crossing')
+    WHERE (
+            (ha.role = 'junction' AND ha.type IN ('road', 'motorway'))
+            OR ha.role = 'crossing'
+          )
       AND (ha.markings IS NULL OR ha.markings <> 'yes')
       AND NOT (
           ha."area:highway" IN ('motorway', 'motorway_link')
-          AND ha.type = 'junction'
-          AND ha.class = 'y_junction'
+          AND ha.role = 'junction'
+          AND ha.subclass = 'y_junction'
       )
 )
 SELECT
@@ -109,12 +120,15 @@ CREATE TABLE highway_junctions_clipping_areas_markings_yes AS
 WITH merged AS (
     SELECT ha.layer, ha.geom
     FROM highway_area ha
-    WHERE ha.type IN ('junction', 'crossing')
+    WHERE (
+            (ha.role = 'junction' AND ha.type IN ('road', 'motorway'))
+            OR ha.role = 'crossing'
+          )
       AND ha.markings = 'yes'
       AND NOT (
           ha."area:highway" IN ('motorway', 'motorway_link')
-          AND ha.type = 'junction'
-          AND ha.class = 'y_junction'
+          AND ha.role = 'junction'
+          AND ha.subclass = 'y_junction'
       )
 )
 SELECT
@@ -493,6 +507,9 @@ WHERE NOT ST_IsEmpty(geom)
 -- create spatial index
 DROP INDEX IF EXISTS lanes_clipped_geom_idx;
 CREATE INDEX lanes_clipped_geom_idx ON lanes_clipped USING GIST (geom);
+DROP INDEX IF EXISTS lanes_clipped_osm_id_lane_index_idx;
+CREATE INDEX lanes_clipped_osm_id_lane_index_idx ON lanes_clipped (osm_id, lane_index);
+ANALYZE lanes_clipped;
 
 
 -- 3) lanes_clipped_for_arrows: apply an additional difference step against ONLY those
@@ -635,8 +652,12 @@ WHERE NOT ST_IsEmpty(geom)
 
 DROP INDEX IF EXISTS lanes_clipped_for_arrows_geom_idx;
 CREATE INDEX lanes_clipped_for_arrows_geom_idx ON lanes_clipped_for_arrows USING GIST (geom);
+DROP INDEX IF EXISTS lanes_clipped_for_arrows_osm_id_lane_index_idx;
+CREATE INDEX lanes_clipped_for_arrows_osm_id_lane_index_idx ON lanes_clipped_for_arrows (osm_id, lane_index);
+ANALYZE lanes_clipped_for_arrows;
 
--- drop clipping polygons, we don't need them anymore
--- DROP TABLE IF EXISTS highway_junctions_clipping_areas;
--- DROP TABLE IF EXISTS highway_junctions_clipping_base;
--- DROP TABLE IF EXISTS highway_junctions_clipping_areas_markings_yes;
+-- Drop intermediates no later script needs. highway_junctions and
+-- highway_junctions_clipping_areas are kept for debugging (style/lanes.qgz).
+DROP TABLE IF EXISTS highway_junctions_clipping_base;
+DROP TABLE IF EXISTS highway_junctions_clipping_areas_markings_yes;
+DROP TABLE IF EXISTS lanes_road_trimmed;

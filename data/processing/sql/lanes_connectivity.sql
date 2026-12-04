@@ -308,7 +308,7 @@ SELECT DISTINCT ON (segment_id_a, lane_index_a)
     dist,
     turn_priority
 FROM _conn_valid
-ORDER BY segment_id_a, lane_index_a, dual_single DESC, dist;
+ORDER BY segment_id_a, lane_index_a, dual_single DESC, dist, segment_id_b, lane_index_b;
 
 DROP TABLE IF EXISTS _conn_final;
 CREATE TEMP TABLE _conn_final AS
@@ -319,7 +319,7 @@ SELECT DISTINCT ON (segment_id_b, lane_index_b)
     dist,
     turn_priority
 FROM _conn_best_next
-ORDER BY segment_id_b, lane_index_b, turn_priority, dist;
+ORDER BY segment_id_b, lane_index_b, turn_priority, dist, segment_id_a, lane_index_a;
 
 INSERT INTO _conn_final (
     segment_id_a, lane_index_a,
@@ -344,7 +344,7 @@ AND NOT EXISTS (
     WHERE f.segment_id_b = r.segment_id_b
       AND f.lane_index_b = r.lane_index_b
 )
-ORDER BY r.segment_id_a, r.lane_index_a, r.dist;
+ORDER BY r.segment_id_a, r.lane_index_a, r.dist, r.segment_id_b, r.lane_index_b;
 
 
 ----------------------------------------------------------------------

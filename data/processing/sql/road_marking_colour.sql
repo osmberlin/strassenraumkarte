@@ -37,6 +37,7 @@ WHERE lc.colour IS NOT NULL
   AND lc.width > 2.0 * :'lane_colour_edge_inset'::double precision;
 
 CREATE INDEX _markings_raw_idx ON _markings_raw (road_marking, osm_id);
+ANALYZE _markings_raw;
 
 DELETE FROM _markings_raw
 WHERE geom IS NULL
@@ -114,6 +115,7 @@ WHERE m.road_marking = 'lane_colour'
 DROP TABLE IF EXISTS _markings_raw;
 DROP TABLE IF EXISTS _markings_raw_seg;
 DROP TABLE IF EXISTS _markings_endpoints;
+DROP TABLE IF EXISTS _markings_snapped;
 DROP TABLE IF EXISTS _markings_merged;
 
 
@@ -165,3 +167,26 @@ WHERE ha."surface:colour" IS NOT NULL
   AND NOT ST_IsEmpty(ha.geom)
   AND ST_GeometryType(ha.geom) IN ('ST_Polygon', 'ST_MultiPolygon')
   AND ST_Area(ha.geom) > 0.01;
+
+
+----------------------------------------------------------------------
+-- §3) Drop generated lane colour polygons that duplicate explicit areas
+--     A lane_colour polygon is removed when >= lane_colour_explicit_overlap_share of its
+--     area is covered by highway_area_colour polygons (any colour, same layer): the
+--     explicitly mapped area wins. Only the colour polygon is affected; lane markings
+--     are derived from lanes / lanes_clipped and stay untouched.
+----------------------------------------------------------------------
+
+DELETE FROM road_marking_polygon lp
+WHERE lp.source = 'lane_colour'
+  AND lp.road_marking = 'surface_colour'
+  AND ST_Area(lp.geom) > 0
+  AND (
+      SELECT ST_Area(ST_Intersection(lp.geom, ST_Union(ha.geom)))
+      FROM road_marking_polygon ha
+      WHERE ha.source = 'highway_area_colour'
+        AND ha.road_marking = 'surface_colour'
+        AND ha.layer IS NOT DISTINCT FROM lp.layer
+        AND ha.geom && lp.geom
+        AND ST_Intersects(ha.geom, lp.geom)
+  ) >= :'lane_colour_explicit_overlap_share'::double precision * ST_Area(lp.geom);

@@ -22,7 +22,7 @@ WITH crossing_obstacles AS (
         h.width,
         h.geom
     FROM highway h
-    WHERE h.type = 'service'
+    WHERE h.type IN ('service', 'track')
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_GeometryType(h.geom) = 'ST_LineString'
