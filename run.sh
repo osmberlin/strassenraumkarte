@@ -4,10 +4,12 @@
 #   ./run.sh --data <url|path> [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing]
 #            [--skip-render] [--render-only] [--setup-db] [--project path] [--out dir] [--zmin N] [--zmax N]
 #            [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
+#            [--image WxH [--image-dpi N] [--image-name NAME]]
 #
 #   ./run.sh --check            # verify tools + database connectivity
 #   ./run.sh --setup-db         # create database + PostGIS if missing, then exit
 #   ./run.sh --render-only      # skip import and SQL processing; render from the existing DB
+#   ./run.sh ... --image 7016x4961 --image-dpi 300   # one image file of the bbox instead of tiles
 #
 # Runs data preparation then QGIS XYZ tile rendering for the Straßenraumkarte.
 # --data is required for the full pipeline. --bbox is optional.
@@ -44,6 +46,10 @@ QUALITY=""
 JOBS=""
 RESUME="false"
 INSIDE="false"
+IMAGE=""
+IMAGE_DPI=""
+IMAGE_NAME=""
+EXPORT_SCRIPT="$REPO_ROOT/render/export_image.py"
 # CRS default comes from data/db_config.sh (CRS=3857); override with --crs or env.
 
 log() {
@@ -59,7 +65,9 @@ on_stop_signal() {
   local sig="$1" code="$2"
   trap - INT TERM HUP
   log WARN "Pipeline interrupted by SIG$sig during $PHASE."
-  if [[ "$PHASE" = "render" ]]; then
+  if [[ "$PHASE" = "image export" ]]; then
+    log INFO "Image export stopped; no image was written."
+  elif [[ "$PHASE" = "render" ]]; then
     local resume=("./run.sh" --render-only) arg
     for arg in "${RENDER_ARGS[@]}"; do
       [[ "$arg" = "--resume" ]] || resume+=("$arg")
@@ -112,6 +120,14 @@ Optional:
   --jobs N|dynamic               QGIS workers (default: dynamic; 1 = sequential)
   --resume                       Skip metatiles whose tiles are already in --out
   --inside                       Write only tiles fully inside the bbox
+
+Image export (instead of tiles; needs --bbox):
+  --image WxH                    Render the bbox as one image of W×H pixels (QGIS at print DPI);
+                                 the bbox is widened to the image aspect ratio
+  --image-dpi N                  Print resolution of the image (default: 300)
+  --image-name NAME              File name without suffix (default: export-<time>-<W>x<H>)
+  With --image: --out defaults to render/exports, --format may be png|jpg|tif|webp (default png),
+  --quality and --jobs apply; zoom, metatile, gutter, --resume and --inside are ignored.
 
 Database defaults (override with env): DB_NAME=$DB_NAME DB_USER=$DB_USER DB_HOST=$DB_HOST DB_PORT=$DB_PORT CRS=$CRS
 EOF
@@ -320,6 +336,21 @@ while [[ $# -gt 0 ]]; do
       INSIDE="true"
       shift
       ;;
+    --image)
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--image requires WIDTHxHEIGHT in pixels"; usage; exit 1; }
+      IMAGE="$2"
+      shift 2
+      ;;
+    --image-dpi)
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--image-dpi requires a number"; usage; exit 1; }
+      IMAGE_DPI="$2"
+      shift 2
+      ;;
+    --image-name)
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--image-name requires a name"; usage; exit 1; }
+      IMAGE_NAME="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -373,6 +404,28 @@ if [[ "$RENDER_ONLY" != "true" && ! -f "$PREP_SCRIPT" ]]; then
   exit 1
 fi
 
+if [[ -n "$IMAGE" ]]; then
+  if ! [[ "$IMAGE" =~ ^[1-9][0-9]*[xX][1-9][0-9]*$ ]]; then
+    log ERROR "Invalid --image (expected WIDTHxHEIGHT, e.g. 7016x4961): $IMAGE"
+    exit 1
+  fi
+  if [[ -n "$IMAGE_DPI" ]] && ! [[ "$IMAGE_DPI" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    log ERROR "Invalid --image-dpi: $IMAGE_DPI"
+    exit 1
+  fi
+  if [[ -z "$BBOX" ]]; then
+    log ERROR "--image needs --bbox (the map extent of the image)."
+    exit 1
+  fi
+  if [[ ! -f "$EXPORT_SCRIPT" ]]; then
+    log ERROR "Missing image export script: $EXPORT_SCRIPT"
+    exit 1
+  fi
+elif [[ -n "$IMAGE_DPI" || -n "$IMAGE_NAME" ]]; then
+  log ERROR "--image-dpi and --image-name need --image WxH."
+  exit 1
+fi
+
 if [[ ! -f "$RENDER_SCRIPT" ]]; then
   log ERROR "Missing render script: $RENDER_SCRIPT"
   exit 1
@@ -388,7 +441,7 @@ fi
 check_database || { log ERROR "Database not ready. Run: ./run.sh --setup-db"; exit 1; }
 
 if [[ "$RENDER_ONLY" = "true" ]]; then
-  log INFO "Starting tile rendering from existing database (CRS EPSG:$CRS)..."
+  if [[ -n "$IMAGE" ]]; then log INFO "Starting image export from existing database (CRS EPSG:$CRS)..."; else log INFO "Starting tile rendering from existing database (CRS EPSG:$CRS)..."; fi
   ignored=()
   [[ -n "$DATA" ]] && ignored+=("--data")
   [[ "$REFRESH" = "true" ]] && ignored+=("--refresh")
@@ -411,6 +464,37 @@ fi
 
 if [[ "$SKIP_RENDER" = "true" ]]; then
   log INFO "Skipping render (--skip-render)."
+  log INFO "Pipeline completed."
+  exit 0
+fi
+
+if [[ -n "$IMAGE" ]]; then
+  ignored=()
+  [[ -n "$ZMIN" ]] && ignored+=("--zmin")
+  [[ -n "$ZMAX" ]] && ignored+=("--zmax")
+  [[ -n "$METATILE" ]] && ignored+=("--metatile")
+  [[ -n "$GUTTER" ]] && ignored+=("--gutter")
+  [[ -n "$DPI" ]] && ignored+=("--dpi (use --image-dpi)")
+  [[ "$RESUME" = "true" ]] && ignored+=("--resume")
+  [[ "$INSIDE" = "true" ]] && ignored+=("--inside")
+  if [[ ${#ignored[@]} -gt 0 ]]; then
+    log INFO "Ignoring with --image: ${ignored[*]}"
+  fi
+  EXPORT_ARGS=(--bbox "$BBOX" --size "$IMAGE")
+  [[ -n "$IMAGE_DPI" ]] && EXPORT_ARGS+=(--dpi "$IMAGE_DPI")
+  [[ -n "$IMAGE_NAME" ]] && EXPORT_ARGS+=(--name "$IMAGE_NAME")
+  [[ -n "$PROJECT" ]] && EXPORT_ARGS+=(--project "$PROJECT")
+  [[ -n "$OUT" ]] && EXPORT_ARGS+=(--out "$OUT")
+  [[ -n "$BACKGROUND" ]] && EXPORT_ARGS+=(--background "$BACKGROUND")
+  [[ -n "$FORMAT" ]] && EXPORT_ARGS+=(--format "$FORMAT")
+  [[ -n "$QUALITY" ]] && EXPORT_ARGS+=(--quality "$QUALITY")
+  [[ -n "$JOBS" ]] && EXPORT_ARGS+=(--jobs "$JOBS")
+
+  log INFO "Running image export..."
+  PHASE="image export"
+  export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
+  export DB_NAME DB_USER
+  python3 "$EXPORT_SCRIPT" "${EXPORT_ARGS[@]}"
   log INFO "Pipeline completed."
   exit 0
 fi

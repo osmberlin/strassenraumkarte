@@ -1,0 +1,3676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Straßenraumkarte</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    body { background: #ededed; }
+    .leaflet-container { background: #ededed; font: 14px/1.4 system-ui, sans-serif; }
+    .srk-panel {
+      background: rgba(255, 255, 255, 0.92);
+      border: none;
+      border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+      padding: 8px 10px;
+      color: #222;
+      line-height: 1.35;
+    }
+    .srk-zoom {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      min-width: 4.5em;
+    }
+    .srk-meta label,
+    .srk-run label.srk-check {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45em;
+      cursor: pointer;
+      user-select: none;
+      margin: 0;
+      font-weight: normal;
+    }
+    .srk-meta label { max-width: 18rem; }
+    .srk-meta input[type="checkbox"],
+    .srk-run input[type="checkbox"] { margin: 0.15em 0 0; flex-shrink: 0; }
+    .srk-meta button {
+      font: inherit;
+      padding: 0.3em 0.55em;
+      border: 1px solid #888;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #222;
+      cursor: pointer;
+    }
+    .srk-meta button:hover { background: #ebebeb; }
+    .srk-meta .srk-meta-params {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45em 0.75em;
+      margin-top: 0.45em;
+      align-items: center;
+      font-size: 12px;
+    }
+    .srk-meta .srk-meta-params label {
+      align-items: center;
+      max-width: none;
+      gap: 0.3em;
+    }
+    .srk-meta input[type="text"] {
+      font: inherit;
+      width: 6em;
+      padding: 0.2em 0.3em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
+    .srk-meta input[type="number"] {
+      font: inherit;
+      width: 3.5em;
+      padding: 0.2em 0.3em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
+
+    .srk-run {
+      width: min(22rem, calc(100vw - 2rem));
+      max-height: calc(100vh - 2rem);
+      overflow: auto;
+      font-size: 13px;
+    }
+    .srk-run h2 {
+      margin: 0 0 0.5em;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .srk-run .srk-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35em;
+      align-items: center;
+      margin-bottom: 0.55em;
+    }
+    .srk-run .srk-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2em;
+      margin-bottom: 0.55em;
+    }
+    .srk-run .srk-field > span,
+    .srk-run .srk-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #555;
+    }
+    .srk-run select,
+    .srk-run input[type="text"],
+    .srk-run input[type="number"] {
+      font: inherit;
+      padding: 0.3em 0.45em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .srk-run input[type="number"] { width: 4.5em; }
+    .srk-run #srk-jobs { width: 6em; }
+    .srk-run .srk-out-row label { display: flex; align-items: center; gap: 0.35em; flex: 1 1 14em; min-width: 0; white-space: nowrap; }
+    .srk-run #srk-out { flex: 1 1 auto; min-width: 0; width: auto; }
+    .srk-run #srk-metatile { width: 7em; }
+    .srk-run button {
+      font: inherit;
+      padding: 0.35em 0.65em;
+      border: 1px solid #888;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #222;
+      cursor: pointer;
+    }
+    .srk-run button:hover { background: #ebebeb; }
+    .srk-run button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .srk-run button.srk-primary {
+      background: #2a2a2a;
+      border-color: #2a2a2a;
+      color: #fff;
+    }
+    .srk-run button.srk-primary:hover { background: #111; }
+    .srk-run button.srk-danger {
+      background: #fff;
+      border-color: #a44;
+      color: #a44;
+    }
+    .srk-run button.srk-active {
+      background: #dfe9f5;
+      border-color: #4a7ab0;
+    }
+    .srk-bbox {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      word-break: break-all;
+      background: #f6f6f6;
+      border-radius: 3px;
+      padding: 0.35em 0.45em;
+      color: #333;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .srk-bbox.srk-invalid { border-color: #a44; background: #fff5f5; }
+    .srk-run .srk-radios {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35em;
+      margin-bottom: 0.35em;
+    }
+    .srk-run .srk-radios label {
+      display: flex;
+      align-items: center;
+      gap: 0.4em;
+      cursor: pointer;
+      margin: 0;
+      font-weight: normal;
+    }
+    .srk-run .srk-opts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75em 1em;
+      margin-bottom: 0.55em;
+    }
+    .srk-run .srk-zoom-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75em 1em;
+      align-items: center;
+      margin-bottom: 0.55em;
+      font-size: 12px;
+    }
+    .srk-run label[hidden] { display: none !important; }
+    .srk-run .srk-image-box {
+      border: 1px solid #d8d0c8;
+      border-radius: 4px;
+      padding: 0.45em 0.55em 0.2em;
+      margin-bottom: 0.55em;
+      background: #fbf8f5;
+    }
+    .srk-run .srk-image-box input[type="number"] { width: 6.2em; }
+    .srk-run #srk-img-zoom { width: 4.6em; }
+    .srk-run .srk-lock {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.9em;
+      height: 1.75em;
+      padding: 0;
+      border: 1px solid #aaa;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #777;
+      cursor: pointer;
+    }
+    .srk-run .srk-lock svg { width: 14px; height: 14px; }
+    .srk-run .srk-lock[aria-pressed="true"] { background: #c45c26; border-color: #a44a1c; color: #fff; }
+    .srk-run .srk-lock .srk-on { display: none; }
+    .srk-run .srk-lock[aria-pressed="true"] .srk-on { display: inline; }
+    .srk-run .srk-lock[aria-pressed="true"] .srk-off { display: none; }
+    .srk-run #srk-img-dpi { width: 4.8em; }
+    .srk-run #srk-img-name { flex: 1 1 10em; min-width: 0; width: auto; }
+    .srk-run .srk-image-info { font-size: 12px; color: #555; margin: 0 0 0.45em; }
+    .srk-run .srk-name-row input[type="text"] { flex: 1 1 9em; min-width: 0; width: auto; }
+    .srk-run .srk-zoom-row label {
+      display: flex;
+      align-items: center;
+      gap: 0.35em;
+      margin: 0;
+      font-weight: normal;
+    }
+    .srk-log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.35;
+      background: #1e1e1e;
+      color: #d6d6d6;
+      border-radius: 3px;
+      padding: 0.5em;
+      max-height: 12rem;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-top: 0.35em;
+    }
+    .srk-status {
+      font-size: 12px;
+      color: #444;
+      margin-bottom: 0.35em;
+    }
+    .srk-status.srk-running { color: #1a5f2a; }
+    .srk-status.srk-error { color: #a22; }
+    .srk-status.srk-warn { color: #8a5a00; }
+    .srk-hint {
+      font-size: 11px;
+      color: #666;
+      margin: 0 0 0.55em;
+    }
+    .srk-api-warn {
+      background: #fff3cd;
+      border: 1px solid #e0c36a;
+      border-radius: 3px;
+      padding: 0.45em 0.55em;
+      margin-bottom: 0.55em;
+      font-size: 12px;
+      color: #5c4800;
+    }
+    .leaflet-container.srk-drawing {
+      cursor: crosshair !important;
+    }
+    .srk-handle {
+      background: #fff;
+      border: 2px solid #c45c26;
+      border-radius: 50%;
+      width: 12px !important;
+      height: 12px !important;
+      margin-left: -6px !important;
+      margin-top: -6px !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+    .srk-handle-n, .srk-handle-s { cursor: ns-resize; }
+    .srk-handle-e, .srk-handle-w { cursor: ew-resize; }
+    .srk-handle-ne, .srk-handle-sw { cursor: nesw-resize; }
+    .srk-handle-nw, .srk-handle-se { cursor: nwse-resize; }
+
+    .srk-compare {
+      margin-top: 0.45em;
+      padding-top: 0.45em;
+      border-top: 1px solid #ddd;
+    }
+    .srk-compare-path {
+      display: block;
+      font-size: 11px;
+      color: #444;
+      max-width: 16rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin: 0.25em 0 0.35em;
+    }
+    .srk-compare-path.srk-muted { color: #888; }
+    .srk-compare .srk-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35em;
+      align-items: center;
+    }
+    .srk-compare-warn {
+      font-size: 11px;
+      color: #8a5a00;
+      margin: 0.2em 0 0.35em;
+    }
+    .srk-opacity-row {
+      display: flex;
+      align-items: center;
+      gap: 0.4em;
+      font-size: 12px;
+      margin-top: 0.2em;
+    }
+    .srk-opacity-row input[type="range"] {
+      flex: 1;
+      min-width: 6rem;
+      margin: 0;
+    }
+    .srk-opacity-row .srk-opacity-val {
+      font-variant-numeric: tabular-nums;
+      min-width: 3.2em;
+      text-align: right;
+      color: #555;
+    }
+
+    .srk-snap {
+      width: min(22rem, calc(100vw - 2rem));
+      max-height: calc(100vh - 3rem);
+      overflow: auto;
+      font-size: 13px;
+    }
+    .srk-snap #srk-snap-img { max-height: 10rem; object-fit: contain; background: #ededed; }
+    .srk-snap h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .srk-snap .srk-snap-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5em;
+      cursor: pointer;
+      user-select: none;
+    }
+    .srk-snap .srk-snap-head label {
+      display: flex;
+      align-items: center;
+      gap: 0.35em;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .srk-snap .srk-snap-body { margin-top: 0.5em; }
+    .srk-snap .srk-snap-body[hidden] { display: none; }
+    .srk-snap button {
+      font: inherit;
+      font-size: 12px;
+      padding: 0.25em 0.5em;
+      border: 1px solid #888;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #222;
+      cursor: pointer;
+    }
+    .srk-snap button:hover { background: #ebebeb; }
+    .srk-snap button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .srk-snap button.srk-primary { background: #2a2a2a; border-color: #2a2a2a; color: #fff; }
+    .srk-snap button.srk-primary:hover { background: #111; }
+    .srk-snap button.srk-danger { background: #fff; border-color: #a44; color: #a44; }
+    .srk-snap-list {
+      max-height: 11rem;
+      overflow: auto;
+      border: 1px solid #ddd;
+      border-radius: 3px;
+      background: #fafafa;
+      margin-bottom: 0.45em;
+    }
+    .srk-snap-item {
+      display: flex;
+      align-items: center;
+      gap: 0.4em;
+      padding: 0.3em 0.45em;
+      border-bottom: 1px solid #eee;
+      cursor: pointer;
+    }
+    .srk-snap-item:last-child { border-bottom: none; }
+    .srk-snap-item:hover { background: #eef3f9; }
+    .srk-snap-item.srk-selected { background: #dfe9f5; }
+    .srk-snap-item .srk-snap-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .srk-snap-item .srk-snap-z {
+      font-variant-numeric: tabular-nums;
+      color: #555;
+      font-size: 11px;
+    }
+    .srk-snap-item a { font-size: 11px; color: #4a7ab0; }
+    .srk-snap-form {
+      display: grid;
+      grid-template-columns: auto 1fr auto 1fr;
+      gap: 0.3em 0.4em;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 0.45em;
+    }
+    .srk-snap-form input {
+      font: inherit;
+      min-width: 0;
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.2em 0.3em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
+    .srk-snap-form .srk-wide { grid-column: span 3; }
+    .srk-snap-form > span { color: #555; }
+    .srk-snap .srk-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3em;
+      align-items: center;
+      margin-bottom: 0.45em;
+    }
+    .srk-snap select { font: inherit; font-size: 12px; padding: 0.15em 0.2em; }
+    .srk-snap-dirty { color: #a65d00; font-size: 11px; }
+    .srk-snap-label {
+      background: rgba(196, 92, 38, 0.92);
+      color: #fff;
+      border: none;
+      box-shadow: none;
+      font: 600 11px/1.2 system-ui, sans-serif;
+      padding: 1px 5px;
+    }
+    .srk-snap-label.srk-sel { background: rgba(42, 92, 160, 0.95); }
+    .srk-snap-label::before { display: none; }
+    .leaflet-interactive.srk-snap-rect { cursor: move; }
+
+    .srk-dir-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .srk-dir-modal[hidden] { display: none !important; }
+    .srk-dir-dialog {
+      background: #fff;
+      border-radius: 6px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+      width: min(36rem, calc(100vw - 2rem));
+      max-height: calc(100vh - 2rem);
+      overflow: auto;
+      padding: 0.9rem 1rem 1rem;
+      font: 14px/1.4 system-ui, sans-serif;
+      color: #222;
+    }
+    .srk-dir-dialog h2 {
+      margin: 0 0 0.45em;
+      font-size: 15px;
+    }
+    .srk-dir-dialog .srk-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35em;
+      align-items: center;
+      margin-bottom: 0.55em;
+    }
+    .srk-dir-dialog input[type="text"] {
+      font: inherit;
+      padding: 0.3em 0.45em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .srk-dir-dialog button {
+      font: inherit;
+      padding: 0.35em 0.65em;
+      border: 1px solid #888;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #222;
+      cursor: pointer;
+    }
+    .srk-dir-dialog button:hover { background: #ebebeb; }
+    .srk-dir-dialog button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .srk-dir-dialog button.srk-primary {
+      background: #2a2a2a;
+      border-color: #2a2a2a;
+      color: #fff;
+    }
+    .srk-dir-dialog button.srk-primary:hover { background: #111; }
+    .srk-dir-shortcuts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35em;
+      margin-bottom: 0.45em;
+    }
+    .srk-dir-list {
+      border: 1px solid #ddd;
+      border-radius: 3px;
+      max-height: 16rem;
+      overflow: auto;
+      background: #fafafa;
+      margin-bottom: 0.45em;
+    }
+    .srk-dir-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: none !important;
+      border-bottom: 1px solid #eee !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      padding: 0.4em 0.55em !important;
+      font: inherit;
+      cursor: pointer;
+    }
+    .srk-dir-item:hover { background: #eef3f9 !important; }
+    .srk-dir-empty {
+      padding: 0.6em 0.55em;
+      color: #777;
+      font-size: 13px;
+    }
+    .srk-dir-ok { color: #1a5f2a !important; }
+    .srk-dir-error {
+      font-size: 12px;
+      color: #a22;
+      margin: 0 0 0.45em;
+    }
+  </style>
+</head>
+<body>
+  <!--
+    With API (BBOX → run.sh, local PBFs):
+      ./render/preview_server.py
+    then http://127.0.0.1:8000/preview.html
+
+    View tiles only (no API):
+      cd render && python3 -m http.server 8000
+    then http://127.0.0.1:8000/preview.html
+  -->
+  <div id="map"></div>
+  <div class="srk-dir-modal" id="srk-dir-modal" hidden>
+    <div class="srk-dir-dialog" role="dialog" aria-labelledby="srk-dir-title" aria-modal="true">
+      <h2 id="srk-dir-title">Choose tile directory</h2>
+      <p class="srk-hint">Local folder with XYZ tiles (<code>z/x/y.webp</code> or jpg/png). <em>Browse…</em> opens the system dialog.</p>
+      <div class="srk-dir-shortcuts" id="srk-dir-shortcuts"></div>
+      <div class="srk-field" style="margin-bottom:0.45em">
+        <input type="text" id="srk-dir-path" spellcheck="false" placeholder="/path/to/tiles" />
+      </div>
+      <div class="srk-row" style="margin-bottom:0.45em">
+        <button type="button" id="srk-dir-native">Browse…</button>
+        <button type="button" id="srk-dir-go">Go to</button>
+        <button type="button" id="srk-dir-up">Up</button>
+      </div>
+      <div class="srk-dir-error" id="srk-dir-error" hidden></div>
+      <div class="srk-dir-list" id="srk-dir-list"></div>
+      <p class="srk-hint" id="srk-dir-hint"></p>
+      <div class="srk-row" style="margin-bottom:0">
+        <button type="button" class="srk-primary" id="srk-dir-use">Use this directory</button>
+        <button type="button" id="srk-dir-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Match render defaults (render_tiles.sh / xyz_tiles.py / render_control.py)
+    const DEFAULT_METATILE_SPEC = "8,18:16";
+    const METATILE_SPEC_RE = /^[1-9][0-9]*(,[0-9]+:[1-9][0-9]*)*$/;
+    let metatileSpec = DEFAULT_METATILE_SPEC;
+    let gutterSize = 1;
+    const TILE_PX = 256;
+    const MIN_BBOX_DELTA = 1e-7;
+
+    const PIPELINE_PRESETS = [
+      {
+        id: "neukoelln",
+        label: "Neukölln",
+        bbox: "13.3924,52.4543,13.4859,52.5009",
+        data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        id: "berlin-innenstadt",
+        label: "Berlin city centre",
+        bbox: "13.274574,52.443141,13.484859,52.558195",
+        zmin: 13,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        id: "berlin-innenstadt-erweitert",
+        label: "Berlin city centre (extended)",
+        bbox: "13.229942,52.418283,13.542366,52.582609",
+        zmin: 13,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        // BBOX: Berlin incl. surrounding towns (e.g. Potsdam, Bernau)
+        id: "berlin-gesamtstadt",
+        label: "Berlin (whole city)",
+        bbox: "13.008499,52.334460,13.813934,52.707595",
+        zmin: 12,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
+      },
+    ];
+
+    // Built-in image export formats, stored landscape (long side first).
+    // "mm" formats get their pixel size from the DPI; "px" formats keep it.
+    const IMAGE_FORMATS = [
+      { id: "super-a0", label: "Super A0", px: [15035, 10559], dpi: 300 },
+      { id: "a0", label: "DIN A0", mm: [1189, 841] },
+      { id: "a1", label: "DIN A1", mm: [841, 594] },
+      { id: "a2", label: "DIN A2", mm: [594, 420] },
+      { id: "a3", label: "DIN A3", mm: [420, 297] },
+      { id: "a4", label: "DIN A4", mm: [297, 210] },
+      { id: "a5", label: "DIN A5", mm: [210, 148] },
+    ];
+    const IMAGE_DEFAULT_DPI = 300;
+    const IMAGE_MAX_SIDE = { jpg: 65500, webp: 16383 };
+
+    const GEOFABRIK_PRESETS = [
+      {
+        label: "Berlin",
+        url: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      },
+      {
+        label: "Brandenburg",
+        url: "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
+      },
+      {
+        label: "Hamburg",
+        url: "https://download.geofabrik.de/europe/germany/hamburg-latest.osm.pbf",
+      },
+      {
+        label: "Bremen",
+        url: "https://download.geofabrik.de/europe/germany/bremen-latest.osm.pbf",
+      },
+      {
+        label: "Sachsen",
+        url: "https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf",
+      },
+      {
+        label: "Nordrhein-Westfalen",
+        url: "https://download.geofabrik.de/europe/germany/nordrhein-westfalen-latest.osm.pbf",
+      },
+      {
+        label: "Bayern",
+        url: "https://download.geofabrik.de/europe/germany/bayern-latest.osm.pbf",
+      },
+      {
+        label: "Baden-Württemberg",
+        url: "https://download.geofabrik.de/europe/germany/baden-wuerttemberg-latest.osm.pbf",
+      },
+      {
+        label: "Deutschland (groß)",
+        url: "https://download.geofabrik.de/europe/germany-latest.osm.pbf",
+      },
+    ];
+
+    const DEFAULT_CENTER = [52.4675, 13.4336];
+    const DEFAULT_ZOOM = 17;
+
+    const map = L.map("map", {
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      fadeAnimation: false,
+    });
+
+    const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      minZoom: 0,
+      maxZoom: 24,
+      maxNativeZoom: 19,
+      tileSize: TILE_PX,
+      opacity: 0.85,
+      attribution: "© OpenStreetMap",
+      zIndex: 100,
+      fadeAnimation: false,
+    });
+
+    const TRANSPARENT_PIXEL =
+      "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+    let tileFormat = "webp";
+    const streetLayer = L.tileLayer("tiles/{z}/{x}/{y}." + tileFormat, {
+      minZoom: 0,
+      maxZoom: 24,
+      tileSize: TILE_PX,
+      attribution: "Straßenraumkarte · © OpenStreetMap",
+      zIndex: 200,
+      fadeAnimation: false,
+      errorTileUrl: TRANSPARENT_PIXEL,
+    });
+
+    function setTileFormat(fmt) {
+      tileFormat = ["webp", "png", "jpg"].indexOf(fmt) >= 0 ? fmt : "webp";
+      streetLayer.setUrl("tiles/{z}/{x}/{y}." + tileFormat);
+      const sel = document.getElementById("srk-view-format");
+      if (sel && sel.value !== tileFormat) sel.value = tileFormat;
+    }
+
+    function applyTileStartView(info) {
+      if (
+        !info ||
+        !Array.isArray(info.center) ||
+        info.center.length !== 2 ||
+        !Number.isFinite(info.center[0]) ||
+        !Number.isFinite(info.center[1])
+      ) {
+        return;
+      }
+      let z = Number(info.zoom);
+      if (!Number.isInteger(z)) z = DEFAULT_ZOOM;
+      map.setView(info.center, z);
+    }
+
+    async function syncTilesFromServer(opts) {
+      opts = opts || {};
+      try {
+        const res = await fetch("/api/tiles/info");
+        if (res.ok) {
+          const info = await res.json();
+          if (info && info.suggested) setTileFormat(info.suggested);
+          if (opts.setView) applyTileStartView(info);
+        }
+      } catch (_) {
+        /* preview opened without preview_server */
+      }
+      if (!map.hasLayer(streetLayer)) streetLayer.addTo(map);
+    }
+
+    syncTilesFromServer({ setView: true });
+
+    const COMPARE_LS_PATH = "srkComparePath";
+    const COMPARE_LS_ON = "srkCompareOn";
+    const COMPARE_LS_OPACITY = "srkCompareOpacity";
+
+    let compareFormat = "webp";
+    let comparePath = null;
+    let compareEnabled = false;
+    let compareOpacity = 0.7;
+    let compareGen = 0;
+    let compareLayer = null;
+    let compareApiOk = false;
+    let pickerCurrentPath = "";
+    let pickerParentPath = null;
+
+    function compareTileUrl() {
+      return "/compare/{z}/{x}/{y}." + compareFormat + "?v=" + compareGen;
+    }
+
+    function createCompareLayer() {
+      return L.tileLayer(compareTileUrl(), {
+        minZoom: 0,
+        maxZoom: 24,
+        tileSize: TILE_PX,
+        opacity: compareOpacity,
+        attribution: "Vergleichskacheln",
+        zIndex: 250,
+        errorTileUrl: TRANSPARENT_PIXEL,
+        fadeAnimation: false,
+      });
+    }
+
+    function ensureCompareLayer() {
+      if (!compareLayer) compareLayer = createCompareLayer();
+      return compareLayer;
+    }
+
+    function setCompareFormat(fmt) {
+      compareFormat = ["webp", "png", "jpg"].indexOf(fmt) >= 0 ? fmt : "webp";
+      if (compareLayer) compareLayer.setUrl(compareTileUrl());
+    }
+
+    function setCompareOpacity(value) {
+      const n = Number(value);
+      compareOpacity = Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.7;
+      try {
+        localStorage.setItem(COMPARE_LS_OPACITY, String(compareOpacity));
+      } catch (_) {
+        /* ignore quota / private mode */
+      }
+      if (compareLayer) compareLayer.setOpacity(compareOpacity);
+      const out = document.getElementById("srk-compare-opacity-val");
+      if (out) out.textContent = Math.round(compareOpacity * 100) + "\u00a0%";
+      const range = document.getElementById("srk-compare-opacity");
+      if (range) {
+        const asPct = String(Math.round(compareOpacity * 100));
+        if (range.value !== asPct) range.value = asPct;
+      }
+    }
+
+    function updateCompareUi(opts) {
+      opts = opts || {};
+      const pathEl = document.getElementById("srk-compare-path");
+      const check = document.getElementById("srk-compare-toggle");
+      const warn = document.getElementById("srk-compare-warn");
+      if (pathEl) {
+        pathEl.textContent = comparePath || "No directory chosen";
+        pathEl.title = comparePath || "";
+        pathEl.classList.toggle("srk-muted", !comparePath);
+      }
+      if (check && check.checked !== compareEnabled) check.checked = compareEnabled;
+      if (warn) {
+        if (opts.warning) {
+          warn.hidden = false;
+          warn.textContent = opts.warning;
+        } else if (!compareApiOk) {
+          warn.hidden = false;
+          warn.textContent = "Choosing a directory needs the preview server.";
+        } else {
+          warn.hidden = true;
+          warn.textContent = "";
+        }
+      }
+    }
+
+    function setCompareVisible(on, opts) {
+      opts = opts || {};
+      if (on && !comparePath) {
+        compareEnabled = false;
+        updateCompareUi();
+        if (!opts.skipPicker) openDirPicker();
+        return;
+      }
+      compareEnabled = !!on;
+      try {
+        localStorage.setItem(COMPARE_LS_ON, compareEnabled ? "1" : "0");
+      } catch (_) {
+        /* ignore */
+      }
+      const layer = ensureCompareLayer();
+      if (compareEnabled) {
+        if (!map.hasLayer(layer)) layer.addTo(map);
+        layer.setUrl(compareTileUrl());
+        layer.setOpacity(compareOpacity);
+        layer.redraw();
+      } else if (map.hasLayer(layer)) {
+        map.removeLayer(layer);
+      }
+      updateCompareUi(opts);
+    }
+
+    async function applyCompareDir(path, opts) {
+      opts = opts || {};
+      const res = await fetch("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: path }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Could not set the directory");
+      }
+      compareApiOk = true;
+      comparePath = data.path;
+      compareGen += 1;
+      if (data.suggested) setCompareFormat(data.suggested);
+      else if (compareLayer) compareLayer.setUrl(compareTileUrl());
+      try {
+        localStorage.setItem(COMPARE_LS_PATH, comparePath || "");
+      } catch (_) {
+        /* ignore */
+      }
+      const enable = opts.enable !== false;
+      setCompareVisible(enable, { skipPicker: true, warning: data.warning });
+      return data;
+    }
+
+    function dirPickerEls() {
+      return {
+        modal: document.getElementById("srk-dir-modal"),
+        path: document.getElementById("srk-dir-path"),
+        list: document.getElementById("srk-dir-list"),
+        hint: document.getElementById("srk-dir-hint"),
+        up: document.getElementById("srk-dir-up"),
+        use: document.getElementById("srk-dir-use"),
+        cancel: document.getElementById("srk-dir-cancel"),
+        go: document.getElementById("srk-dir-go"),
+        native: document.getElementById("srk-dir-native"),
+        shortcuts: document.getElementById("srk-dir-shortcuts"),
+        error: document.getElementById("srk-dir-error"),
+      };
+    }
+
+    async function browseDir(path) {
+      const els = dirPickerEls();
+      els.error.hidden = true;
+      els.error.textContent = "";
+      const q = path ? "?path=" + encodeURIComponent(path) : "";
+      const res = await fetch("/api/fs/browse" + q);
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        els.error.hidden = false;
+        els.error.textContent = data.error || "Reading failed";
+        compareApiOk = res.status !== 404;
+        return null;
+      }
+      compareApiOk = true;
+      pickerCurrentPath = data.path;
+      pickerParentPath = data.parent || null;
+      els.path.value = data.path;
+      els.up.disabled = !pickerParentPath;
+      els.list.innerHTML = "";
+      if (!data.dirs || !data.dirs.length) {
+        const empty = document.createElement("div");
+        empty.className = "srk-dir-empty";
+        empty.textContent = "No subfolders";
+        els.list.appendChild(empty);
+      } else {
+        for (const d of data.dirs) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "srk-dir-item";
+          btn.textContent = d.name + "/";
+          btn.title = d.path;
+          btn.addEventListener("click", function () {
+            browseDir(d.path);
+          });
+          els.list.appendChild(btn);
+        }
+      }
+      if (els.shortcuts && data.shortcuts) {
+        els.shortcuts.innerHTML = "";
+        for (const s of data.shortcuts) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = s.label;
+          btn.title = s.path;
+          btn.addEventListener("click", function () {
+            browseDir(s.path);
+          });
+          els.shortcuts.appendChild(btn);
+        }
+      }
+      if (data.looks_like_tiles) {
+        const zooms = (data.zoom_levels || []).join(", ");
+        els.hint.textContent =
+          "Looks like XYZ tiles" + (zooms ? " (Zoom " + zooms + ")" : "") + ".";
+        els.hint.className = "srk-hint srk-dir-ok";
+      } else {
+        els.hint.textContent =
+          "No XYZ tiles (z/x/y) found in this folder.";
+        els.hint.className = "srk-hint";
+      }
+      if (data.error) {
+        els.error.hidden = false;
+        els.error.textContent = data.error;
+      }
+      return data;
+    }
+
+    async function pickDirectoryNative() {
+      const res = await fetch("/api/fs/pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start: comparePath || pickerCurrentPath || "" }),
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = {};
+      }
+      if (res.status === 501 || data.fallback) {
+        return { fallback: true, error: data.error };
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Folder dialog failed");
+      }
+      if (data.cancelled) return { cancelled: true };
+      return { path: data.path };
+    }
+
+    async function applyPickedPath(path) {
+      await applyCompareDir(path, { enable: true });
+      closeDirPicker();
+    }
+
+    function openDirPickerModal() {
+      const els = dirPickerEls();
+      if (!els.modal) return;
+      els.modal.hidden = false;
+      if (els.path) els.path.focus();
+      browseDir(comparePath || "").catch(function (err) {
+        els.error.hidden = false;
+        els.error.textContent = String(err);
+        compareApiOk = false;
+        updateCompareUi();
+      });
+    }
+
+    async function openDirPicker() {
+      const pickBtn = document.getElementById("srk-compare-pick");
+      const prevLabel = pickBtn ? pickBtn.textContent : "";
+      if (pickBtn) {
+        pickBtn.disabled = true;
+        pickBtn.textContent = "Dialog open…";
+      }
+      updateCompareUi({
+        warning: "Folder dialog opened in the file manager — please choose a directory there.",
+      });
+      try {
+        const result = await pickDirectoryNative();
+        if (result.cancelled) {
+          updateCompareUi();
+          return;
+        }
+        if (result.fallback) {
+          updateCompareUi({ warning: result.error });
+          openDirPickerModal();
+          return;
+        }
+        if (result.path) await applyPickedPath(result.path);
+      } catch (err) {
+        updateCompareUi({ warning: String(err.message || err) });
+        openDirPickerModal();
+      } finally {
+        if (pickBtn) {
+          pickBtn.disabled = false;
+          pickBtn.textContent = prevLabel || "Choose directory";
+        }
+      }
+    }
+
+    function closeDirPicker() {
+      const els = dirPickerEls();
+      if (els.modal) els.modal.hidden = true;
+    }
+
+    function setupDirPicker() {
+      const els = dirPickerEls();
+      if (!els.modal) return;
+
+      function goToTypedPath() {
+        const typed = (els.path.value || "").trim();
+        browseDir(typed).catch(function (err) {
+          els.error.hidden = false;
+          els.error.textContent = String(err);
+        });
+      }
+
+      els.go.addEventListener("click", function (e) {
+        e.preventDefault();
+        goToTypedPath();
+      });
+      if (els.native) {
+        els.native.addEventListener("click", async function (e) {
+          e.preventDefault();
+          els.native.disabled = true;
+          try {
+            const result = await pickDirectoryNative();
+            if (result.cancelled) return;
+            if (result.fallback) {
+              els.error.hidden = false;
+              els.error.textContent = result.error || "System dialog not available";
+              return;
+            }
+            if (result.path) await applyPickedPath(result.path);
+          } catch (err) {
+            els.error.hidden = false;
+            els.error.textContent = String(err.message || err);
+          } finally {
+            els.native.disabled = false;
+          }
+        });
+      }
+      els.path.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          goToTypedPath();
+        }
+      });
+      els.up.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (!pickerParentPath) return;
+        browseDir(pickerParentPath);
+      });
+      els.use.addEventListener("click", async function (e) {
+        e.preventDefault();
+        const path = pickerCurrentPath || (els.path.value || "").trim();
+        if (!path) {
+          els.error.hidden = false;
+          els.error.textContent = "Please choose a directory";
+          return;
+        }
+        try {
+          await applyCompareDir(path, { enable: true });
+          closeDirPicker();
+        } catch (err) {
+          els.error.hidden = false;
+          els.error.textContent = String(err.message || err);
+        }
+      });
+      els.cancel.addEventListener("click", function (e) {
+        e.preventDefault();
+        closeDirPicker();
+        updateCompareUi();
+      });
+      els.modal.addEventListener("click", function (e) {
+        if (e.target === els.modal) closeDirPicker();
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && els.modal && !els.modal.hidden) {
+          closeDirPicker();
+        }
+      });
+    }
+
+    async function restoreCompare() {
+      try {
+        const savedOp = localStorage.getItem(COMPARE_LS_OPACITY);
+        if (savedOp != null) {
+          const n = Number(savedOp);
+          if (Number.isFinite(n)) compareOpacity = Math.min(1, Math.max(0, n));
+        }
+      } catch (_) {
+        /* ignore */
+      }
+      setCompareOpacity(compareOpacity);
+      let savedPath = null;
+      let savedOn = false;
+      try {
+        savedPath = localStorage.getItem(COMPARE_LS_PATH) || null;
+        savedOn = localStorage.getItem(COMPARE_LS_ON) === "1";
+      } catch (_) {
+        /* ignore */
+      }
+      try {
+        const infoRes = await fetch("/api/compare/info");
+        if (!infoRes.ok) throw new Error("no api");
+        compareApiOk = true;
+        const info = await infoRes.json();
+        if (info.path) {
+          comparePath = info.path;
+          if (info.suggested) setCompareFormat(info.suggested);
+          updateCompareUi({ warning: info.warning });
+          if (savedOn) setCompareVisible(true, { skipPicker: true });
+        } else if (savedPath) {
+          await applyCompareDir(savedPath, { enable: savedOn });
+        } else {
+          updateCompareUi();
+        }
+      } catch (_) {
+        compareApiOk = false;
+        updateCompareUi();
+      }
+    }
+
+    /** Normalise a metatile spec ("8" or "8,18:16"); null if invalid. */
+    function normalizeMetatileSpec(raw) {
+      const spec = String(raw || "").replace(/\s+/g, "");
+      if (spec === "") return DEFAULT_METATILE_SPEC;
+      return METATILE_SPEC_RE.test(spec) ? spec : null;
+    }
+
+    /** Metatile size at zoom z for a spec "N,Z:M,..." (M from zoom Z on). */
+    function metatileAt(z, spec) {
+      const parts = (spec || metatileSpec).split(",");
+      let size = parseInt(parts[0], 10);
+      const steps = parts.slice(1).map((p) => p.split(":").map(Number)).sort((a, b) => a[0] - b[0]);
+      for (const [zoom, m] of steps) {
+        if (z >= zoom) size = m;
+      }
+      return size;
+    }
+
+    /** True if (tx,ty) lies in some metatile's gutter ring (render-only, not core). */
+    function isGutterTile(tx, ty, z) {
+      const m = metatileAt(z);
+      const g = gutterSize;
+      if (g < 1 || m < 1) return false;
+      const n = Math.pow(2, z);
+      const bx = Math.floor(tx / m) * m;
+      const by = Math.floor(ty / m) * m;
+      for (let gx = bx - m; gx <= bx + m; gx += m) {
+        for (let gy = by - m; gy <= by + m; gy += m) {
+          if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+          const x0 = gx;
+          const x1 = gx + m - 1;
+          const y0 = gy;
+          const y1 = gy + m - 1;
+          const rx0 = Math.max(0, x0 - g);
+          const rx1 = Math.min(n - 1, x1 + g);
+          const ry0 = Math.max(0, y0 - g);
+          const ry1 = Math.min(n - 1, y1 + g);
+          const inRender =
+            tx >= rx0 && tx <= rx1 && ty >= ry0 && ty <= ry1;
+          const inCore =
+            tx >= x0 && tx <= x1 && ty >= y0 && ty <= y1;
+          if (inRender && !inCore) return true;
+        }
+      }
+      return false;
+    }
+
+    const MetatileDebugLayer = L.GridLayer.extend({
+      createTile: function (coords) {
+        const canvas = document.createElement("canvas");
+        canvas.width = TILE_PX;
+        canvas.height = TILE_PX;
+        const ctx = canvas.getContext("2d");
+        const tx = coords.x;
+        const ty = coords.y;
+        const z = coords.z;
+
+        if (isGutterTile(tx, ty, z)) {
+          ctx.fillStyle = "rgba(80, 80, 80, 0.35)";
+          ctx.fillRect(0, 0, TILE_PX, TILE_PX);
+        }
+
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(0.5, 0.5, TILE_PX - 1, TILE_PX - 1);
+
+        const m = metatileAt(z);
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (tx % m === 0) {
+          ctx.moveTo(0.5, 0);
+          ctx.lineTo(0.5, TILE_PX);
+        }
+        if (tx % m === m - 1) {
+          ctx.moveTo(TILE_PX - 0.5, 0);
+          ctx.lineTo(TILE_PX - 0.5, TILE_PX);
+        }
+        if (ty % m === 0) {
+          ctx.moveTo(0, 0.5);
+          ctx.lineTo(TILE_PX, 0.5);
+        }
+        if (ty % m === m - 1) {
+          ctx.moveTo(0, TILE_PX - 0.5);
+          ctx.lineTo(TILE_PX, TILE_PX - 0.5);
+        }
+        ctx.stroke();
+
+        const label = tx + " / " + ty;
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        const padX = 3;
+        const padY = 1;
+        const textW = Math.ceil(ctx.measureText(label).width);
+        const boxH = 14;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+        ctx.fillRect(2, 2, textW + padX * 2, boxH);
+        ctx.fillStyle = "#111";
+        ctx.fillText(label, 2 + padX, 2 + padY);
+
+        return canvas;
+      },
+    });
+
+    let metatileLayer = null;
+    let metatileVisible = false;
+
+    function createMetatileLayer() {
+      return new MetatileDebugLayer({
+        tileSize: TILE_PX,
+        opacity: 1,
+        zIndex: 400,
+      });
+    }
+
+    function rebuildMetatileLayer() {
+      const wasOn = metatileVisible && metatileLayer && map.hasLayer(metatileLayer);
+      if (metatileLayer) map.removeLayer(metatileLayer);
+      metatileLayer = createMetatileLayer();
+      if (wasOn) metatileLayer.addTo(map);
+    }
+
+    metatileLayer = createMetatileLayer();
+
+    const ZoomControl = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd: function (map) {
+        const div = L.DomUtil.create("div", "srk-panel srk-zoom");
+        const update = () => {
+          div.textContent = "Zoom " + map.getZoom();
+        };
+        map.on("zoom zoomend", update);
+        update();
+        return div;
+      },
+    });
+
+    const LayerTogglesControl = L.Control.extend({
+      options: { position: "bottomleft" },
+      onAdd: function (map) {
+        const div = L.DomUtil.create("div", "srk-panel srk-meta");
+
+        const osmLabel = L.DomUtil.create("label", "", div);
+        const osmInput = L.DomUtil.create("input", "", osmLabel);
+        osmInput.type = "checkbox";
+        osmInput.id = "srk-osm-toggle";
+        osmLabel.appendChild(document.createTextNode("Show OSM tiles"));
+
+        const fmtRow = L.DomUtil.create("div", "srk-meta-params", div);
+        fmtRow.style.marginTop = "0.4em";
+        const fmtLabel = L.DomUtil.create("label", "", fmtRow);
+        fmtLabel.appendChild(document.createTextNode("Tiles"));
+        const fmtSelect = L.DomUtil.create("select", "", fmtLabel);
+        fmtSelect.id = "srk-view-format";
+        fmtSelect.style.width = "auto";
+        fmtSelect.style.font = "inherit";
+        fmtSelect.style.padding = "0.2em 0.3em";
+        fmtSelect.style.border = "1px solid #bbb";
+        fmtSelect.style.borderRadius = "3px";
+        fmtSelect.style.background = "#fff";
+        [["webp", "WebP"], ["jpg", "JPG"], ["png", "PNG"]].forEach(function (pair) {
+          const opt = document.createElement("option");
+          opt.value = pair[0];
+          opt.textContent = pair[1];
+          if (pair[0] === tileFormat) opt.selected = true;
+          fmtSelect.appendChild(opt);
+        });
+
+        const compareBox = L.DomUtil.create("div", "srk-compare", div);
+
+        const cmpLabel = L.DomUtil.create("label", "", compareBox);
+        const cmpInput = L.DomUtil.create("input", "", cmpLabel);
+        cmpInput.type = "checkbox";
+        cmpInput.id = "srk-compare-toggle";
+        cmpLabel.appendChild(document.createTextNode("Show comparison tiles"));
+
+        const cmpPath = L.DomUtil.create("span", "srk-compare-path srk-muted", compareBox);
+        cmpPath.id = "srk-compare-path";
+        cmpPath.textContent = "No directory chosen";
+
+        const cmpWarn = L.DomUtil.create("div", "srk-compare-warn", compareBox);
+        cmpWarn.id = "srk-compare-warn";
+        cmpWarn.hidden = true;
+
+        const cmpRow = L.DomUtil.create("div", "srk-row", compareBox);
+        cmpRow.style.marginBottom = "0.35em";
+        const cmpPick = L.DomUtil.create("button", "", cmpRow);
+        cmpPick.type = "button";
+        cmpPick.id = "srk-compare-pick";
+        cmpPick.textContent = "Choose directory";
+        cmpPick.title = "System dialog to browse the disk";
+
+        const opRow = L.DomUtil.create("div", "srk-opacity-row", compareBox);
+        const opCaption = L.DomUtil.create("span", "", opRow);
+        opCaption.textContent = "Opacity";
+        const opInput = L.DomUtil.create("input", "", opRow);
+        opInput.type = "range";
+        opInput.id = "srk-compare-opacity";
+        opInput.min = "0";
+        opInput.max = "100";
+        opInput.value = String(Math.round(compareOpacity * 100));
+        const opVal = L.DomUtil.create("span", "srk-opacity-val", opRow);
+        opVal.id = "srk-compare-opacity-val";
+        opVal.textContent = Math.round(compareOpacity * 100) + "\u00a0%";
+
+        const metaLabel = L.DomUtil.create("label", "", div);
+        metaLabel.style.marginTop = "0.4em";
+        const metaInput = L.DomUtil.create("input", "", metaLabel);
+        metaInput.type = "checkbox";
+        metaInput.id = "srk-metatile-toggle";
+        metaLabel.appendChild(document.createTextNode("Show metatile areas"));
+
+        const params = L.DomUtil.create("div", "srk-meta-params", div);
+        const mtLabel = L.DomUtil.create("label", "", params);
+        mtLabel.appendChild(document.createTextNode("Metatile"));
+        const mtInput = L.DomUtil.create("input", "", mtLabel);
+        mtInput.type = "text";
+        mtInput.size = 8;
+        mtInput.title = "N for all zoom levels, or N,Z:M for M from zoom level Z on (e.g. 8,18:16)";
+        mtInput.value = metatileSpec;
+        mtInput.id = "srk-metatile-size";
+
+        const gLabel = L.DomUtil.create("label", "", params);
+        gLabel.appendChild(document.createTextNode("Gutter"));
+        const gInput = L.DomUtil.create("input", "", gLabel);
+        gInput.type = "number";
+        gInput.min = "0";
+        gInput.max = "16";
+        gInput.value = String(gutterSize);
+        gInput.id = "srk-gutter-size";
+
+        L.DomEvent.disableClickPropagation(div);
+        L.DomEvent.disableScrollPropagation(div);
+
+        function applyMetaParams() {
+          const spec = normalizeMetatileSpec(mtInput.value);
+          const g = parseInt(gInput.value, 10);
+          if (spec === null) {
+            mtInput.value = metatileSpec;
+            return;
+          }
+          if (!Number.isFinite(g) || g < 0) {
+            gInput.value = String(gutterSize);
+            return;
+          }
+          metatileSpec = spec;
+          mtInput.value = spec;
+          gutterSize = g;
+          rebuildMetatileLayer();
+        }
+
+        L.DomEvent.on(osmInput, "change", function () {
+          if (osmInput.checked) {
+            osmLayer.addTo(map);
+          } else {
+            map.removeLayer(osmLayer);
+          }
+        });
+        L.DomEvent.on(fmtSelect, "change", function () {
+          setTileFormat(fmtSelect.value);
+        });
+        L.DomEvent.on(cmpInput, "change", function () {
+          setCompareVisible(cmpInput.checked);
+        });
+        L.DomEvent.on(cmpPick, "click", function (e) {
+          L.DomEvent.stop(e);
+          openDirPicker();
+        });
+        L.DomEvent.on(opInput, "input", function () {
+          setCompareOpacity(Number(opInput.value) / 100);
+        });
+        L.DomEvent.on(metaInput, "change", function () {
+          metatileVisible = metaInput.checked;
+          if (metatileVisible) {
+            if (!metatileLayer) metatileLayer = createMetatileLayer();
+            metatileLayer.addTo(map);
+          } else if (metatileLayer) {
+            map.removeLayer(metatileLayer);
+          }
+        });
+        L.DomEvent.on(mtInput, "change", applyMetaParams);
+        L.DomEvent.on(gInput, "change", applyMetaParams);
+        return div;
+      },
+    });
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      if (bytes < 1024 * 1024 * 1024)
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+    }
+
+    function formatBbox(bounds) {
+      const west = bounds.getWest();
+      const south = bounds.getSouth();
+      const east = bounds.getEast();
+      const north = bounds.getNorth();
+      const fmt = (n) => n.toFixed(6);
+      return [fmt(west), fmt(south), fmt(east), fmt(north)].join(",");
+    }
+
+    function parseBboxString(str) {
+      const raw = (str || "").trim();
+      if (!raw) return null;
+      const parts = raw.split(",");
+      if (parts.length !== 4) return null;
+      const nums = parts.map((p) => Number(p.trim()));
+      if (nums.some((n) => !Number.isFinite(n))) return null;
+      const [xmin, ymin, xmax, ymax] = nums;
+      if (!(xmin < xmax && ymin < ymax)) return null;
+      if (xmin < -180 || xmax > 180 || ymin < -90 || ymax > 90) return null;
+      return L.latLngBounds([ymin, xmin], [ymax, xmax]);
+    }
+
+    const RunControl = L.Control.extend({
+      options: { position: "topright" },
+      onAdd: function (map) {
+        const root = L.DomUtil.create("div", "srk-panel srk-run");
+        L.DomEvent.disableClickPropagation(root);
+        L.DomEvent.disableScrollPropagation(root);
+
+        root.innerHTML = `
+          <h2>Pipeline (run.sh)</h2>
+          <div class="srk-api-warn" id="srk-api-warn" hidden></div>
+          <p class="srk-hint">Draw or enter a BBOX, choose a data source, then start. Drag the frame's edges or corners to adjust it.</p>
+
+          <div class="srk-field">
+            <span>Preset</span>
+            <select id="srk-pipeline-preset">
+              <option value="">— Preset —</option>
+            </select>
+            <div class="srk-row srk-name-row" style="margin-top:0.35em;margin-bottom:0">
+              <input type="text" id="srk-preset-name" placeholder="Preset name" title="Name under which the BBOX, data source and settings are saved" />
+              <button type="button" id="srk-preset-save" title="Save the current BBOX, data source, zoom range and image settings (if any) under this name (render/presets.json). An existing name is overwritten.">Save</button>
+              <button type="button" id="srk-preset-delete" title="Delete the selected preset" disabled>Delete</button>
+            </div>
+          </div>
+
+          <div class="srk-field">
+            <span>BBOX (WGS84 xmin,ymin,xmax,ymax)</span>
+            <input type="text" class="srk-bbox" id="srk-bbox" placeholder="z. B. 13.3924,52.4543,13.4859,52.5009" spellcheck="false" />
+            <div class="srk-row" style="margin-top:0.35em;margin-bottom:0">
+              <button type="button" id="srk-draw">Draw BBOX</button>
+              <button type="button" id="srk-apply-bbox">Apply</button>
+              <button type="button" id="srk-clear-bbox">Clear</button>
+              <button type="button" id="srk-fit-bbox" disabled>Zoom to</button>
+            </div>
+          </div>
+
+          <div class="srk-field" id="srk-data-field">
+            <span>Data source</span>
+            <div class="srk-radios">
+              <label><input type="radio" name="srk-source" value="local" checked /> Local (data/osm)</label>
+              <label><input type="radio" name="srk-source" value="geofabrik" /> Geofabrik</label>
+            </div>
+            <div id="srk-local-wrap">
+              <select id="srk-local-pbf"><option value="">Loading…</option></select>
+            </div>
+            <div id="srk-geofabrik-wrap" hidden>
+              <div class="srk-field" style="margin-bottom:0.35em">
+                <span>Region</span>
+                <select id="srk-geo-preset">
+                  <option value="">— Choose region —</option>
+                </select>
+              </div>
+              <div class="srk-field" style="margin-bottom:0">
+                <span>URL</span>
+                <input type="text" id="srk-geo-url" placeholder="https://download.geofabrik.de/…/*.osm.pbf" />
+              </div>
+            </div>
+          </div>
+
+          <div class="srk-field">
+            <span>Output</span>
+            <div class="srk-radios">
+              <label title="Render XYZ tiles for the preview map"><input type="radio" name="srk-output" value="tiles" checked /> Tiles</label>
+              <label title="Render the BBOX as one image file at print resolution"><input type="radio" name="srk-output" value="image" /> Image export</label>
+            </div>
+          </div>
+
+          <div class="srk-image-box" id="srk-image-box" hidden>
+            <div class="srk-zoom-row">
+              <label title="Paper or image format. DIN formats get their pixel size from the DPI; Super A0 and custom formats have fixed pixels.">Format
+                <select id="srk-img-format" style="width:auto"></select>
+              </label>
+              <label title="Orientation">
+                <select id="srk-img-orient" style="width:auto">
+                  <option value="landscape" selected>Landscape</option>
+                  <option value="portrait">Portrait</option>
+                </select>
+              </label>
+              <label title="Print resolution. For DIN formats it changes only the pixel count, for pixel formats the paper size.">DPI <input type="number" id="srk-img-dpi" min="10" max="2400" value="300" /></label>
+            </div>
+            <div class="srk-zoom-row">
+              <label title="Image width in pixels. At the same zoom the frame grows with it.">Width <input type="number" id="srk-img-w" min="1" step="1" /></label>
+              <button type="button" class="srk-lock" id="srk-img-aspect-lock" aria-pressed="true" title="Lock aspect ratio. Unlocked: width and height, and the frame's edges and corners, can be changed independently."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2"/><path d="M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.2 3.8l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1"/><path d="M9.8 12.2l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1"/><path d="M3 5.5l-1.5-.5M5.5 3l-.5-1.5M13 10.5l1.5.5M10.5 13l.5 1.5"/></svg></button>
+              <label title="Image height in pixels. At the same zoom the frame grows with it.">Height <input type="number" id="srk-img-h" min="1" step="1" /></label>
+              <label title="Zoom level whose look the image should have (decimals allowed). Changing it resizes the frame.">Zoom <input type="number" id="srk-img-zoom" min="0" max="24" step="0.1" /></label>
+              <button type="button" class="srk-lock" id="srk-img-zoom-lock" aria-pressed="false" title="Lock zoom level: dragging the frame keeps the zoom and changes the pixel size. Unlocked: the format stays and the zoom changes."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/></svg></button>
+            </div>
+            <div class="srk-row srk-name-row">
+              <label style="display:flex;align-items:center;gap:0.35em;font-size:12px" title="File type of the image">Type
+                <select id="srk-img-type" style="width:auto">
+                  <option value="png" selected>png</option>
+                  <option value="tif">tif</option>
+                  <option value="jpg">jpg</option>
+                  <option value="webp">webp</option>
+                </select>
+              </label>
+              <label style="display:flex;align-items:center;gap:0.35em;flex:1 1 12em;min-width:0;font-size:12px;white-space:nowrap" title="File name without extension. Empty = export-&lt;time&gt;-&lt;width&gt;x&lt;height&gt;. Existing files are not overwritten.">File name <input type="text" id="srk-img-name" placeholder="automatic" /></label>
+            </div>
+            <p class="srk-image-info" id="srk-img-info"></p>
+            <div class="srk-row srk-name-row">
+              <input type="text" id="srk-fmt-name" placeholder="Name for a custom format" title="Save width, height and DPI as a format under this name" />
+              <button type="button" id="srk-fmt-save" title="Save width, height and DPI as a custom format (render/presets.json)">Save format</button>
+              <button type="button" id="srk-fmt-delete" title="Delete the selected custom format" disabled>Delete</button>
+            </div>
+          </div>
+
+          <div class="srk-opts">
+            <label class="srk-check" title="Drops the existing database and imports the data again"><input type="checkbox" id="srk-refresh" checked title="Drops the existing database and imports the data again" /> --refresh</label>
+            <label class="srk-check" title="Stops the pipeline after data preparation, without rendering"><input type="checkbox" id="srk-skip-render" title="Stops the pipeline after data preparation, without rendering" /> --skip-render</label>
+            <label class="srk-check" title="Renders from the existing database, without import and processing"><input type="checkbox" id="srk-render-only" title="Renders from the existing database, without import and processing" /> --render-only</label>
+            <label class="srk-check" title="Writes only tiles that lie fully inside the BBOX. Edge tiles stay unchanged."><input type="checkbox" id="srk-inside" title="Writes only tiles that lie fully inside the BBOX. Edge tiles stay unchanged." /> --inside</label>
+            <label class="srk-check" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)"><input type="checkbox" id="srk-resume" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)" /> --resume</label>
+          </div>
+          <div class="srk-zoom-row">
+            <label title="Lowest zoom level to render">--zmin <input type="number" id="srk-zmin" min="10" max="20" value="15" title="Lowest zoom level to render" /></label>
+            <label title="Highest zoom level to render">--zmax <input type="number" id="srk-zmax" min="10" max="20" value="19" title="Highest zoom level to render" /></label>
+            <label title="File format of the written tiles">--format
+              <select id="srk-format" style="width:auto" title="File format of the written tiles">
+                <option value="webp" selected>webp</option>
+                <option value="jpg">jpg</option>
+                <option value="png">png</option>
+              </select>
+            </label>
+            <label title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP.">--quality <input type="number" id="srk-quality" min="0" max="100" value="95" title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP." /></label>
+            <label title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially.">--jobs <input type="text" id="srk-jobs" value="dynamic" title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially." /></label>
+            <label title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM.">--metatile <input type="text" id="srk-metatile" value="8,18:16" title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM." /></label>
+          </div>
+
+          <div class="srk-row srk-out-row">
+            <label title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed.">--out <input type="text" id="srk-out" placeholder="render/tiles (default)" title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed." /></label>
+            <button type="button" id="srk-out-pick" title="Choose the output directory in a file dialog">Choose…</button>
+            <button type="button" id="srk-out-reset" title="Back to the default directory render/tiles">Default</button>
+          </div>
+
+          <div class="srk-row">
+            <button type="button" class="srk-primary" id="srk-start">Start run.sh</button>
+            <button type="button" class="srk-danger" id="srk-stop" disabled>Stop</button>
+            <button type="button" id="srk-copy-cmd">Copy command</button>
+          </div>
+
+          <div class="srk-status" id="srk-status">Ready</div>
+          <div class="srk-log" id="srk-log" hidden></div>
+        `;
+
+        const els = {
+          warn: root.querySelector("#srk-api-warn"),
+          pipelinePreset: root.querySelector("#srk-pipeline-preset"),
+          bbox: root.querySelector("#srk-bbox"),
+          draw: root.querySelector("#srk-draw"),
+          applyBbox: root.querySelector("#srk-apply-bbox"),
+          clear: root.querySelector("#srk-clear-bbox"),
+          fit: root.querySelector("#srk-fit-bbox"),
+          localWrap: root.querySelector("#srk-local-wrap"),
+          geoWrap: root.querySelector("#srk-geofabrik-wrap"),
+          localSelect: root.querySelector("#srk-local-pbf"),
+          geoPreset: root.querySelector("#srk-geo-preset"),
+          geoUrl: root.querySelector("#srk-geo-url"),
+          refresh: root.querySelector("#srk-refresh"),
+          skipRender: root.querySelector("#srk-skip-render"),
+          renderOnly: root.querySelector("#srk-render-only"),
+          inside: root.querySelector("#srk-inside"),
+          resume: root.querySelector("#srk-resume"),
+          dataField: root.querySelector("#srk-data-field"),
+          zmin: root.querySelector("#srk-zmin"),
+          zmax: root.querySelector("#srk-zmax"),
+          format: root.querySelector("#srk-format"),
+          quality: root.querySelector("#srk-quality"),
+          jobs: root.querySelector("#srk-jobs"),
+          metatile: root.querySelector("#srk-metatile"),
+          out: root.querySelector("#srk-out"),
+          presetName: root.querySelector("#srk-preset-name"),
+          presetSave: root.querySelector("#srk-preset-save"),
+          presetDelete: root.querySelector("#srk-preset-delete"),
+          imageBox: root.querySelector("#srk-image-box"),
+          imgFormat: root.querySelector("#srk-img-format"),
+          imgOrient: root.querySelector("#srk-img-orient"),
+          imgDpi: root.querySelector("#srk-img-dpi"),
+          imgW: root.querySelector("#srk-img-w"),
+          imgH: root.querySelector("#srk-img-h"),
+          imgType: root.querySelector("#srk-img-type"),
+          imgName: root.querySelector("#srk-img-name"),
+          imgZoom: root.querySelector("#srk-img-zoom"),
+          aspectLock: root.querySelector("#srk-img-aspect-lock"),
+          zoomLock: root.querySelector("#srk-img-zoom-lock"),
+          imgInfo: root.querySelector("#srk-img-info"),
+          fmtName: root.querySelector("#srk-fmt-name"),
+          fmtSave: root.querySelector("#srk-fmt-save"),
+          fmtDelete: root.querySelector("#srk-fmt-delete"),
+          outPick: root.querySelector("#srk-out-pick"),
+          outReset: root.querySelector("#srk-out-reset"),
+          start: root.querySelector("#srk-start"),
+          stop: root.querySelector("#srk-stop"),
+          copy: root.querySelector("#srk-copy-cmd"),
+          status: root.querySelector("#srk-status"),
+          log: root.querySelector("#srk-log"),
+        };
+
+        // Keep the metatile debug overlay in step with the run's --metatile.
+        els.metatile.addEventListener("change", function () {
+          const spec = normalizeMetatileSpec(els.metatile.value);
+          if (spec === null) return;
+          els.metatile.value = spec;
+          metatileSpec = spec;
+          const overlayInput = document.getElementById("srk-metatile-size");
+          if (overlayInput) overlayInput.value = spec;
+          rebuildMetatileLayer();
+        });
+
+        let apiOk = false;
+        let currentBbox = null;
+        let bboxRect = null;
+        let bboxHandles = {};
+        let drawing = false;
+        let drawStart = null;
+        let draftRect = null;
+        let pollTimer = null;
+        let logSince = 0;
+        let wasRunning = false;
+        let logRunId = null;
+        let logLines = [];
+        const LOG_MAX_LINES = 3000;
+        // Renderer progress lines ("12.3%  zoom 20/20 …") overwrite each other.
+        const PROGRESS_RE = /^\s*\d+(?:\.\d+)?%\s+(?:zoom|image)\s/;
+        let suppressBboxInput = false;
+        let moveState = null;
+
+        // Presets and custom image formats: render/presets.json via the server,
+        // the built-in lists until that file exists (or without a server).
+        let pipelinePresets = PIPELINE_PRESETS.map((p) => Object.assign({}, p));
+        let customFormats = [];
+
+        function renderPresetOptions(selectedId) {
+          els.pipelinePreset.innerHTML = '<option value="">— Preset —</option>';
+          for (const preset of pipelinePresets) {
+            const opt = document.createElement("option");
+            opt.value = preset.id;
+            opt.textContent = preset.label + (preset.image ? " (image)" : "");
+            els.pipelinePreset.appendChild(opt);
+          }
+          els.pipelinePreset.value = selectedId || "";
+          els.presetDelete.disabled = !els.pipelinePreset.value || !apiOk;
+        }
+        renderPresetOptions();
+
+        for (const preset of GEOFABRIK_PRESETS) {
+          const opt = document.createElement("option");
+          opt.value = preset.url;
+          opt.textContent = preset.label;
+          els.geoPreset.appendChild(opt);
+        }
+
+        function setStatus(text, kind) {
+          els.status.textContent = text;
+          els.status.className = "srk-status" + (kind ? " srk-" + kind : "");
+        }
+
+        function setSourceMode(mode) {
+          const radios = root.querySelectorAll('input[name="srk-source"]');
+          radios.forEach((r) => {
+            r.checked = r.value === mode;
+          });
+          const local = mode === "local";
+          els.localWrap.hidden = !local;
+          els.geoWrap.hidden = local;
+        }
+
+        function applyRenderOnlyMode() {
+          const on = els.renderOnly.checked;
+          if (on) els.skipRender.checked = false;
+          els.refresh.disabled = on;
+          els.skipRender.disabled = on;
+          els.localSelect.disabled = on;
+          els.geoPreset.disabled = on;
+          els.geoUrl.disabled = on;
+          root.querySelectorAll('input[name="srk-source"]').forEach((r) => {
+            r.disabled = on;
+          });
+          if (els.dataField) els.dataField.style.opacity = on ? "0.55" : "";
+        }
+
+        function clearHandles() {
+          Object.values(bboxHandles).forEach((h) => {
+            if (h) map.removeLayer(h);
+          });
+          bboxHandles = {};
+        }
+
+        function handlePositions(bounds) {
+          const w = bounds.getWest();
+          const e = bounds.getEast();
+          const s = bounds.getSouth();
+          const n = bounds.getNorth();
+          const mx = (w + e) / 2;
+          const my = (s + n) / 2;
+          return {
+            n: L.latLng(n, mx),
+            e: L.latLng(my, e),
+            s: L.latLng(s, mx),
+            w: L.latLng(my, w),
+            ne: L.latLng(n, e),
+            nw: L.latLng(n, w),
+            se: L.latLng(s, e),
+            sw: L.latLng(s, w),
+          };
+        }
+
+        const HANDLE_IDS = ["n", "e", "s", "w", "ne", "nw", "se", "sw"];
+
+        function syncHandles(bounds) {
+          const pos = handlePositions(bounds);
+          for (const id of HANDLE_IDS) {
+            if (bboxHandles[id]) {
+              bboxHandles[id].setLatLng(pos[id]);
+            }
+          }
+        }
+
+        function updateBboxFromBounds(bounds, opts) {
+          opts = opts || {};
+          if (
+            !bounds ||
+            !bounds.isValid() ||
+            Math.abs(bounds.getWest() - bounds.getEast()) < MIN_BBOX_DELTA ||
+            Math.abs(bounds.getSouth() - bounds.getNorth()) < MIN_BBOX_DELTA
+          ) {
+            return;
+          }
+          currentBbox = opts.rawString || formatBbox(bounds);
+          suppressBboxInput = true;
+          els.bbox.value = currentBbox;
+          suppressBboxInput = false;
+          els.bbox.classList.remove("srk-invalid");
+          els.fit.disabled = false;
+          if (bboxRect) {
+            bboxRect.setBounds(bounds);
+          } else {
+            bboxRect = L.rectangle(bounds, {
+              color: "#c45c26",
+              weight: 2,
+              fillColor: "#c45c26",
+              fillOpacity: 0.12,
+              interactive: true,
+            }).addTo(map);
+            bboxRect.on("mousedown", onRectMouseDown);
+          }
+          ensureHandles(bounds);
+          syncHandles(bounds);
+        }
+
+        function onHandleDrag(handleId) {
+          return function (e) {
+            if (!bboxRect) return;
+            const b = bboxRect.getBounds();
+            let west = b.getWest();
+            let east = b.getEast();
+            let south = b.getSouth();
+            let north = b.getNorth();
+            const ll = e.target.getLatLng();
+            if (handleId === "n") {
+              north = Math.min(90, Math.max(south + MIN_BBOX_DELTA, ll.lat));
+            } else if (handleId === "s") {
+              south = Math.max(-90, Math.min(north - MIN_BBOX_DELTA, ll.lat));
+            } else if (handleId === "e") {
+              east = Math.min(180, Math.max(west + MIN_BBOX_DELTA, ll.lng));
+            } else if (handleId === "w") {
+              west = Math.max(-180, Math.min(east - MIN_BBOX_DELTA, ll.lng));
+            } else if (handleId === "ne") {
+              north = Math.min(90, Math.max(south + MIN_BBOX_DELTA, ll.lat));
+              east = Math.min(180, Math.max(west + MIN_BBOX_DELTA, ll.lng));
+            } else if (handleId === "nw") {
+              north = Math.min(90, Math.max(south + MIN_BBOX_DELTA, ll.lat));
+              west = Math.max(-180, Math.min(east - MIN_BBOX_DELTA, ll.lng));
+            } else if (handleId === "se") {
+              south = Math.max(-90, Math.min(north - MIN_BBOX_DELTA, ll.lat));
+              east = Math.min(180, Math.max(west + MIN_BBOX_DELTA, ll.lng));
+            } else if (handleId === "sw") {
+              south = Math.max(-90, Math.min(north - MIN_BBOX_DELTA, ll.lat));
+              west = Math.max(-180, Math.min(east - MIN_BBOX_DELTA, ll.lng));
+            }
+            let next = L.latLngBounds([south, west], [north, east]);
+            const image = outputMode() === "image";
+            if (image && aspectLocked) next = fitBoundsToAspect(next, handleId);
+            updateBboxFromBounds(next);
+            if (image) onFrameResized();
+          };
+        }
+
+        function ensureHandles(bounds) {
+          const pos = handlePositions(bounds);
+          for (const handleId of HANDLE_IDS) {
+            if (bboxHandles[handleId]) continue;
+            const marker = L.marker(pos[handleId], {
+              draggable: true,
+              zIndexOffset: 1000,
+              icon: L.divIcon({
+                className: "srk-handle srk-handle-" + handleId,
+                iconSize: [12, 12],
+                iconAnchor: [6, 6],
+              }),
+            }).addTo(map);
+            marker.on("dragstart", function () {
+              map.dragging.disable();
+            });
+            marker.on("drag", onHandleDrag(handleId));
+            marker.on("dragend", function () {
+              map.dragging.enable();
+              setStatus("BBOX adjusted");
+            });
+            bboxHandles[handleId] = marker;
+          }
+        }
+
+        function onRectMouseDown(e) {
+          if (drawing) return;
+          L.DomEvent.stop(e);
+          const b = bboxRect.getBounds();
+          moveState = {
+            start: e.latlng,
+            frame: outputMode() === "image" ? frameMeters() : null,
+            west: b.getWest(),
+            east: b.getEast(),
+            south: b.getSouth(),
+            north: b.getNorth(),
+          };
+          map.dragging.disable();
+          map.on("mousemove", onRectMouseMove);
+          map.on("mouseup", onRectMouseUp);
+        }
+
+        function onRectMouseMove(e) {
+          if (!moveState) return;
+          if (moveState.frame) {
+            // Image mode: move in metres so the frame keeps its size.
+            const P = L.CRS.EPSG3857;
+            const a = P.project(moveState.start);
+            const c = P.project(e.latlng);
+            const f = moveState.frame;
+            updateBboxFromBounds(boundsFromMeters(f.cx + c.x - a.x, f.cy + c.y - a.y, f.w, f.h));
+            updateImageInfo();
+            return;
+          }
+          const dLat = e.latlng.lat - moveState.start.lat;
+          const dLng = e.latlng.lng - moveState.start.lng;
+          let west = moveState.west + dLng;
+          let east = moveState.east + dLng;
+          let south = moveState.south + dLat;
+          let north = moveState.north + dLat;
+          if (west < -180) {
+            const s = -180 - west;
+            west += s;
+            east += s;
+          }
+          if (east > 180) {
+            const s = east - 180;
+            west -= s;
+            east -= s;
+          }
+          if (south < -90) {
+            const s = -90 - south;
+            south += s;
+            north += s;
+          }
+          if (north > 90) {
+            const s = north - 90;
+            south -= s;
+            north -= s;
+          }
+          updateBboxFromBounds(L.latLngBounds([south, west], [north, east]));
+        }
+
+        function onRectMouseUp() {
+          map.off("mousemove", onRectMouseMove);
+          map.off("mouseup", onRectMouseUp);
+          map.dragging.enable();
+          if (moveState) {
+            moveState = null;
+            setStatus("BBOX moved");
+          }
+        }
+
+        function setBbox(bounds, opts) {
+          opts = opts || {};
+          clearHandles();
+          if (bboxRect) {
+            bboxRect.off("mousedown", onRectMouseDown);
+            map.removeLayer(bboxRect);
+            bboxRect = null;
+          }
+          if (!bounds || !bounds.isValid()) {
+            currentBbox = null;
+            if (!opts.keepInput) {
+              suppressBboxInput = true;
+              els.bbox.value = "";
+              suppressBboxInput = false;
+            }
+            els.bbox.classList.remove("srk-invalid");
+            els.fit.disabled = true;
+            return;
+          }
+          updateBboxFromBounds(bounds, opts);
+          if (opts.fit) {
+            map.fitBounds(bounds, { padding: [40, 40] });
+          }
+        }
+
+        function applyBboxInput() {
+          const bounds = parseBboxString(els.bbox.value);
+          if (!bounds) {
+            if ((els.bbox.value || "").trim()) {
+              els.bbox.classList.add("srk-invalid");
+              setStatus("Invalid BBOX (xmin,ymin,xmax,ymax)", "error");
+            }
+            return false;
+          }
+          setBbox(bounds, { rawString: els.bbox.value.trim() });
+          adoptFrame();
+          setStatus("BBOX set");
+          return true;
+        }
+
+        function stopDrawing() {
+          drawing = false;
+          drawStart = null;
+          if (draftRect) {
+            map.removeLayer(draftRect);
+            draftRect = null;
+          }
+          map.dragging.enable();
+          map.getContainer().classList.remove("srk-drawing");
+          els.draw.classList.remove("srk-active");
+          els.draw.textContent = "Draw BBOX";
+        }
+
+        function startDrawing() {
+          if (drawing) {
+            stopDrawing();
+            return;
+          }
+          drawing = true;
+          map.dragging.disable();
+          map.getContainer().classList.add("srk-drawing");
+          els.draw.classList.add("srk-active");
+          els.draw.textContent = "Drawing… (drag)";
+          setStatus("Draw the BBOX: hold the mouse button and drag");
+        }
+
+        function sourceMode() {
+          const checked = root.querySelector('input[name="srk-source"]:checked');
+          return checked ? checked.value : "local";
+        }
+
+        function selectedData() {
+          if (sourceMode() === "local") {
+            return els.localSelect.value || null;
+          }
+          const url = (els.geoUrl.value || "").trim();
+          return url || null;
+        }
+
+        function selectedFormat() {
+          const fmt = els.format.value;
+          return ["webp", "png", "jpg"].indexOf(fmt) >= 0 ? fmt : "webp";
+        }
+
+        function selectedQuality() {
+          const raw = (els.quality.value || "").trim();
+          const n = raw === "" ? 95 : Number(raw);
+          if (!Number.isInteger(n) || n < 0 || n > 100) return null;
+          return n;
+        }
+
+        function selectedJobs() {
+          const raw = (els.jobs.value || "").trim().toLowerCase();
+          if (raw === "" || raw === "dynamic") return "dynamic";
+          const n = Number(raw);
+          if (!Number.isInteger(n) || n < 1) return null;
+          return n;
+        }
+
+        function selectedMetatile() {
+          return normalizeMetatileSpec(els.metatile.value);
+        }
+
+        function selectedOut() {
+          return els.out.value.trim();
+        }
+
+        function shellQuote(value) {
+          return /^[A-Za-z0-9_./~:@%+=,-]+$/.test(value)
+            ? value
+            : "'" + value.replace(/'/g, "'\\''") + "'";
+        }
+
+        function buildCommand() {
+          const renderOnly = els.renderOnly.checked;
+          const data = selectedData();
+          if (!currentBbox) return null;
+          if (!renderOnly && !data) return null;
+          const parts = ["./run.sh"];
+          if (renderOnly) {
+            parts.push("--render-only");
+          } else {
+            parts.push("--data", data);
+          }
+          parts.push("--bbox", currentBbox);
+          if (!renderOnly && els.refresh.checked) parts.push("--refresh");
+          if (!renderOnly && els.skipRender.checked) parts.push("--skip-render");
+          if (outputMode() === "image") {
+            const size = imageSize();
+            if (!size) return null;
+            parts.push("--image", size[0] + "x" + size[1], "--image-dpi", String(imageDpi() || IMAGE_DEFAULT_DPI));
+            const name = els.imgName.value.trim();
+            if (name) parts.push("--image-name", shellQuote(name));
+            parts.push("--format", els.imgType.value);
+            const q = selectedQuality();
+            if (q != null && (els.imgType.value === "jpg" || els.imgType.value === "webp")) parts.push("--quality", String(q));
+            const j = selectedJobs();
+            if (j != null) parts.push("--jobs", String(j));
+            const o = selectedOut();
+            if (o) parts.push("--out", shellQuote(o));
+            return parts.join(" ");
+          }
+          if (els.inside.checked) parts.push("--inside");
+          if (els.resume.checked) parts.push("--resume");
+          const zmin = els.zmin.value.trim();
+          const zmax = els.zmax.value.trim();
+          if (zmin) parts.push("--zmin", zmin);
+          if (zmax) parts.push("--zmax", zmax);
+          parts.push("--format", selectedFormat());
+          const quality = selectedQuality();
+          if (quality != null) parts.push("--quality", String(quality));
+          const jobs = selectedJobs();
+          if (jobs != null) parts.push("--jobs", String(jobs));
+          const metatile = selectedMetatile();
+          if (metatile != null && metatile !== DEFAULT_METATILE_SPEC) parts.push("--metatile", metatile);
+          const out = selectedOut();
+          if (out) parts.push("--out", shellQuote(out));
+          return parts.join(" ");
+        }
+
+        function clearLog() {
+          logLines = [];
+          els.log.textContent = "";
+        }
+
+        function appendLogLines(lines) {
+          if (!lines || !lines.length) return;
+          els.log.hidden = false;
+          const atBottom =
+            els.log.scrollTop + els.log.clientHeight >= els.log.scrollHeight - 8;
+          for (const line of lines) {
+            const n = logLines.length;
+            if (n && PROGRESS_RE.test(line) && PROGRESS_RE.test(logLines[n - 1])) {
+              logLines[n - 1] = line;
+            } else {
+              logLines.push(line);
+            }
+          }
+          if (logLines.length > LOG_MAX_LINES) {
+            logLines.splice(0, logLines.length - LOG_MAX_LINES);
+          }
+          els.log.textContent = logLines.join("\n");
+          if (atBottom) els.log.scrollTop = els.log.scrollHeight;
+        }
+
+        function setRunningUi(running) {
+          els.start.disabled = running || !apiOk;
+          els.stop.disabled = !running;
+          els.draw.disabled = running;
+        }
+
+        async function refreshStatusOnce() {
+          if (!apiOk) return;
+          try {
+            const res = await fetch("/api/run/status?since=" + logSince);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.run_id !== logRunId || data.next < logSince) {
+              // Another run, or the server restarted and re-read the log:
+              // start over so offsets match the server's line numbering.
+              const hadLog = logSince > 0 || logLines.length > 0;
+              logRunId = data.run_id;
+              if (hadLog) {
+                clearLog();
+                logSince = 0;
+                return;
+              }
+            }
+            if (data.lines && data.lines.length) {
+              appendLogLines(data.lines);
+              logSince = data.next;
+            }
+            if (data.running) {
+              wasRunning = true;
+              setRunningUi(true);
+              setStatus("Pipeline running…", "running");
+            } else {
+              setRunningUi(false);
+              if (wasRunning) {
+                wasRunning = false;
+                if (data.exit_code === 0 && / --image /.test(" " + (data.command || "") + " ")) {
+                  const written = logLines.slice().reverse().find((l) => /Image written:/.test(l));
+                  const m = written && written.match(/Image written: (.+?) \(/);
+                  setStatus("Done — image written" + (m ? ": " + m[1] : ""), null);
+                } else if (data.exit_code === 0) {
+                  setStatus("Done (exit 0) — tiles updated", null);
+                  syncTilesFromServer().then(function () {
+                    streetLayer.redraw();
+                  });
+                } else if (data.exit_code != null) {
+                  setStatus("Ended with exit " + data.exit_code, "error");
+                }
+              }
+              if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+              }
+            }
+          } catch (_) {
+            /* ignore transient errors while polling */
+          }
+        }
+
+        function startPolling() {
+          if (pollTimer) return;
+          pollTimer = setInterval(refreshStatusOnce, 1000);
+          refreshStatusOnce();
+        }
+
+        async function loadPbfs() {
+          try {
+            const res = await fetch("/api/pbfs");
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            apiOk = true;
+            els.warn.hidden = true;
+            els.localSelect.innerHTML = "";
+            if (!data.files || !data.files.length) {
+              const opt = document.createElement("option");
+              opt.value = "";
+              opt.textContent = "(no .pbf in data/osm)";
+              els.localSelect.appendChild(opt);
+            } else {
+              for (const f of data.files) {
+                const opt = document.createElement("option");
+                opt.value = f.path;
+                opt.textContent = f.name + " (" + formatSize(f.size) + ")";
+                els.localSelect.appendChild(opt);
+              }
+              const berlin = data.files.find((f) =>
+                f.name.includes("berlin-latest")
+              );
+              if (berlin) els.localSelect.value = berlin.path;
+            }
+            setRunningUi(false);
+            const st = await fetch("/api/run/status?since=0");
+            if (st.ok) {
+              const s = await st.json();
+              if (s.running) {
+                logSince = 0;
+                clearLog();
+                els.log.hidden = false;
+                startPolling();
+              }
+            }
+          } catch (err) {
+            apiOk = false;
+            els.warn.hidden = false;
+            els.warn.innerHTML =
+              "No preview server – starting the pipeline and the PBF list need <code>./render/preview_server.py</code>. The command can still be copied.";
+            els.localSelect.innerHTML = "";
+            const opt = document.createElement("option");
+            opt.value = "data/osm/berlin-latest.osm.pbf";
+            opt.textContent = "data/osm/berlin-latest.osm.pbf (Fallback)";
+            els.localSelect.appendChild(opt);
+            els.start.disabled = true;
+            els.stop.disabled = true;
+            setStatus("API not reachable (view and copy command only)");
+          }
+        }
+
+        // ---- presets file ------------------------------------------------
+        async function loadPresets() {
+          try {
+            const res = await fetch("/api/presets");
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || "HTTP " + res.status);
+            if (Array.isArray(data.presets)) pipelinePresets = data.presets;
+            customFormats = Array.isArray(data.image_formats) ? data.image_formats : [];
+          } catch (err) {
+            setStatus("Could not load presets: " + (err.message || err), "error");
+          }
+          renderPresetOptions(els.pipelinePreset.value);
+          renderFormatOptions(els.imgFormat.value);
+        }
+
+        async function savePresetsFile(okText) {
+          const res = await fetch("/api/presets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ presets: pipelinePresets, image_formats: customFormats }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            setStatus(data.error || "Saving failed", "error");
+            return false;
+          }
+          if (Array.isArray(data.presets)) pipelinePresets = data.presets;
+          customFormats = Array.isArray(data.image_formats) ? data.image_formats : [];
+          setStatus(okText);
+          return true;
+        }
+
+        L.DomEvent.on(els.presetSave, "click", async function (e) {
+          L.DomEvent.stop(e);
+          if (!apiOk) {
+            setStatus("Saving needs the preview server", "error");
+            return;
+          }
+          const label = els.presetName.value.trim();
+          if (!label) {
+            setStatus("Please enter a name for the preset", "error");
+            return;
+          }
+          if (!currentBbox && els.bbox.value.trim() && !applyBboxInput()) return;
+          if (!currentBbox) {
+            setStatus("Please set a BBOX first", "error");
+            return;
+          }
+          const preset = { label: label, bbox: currentBbox };
+          const data = selectedData();
+          if (data) preset.data = data;
+          const zmin = els.zmin.value.trim();
+          const zmax = els.zmax.value.trim();
+          if (zmin) preset.zmin = Number(zmin);
+          if (zmax) preset.zmax = Number(zmax);
+          if (outputMode() === "image") preset.image = currentImageSettings();
+          const idx = pipelinePresets.findIndex((p) => p.label === label);
+          if (idx >= 0) {
+            preset.id = pipelinePresets[idx].id;
+            pipelinePresets[idx] = preset;
+          } else {
+            pipelinePresets.push(preset);
+          }
+          if (await savePresetsFile("Preset \u201c" + label + "\u201d saved")) {
+            const saved = pipelinePresets.find((p) => p.label === label);
+            renderPresetOptions(saved ? saved.id : "");
+          }
+        });
+
+        L.DomEvent.on(els.presetDelete, "click", async function (e) {
+          L.DomEvent.stop(e);
+          const id = els.pipelinePreset.value;
+          const preset = pipelinePresets.find((p) => p.id === id);
+          if (!preset || !apiOk) return;
+          if (els.presetDelete.dataset.confirm !== id) {
+            els.presetDelete.dataset.confirm = id;
+            els.presetDelete.textContent = "Really delete?";
+            setTimeout(function () {
+              delete els.presetDelete.dataset.confirm;
+              els.presetDelete.textContent = "Delete";
+            }, 4000);
+            return;
+          }
+          delete els.presetDelete.dataset.confirm;
+          els.presetDelete.textContent = "Delete";
+          pipelinePresets = pipelinePresets.filter((p) => p.id !== id);
+          if (await savePresetsFile("Preset \u201c" + preset.label + "\u201d deleted")) {
+            renderPresetOptions("");
+          }
+        });
+
+        // ---- image export ------------------------------------------------
+        // Quantities: frame (Web Mercator metres), image pixels, DPI, zoom.
+        //   metres per pixel  res  = frame width / pixel width
+        //   zoom (look)            = log2(2·ORIGIN / 256 / (res · dpi / 96))
+        // so the look depends on frame ÷ paper size; DPI only sets the pixels.
+        const ORIGIN_SHIFT = 20037508.342789244;
+        const numFmt = (n, d) =>
+          Number(n).toLocaleString("en-GB", { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 });
+        let aspectLocked = true;
+        let zoomLocked = false;
+        // Exact zoom behind the rounded field value, so the frame does not
+        // drift by rounding; a value typed by the user replaces it.
+        let zoomExact = null;
+        // Last pixel size set by the UI: the aspect the chain keeps.
+        let sizeBefore = null;
+
+        function outputMode() {
+          const checked = root.querySelector('input[name="srk-output"]:checked');
+          return checked ? checked.value : "tiles";
+        }
+
+        function allFormats() {
+          return IMAGE_FORMATS.concat(
+            customFormats.map((f) => ({ id: f.id, label: f.label, px: [f.width, f.height], dpi: f.dpi, custom: true }))
+          );
+        }
+
+        function selectedFormatDef() {
+          return allFormats().find((x) => x.id === els.imgFormat.value) || null;
+        }
+
+        function renderFormatOptions(selectedId) {
+          els.imgFormat.innerHTML = "";
+          for (const f of allFormats()) {
+            const opt = document.createElement("option");
+            opt.value = f.id;
+            opt.textContent = f.label;
+            els.imgFormat.appendChild(opt);
+          }
+          const own = document.createElement("option");
+          own.value = "custom";
+          own.textContent = "Custom";
+          els.imgFormat.appendChild(own);
+          els.imgFormat.value =
+            selectedId && (selectedId === "custom" || allFormats().some((f) => f.id === selectedId))
+              ? selectedId
+              : "super-a0";
+          updateFormatButtons();
+        }
+
+        function updateFormatButtons() {
+          const f = selectedFormatDef();
+          els.fmtDelete.disabled = !(f && f.custom) || !apiOk;
+        }
+
+        function setCustomFormat() {
+          els.imgFormat.value = "custom";
+          updateFormatButtons();
+        }
+
+        function orient(w, h) {
+          const landscape = els.imgOrient.value !== "portrait";
+          const long = Math.max(w, h);
+          const short = Math.min(w, h);
+          return landscape ? [long, short] : [short, long];
+        }
+
+        function imageDpi() {
+          const n = Number(els.imgDpi.value);
+          return Number.isFinite(n) && n >= 10 && n <= 2400 ? n : null;
+        }
+
+        function imageSize() {
+          const w = Number(els.imgW.value);
+          const h = Number(els.imgH.value);
+          if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1) return null;
+          return [w, h];
+        }
+
+        function setImageSize(w, h) {
+          els.imgW.value = String(Math.max(1, Math.round(w)));
+          els.imgH.value = String(Math.max(1, Math.round(h)));
+          sizeBefore = [Number(els.imgW.value), Number(els.imgH.value)];
+          if (Number(els.imgW.value) !== Number(els.imgH.value)) {
+            els.imgOrient.value = Number(els.imgW.value) > Number(els.imgH.value) ? "landscape" : "portrait";
+          }
+        }
+
+        function imageZoom() {
+          const raw = (els.imgZoom.value || "").trim().replace(",", ".");
+          const n = Number(raw);
+          if (!(raw !== "" && Number.isFinite(n) && n >= 0 && n <= 24)) return null;
+          if (zoomExact != null && Math.abs(n - Math.round(zoomExact * 100) / 100) < 1e-9) return zoomExact;
+          return n;
+        }
+
+        function setZoomField(z) {
+          if (!Number.isFinite(z)) return;
+          zoomExact = z;
+          els.imgZoom.value = (Math.round(z * 100) / 100).toString();
+        }
+
+        function resFromZoom(z, dpi) {
+          return ((2 * ORIGIN_SHIFT) / 256 / Math.pow(2, z)) * (96 / dpi);
+        }
+
+        function zoomFromRes(res, dpi) {
+          return Math.log2((2 * ORIGIN_SHIFT) / 256 / ((res * dpi) / 96));
+        }
+
+        // Pixel size of the chosen format at the current DPI and orientation.
+        function formatPixels() {
+          const f = selectedFormatDef();
+          if (!f) return null;
+          let w, h;
+          if (f.mm) {
+            const dpi = imageDpi() || IMAGE_DEFAULT_DPI;
+            [w, h] = f.mm.map((mm) => Math.round((mm / 25.4) * dpi));
+          } else {
+            [w, h] = f.px;
+          }
+          return orient(w, h);
+        }
+
+        function frameMeters() {
+          if (!bboxRect) return null;
+          const b = bboxRect.getBounds();
+          const P = L.CRS.EPSG3857;
+          const sw = P.project(b.getSouthWest());
+          const ne = P.project(b.getNorthEast());
+          return { cx: (sw.x + ne.x) / 2, cy: (sw.y + ne.y) / 2, w: ne.x - sw.x, h: ne.y - sw.y };
+        }
+
+        function boundsFromMeters(cx, cy, w, h) {
+          const P = L.CRS.EPSG3857;
+          return L.latLngBounds(
+            P.unproject(L.point(cx - w / 2, cy - h / 2)),
+            P.unproject(L.point(cx + w / 2, cy + h / 2))
+          );
+        }
+
+        function setFrameMeters(cx, cy, w, h) {
+          if (bboxRect) updateBboxFromBounds(boundsFromMeters(cx, cy, w, h));
+          else setBbox(boundsFromMeters(cx, cy, w, h));
+        }
+
+        // Pixels or zoom changed: keep zoom, DPI and centre; the frame follows.
+        function syncFrameFromPixels() {
+          const size = imageSize();
+          const dpi = imageDpi();
+          const z = imageZoom();
+          const f = frameMeters();
+          if (size && dpi && z != null && f) {
+            const res = resFromZoom(z, dpi);
+            setFrameMeters(f.cx, f.cy, size[0] * res, size[1] * res);
+          }
+          updateImageInfo();
+        }
+
+        // Frame resized with the format kept: the zoom follows.
+        function syncZoomFromFrame() {
+          const size = imageSize();
+          const dpi = imageDpi();
+          const f = frameMeters();
+          if (size && dpi && f) setZoomField(zoomFromRes(f.w / size[0], dpi));
+          updateImageInfo();
+        }
+
+        // Frame resized with the zoom kept: the pixel size follows ("Eigenes").
+        function syncPixelsFromFrame() {
+          const dpi = imageDpi();
+          const f = frameMeters();
+          if (!dpi || !f) return;
+          if (imageZoom() == null) {
+            syncZoomFromFrame();
+            return;
+          }
+          const res = resFromZoom(imageZoom(), dpi);
+          setImageSize(f.w / res, f.h / res);
+          setCustomFormat();
+          updateImageInfo();
+        }
+
+        // After the user moved a frame edge or corner (or drew / typed one).
+        function onFrameResized() {
+          if (!aspectLocked || zoomLocked) syncPixelsFromFrame();
+          else syncZoomFromFrame();
+        }
+
+        // Keep centre and area, change only the shape to the image aspect.
+        function fitBoundsToAspect(bounds, anchor) {
+          const size = imageSize();
+          const aspect = size ? size[0] / size[1] : null;
+          if (!aspect || !bounds || !bounds.isValid()) return bounds;
+          const P = L.CRS.EPSG3857;
+          const sw = P.project(bounds.getSouthWest());
+          const ne = P.project(bounds.getNorthEast());
+          let x0 = sw.x, x1 = ne.x, y0 = sw.y, y1 = ne.y;
+          const w = x1 - x0, h = y1 - y0;
+          if (!(w > 0 && h > 0)) return bounds;
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+          let nw = w, nh = h;
+          if (anchor === "e" || anchor === "w") {
+            nh = w / aspect;
+            y0 = cy - nh / 2; y1 = cy + nh / 2;
+          } else if (anchor === "n" || anchor === "s") {
+            nw = h * aspect;
+            x0 = cx - nw / 2; x1 = cx + nw / 2;
+          } else if (anchor && anchor.length === 2) {
+            if (w / h > aspect) nh = w / aspect;
+            else nw = h * aspect;
+            if (anchor === "ne") { x1 = x0 + nw; y1 = y0 + nh; }
+            else if (anchor === "nw") { x0 = x1 - nw; y1 = y0 + nh; }
+            else if (anchor === "se") { x1 = x0 + nw; y0 = y1 - nh; }
+            else { x0 = x1 - nw; y0 = y1 - nh; }
+          } else {
+            nw = Math.sqrt(w * h * aspect);
+            nh = nw / aspect;
+            x0 = cx - nw / 2; x1 = cx + nw / 2;
+            y0 = cy - nh / 2; y1 = cy + nh / 2;
+          }
+          return L.latLngBounds(P.unproject(L.point(x0, y0)), P.unproject(L.point(x1, y1)));
+        }
+
+        // A frame from outside (typed bbox, preset without image settings):
+        // with the chain closed it gets the image aspect first.
+        function adoptFrame() {
+          if (outputMode() !== "image" || !bboxRect) return;
+          if (aspectLocked) updateBboxFromBounds(fitBoundsToAspect(bboxRect.getBounds(), "center"));
+          onFrameResized();
+        }
+
+        function updateImageInfo() {
+          if (outputMode() !== "image") return;
+          const size = imageSize();
+          const dpi = imageDpi();
+          const parts = [];
+          if (size && dpi) {
+            parts.push(
+              "Paper " + numFmt((size[0] / dpi) * 25.4) + " × " + numFmt((size[1] / dpi) * 25.4) + " mm",
+              numFmt((size[0] * size[1]) / 1e6, 1) + " MP"
+            );
+          }
+          const f = frameMeters();
+          if (size && dpi && f) {
+            const res = f.w / size[0];
+            const lat = L.CRS.EPSG3857.unproject(L.point(f.cx, f.cy)).lat;
+            const scale = (res / (0.0254 / dpi)) * Math.cos((lat * Math.PI) / 180);
+            parts.push("Scale ≈ 1:" + numFmt(Math.round(scale / 10) * 10));
+          } else if (!f) {
+            parts.push("Draw a BBOX or enter a zoom level");
+          }
+          const max = IMAGE_MAX_SIDE[els.imgType.value];
+          if (size && max && Math.max(size[0], size[1]) > max) {
+            parts.push("⚠ " + els.imgType.value + " allows at most " + numFmt(max) + " px per side");
+          }
+          els.imgInfo.textContent = parts.join(" · ");
+        }
+
+        function setLock(btn, on) {
+          btn.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+
+        function currentImageSettings() {
+          const size = imageSize() || [0, 0];
+          const out = {
+            format: els.imgFormat.value,
+            orientation: els.imgOrient.value,
+            width: size[0],
+            height: size[1],
+            dpi: imageDpi() || IMAGE_DEFAULT_DPI,
+            file_format: els.imgType.value,
+          };
+          const name = els.imgName.value.trim();
+          if (name) out.name = name;
+          return out;
+        }
+
+        // Preset image settings: pixels and DPI as saved; zoom follows the frame.
+        function applyImageSettings(img) {
+          if (img.dpi) els.imgDpi.value = String(img.dpi);
+          if (img.orientation) els.imgOrient.value = img.orientation === "portrait" ? "portrait" : "landscape";
+          renderFormatOptions(img.format || "custom");
+          if (img.width && img.height) setImageSize(img.width, img.height);
+          else {
+            const px = formatPixels();
+            if (px) setImageSize(px[0], px[1]);
+          }
+          if (img.file_format) els.imgType.value = img.file_format;
+          els.imgName.value = img.name || "";
+        }
+
+        function setOutputMode(mode) {
+          root.querySelectorAll('input[name="srk-output"]').forEach((r) => {
+            r.checked = r.value === mode;
+          });
+          const image = mode === "image";
+          els.imageBox.hidden = !image;
+          [els.zmin, els.zmax, els.format, els.metatile, els.inside, els.resume].forEach((el) => {
+            const label = el.closest("label");
+            if (label) label.hidden = image;
+          });
+          els.out.placeholder = image ? "render/exports (default)" : "render/tiles (default)";
+          els.outReset.title = image
+            ? "Back to the default directory render/exports"
+            : "Back to the default directory render/tiles";
+          if (!image) return;
+          if (!imageSize()) {
+            const px = formatPixels();
+            if (px) setImageSize(px[0], px[1]);
+          }
+          if (bboxRect) {
+            // Keep the pixels; the zoom follows the (aspect-fitted) frame.
+            if (aspectLocked) updateBboxFromBounds(fitBoundsToAspect(bboxRect.getBounds(), "center"));
+            syncZoomFromFrame();
+          } else {
+            // No frame yet: one at the map centre at the map's zoom.
+            if (imageZoom() == null) setZoomField(map.getZoom());
+            const c = L.CRS.EPSG3857.project(map.getCenter());
+            const size = imageSize();
+            const dpi = imageDpi();
+            if (size && dpi) {
+              const res = resFromZoom(imageZoom(), dpi);
+              setFrameMeters(c.x, c.y, size[0] * res, size[1] * res);
+            }
+            updateImageInfo();
+          }
+        }
+
+        root.querySelectorAll('input[name="srk-output"]').forEach((radio) => {
+          L.DomEvent.on(radio, "change", function () {
+            setOutputMode(outputMode());
+          });
+        });
+
+        L.DomEvent.on(els.imgFormat, "change", function () {
+          updateFormatButtons();
+          if (els.imgFormat.value === "custom") {
+            updateImageInfo();
+            return;
+          }
+          const f = selectedFormatDef();
+          if (f && f.dpi) els.imgDpi.value = String(f.dpi);
+          const px = formatPixels();
+          if (px) setImageSize(px[0], px[1]);
+          syncFrameFromPixels();
+        });
+
+        L.DomEvent.on(els.imgOrient, "change", function () {
+          const size = imageSize();
+          if (size) {
+            const [w, h] = orient(size[0], size[1]);
+            setImageSize(w, h);
+          }
+          syncFrameFromPixels();
+        });
+
+        L.DomEvent.on(els.imgDpi, "change", function () {
+          if (!imageDpi()) {
+            setStatus("DPI must be between 10 and 2400", "error");
+            return;
+          }
+          const f = selectedFormatDef();
+          if (f && f.mm) {
+            // Same paper and frame, more or fewer pixels; the look stays.
+            const px = formatPixels();
+            if (px) setImageSize(px[0], px[1]);
+            updateImageInfo();
+          } else if (zoomLocked) {
+            syncFrameFromPixels();
+          } else {
+            syncZoomFromFrame();
+          }
+        });
+
+        [els.imgW, els.imgH].forEach((el) => {
+          L.DomEvent.on(el, "change", function () {
+            const size = imageSize();
+            if (!size) return;
+            if (aspectLocked && sizeBefore) {
+              const aspect = sizeBefore[0] / sizeBefore[1];
+              if (el === els.imgW) els.imgH.value = String(Math.max(1, Math.round(size[0] / aspect)));
+              else els.imgW.value = String(Math.max(1, Math.round(size[1] * aspect)));
+            }
+            const next = imageSize();
+            setImageSize(next[0], next[1]);
+            setCustomFormat();
+            syncFrameFromPixels();
+          });
+        });
+
+        L.DomEvent.on(els.imgZoom, "change", function () {
+          if (imageZoom() == null) {
+            setStatus("Zoom must be between 0 and 24", "error");
+            return;
+          }
+          zoomExact = imageZoom();
+          syncFrameFromPixels();
+        });
+
+        L.DomEvent.on(els.aspectLock, "click", function (e) {
+          L.DomEvent.stop(e);
+          aspectLocked = !aspectLocked;
+          setLock(els.aspectLock, aspectLocked);
+        });
+        L.DomEvent.on(els.zoomLock, "click", function (e) {
+          L.DomEvent.stop(e);
+          zoomLocked = !zoomLocked;
+          setLock(els.zoomLock, zoomLocked);
+        });
+        L.DomEvent.on(els.imgType, "change", updateImageInfo);
+
+        L.DomEvent.on(els.fmtSave, "click", async function (e) {
+          L.DomEvent.stop(e);
+          if (!apiOk) {
+            setStatus("Saving needs the preview server", "error");
+            return;
+          }
+          const label = els.fmtName.value.trim();
+          const size = imageSize();
+          const dpi = imageDpi();
+          if (!label || !size || !dpi) {
+            setStatus("Enter a name, width, height and DPI to save a format", "error");
+            return;
+          }
+          if (IMAGE_FORMATS.some((f) => f.label === label)) {
+            setStatus("\u201c" + label + "\u201d is a built-in format – please choose another name", "error");
+            return;
+          }
+          const entry = { label: label, width: size[0], height: size[1], dpi: dpi };
+          const idx = customFormats.findIndex((f) => f.label === label);
+          if (idx >= 0) customFormats[idx] = entry;
+          else customFormats.push(entry);
+          if (await savePresetsFile("Format \u201c" + label + "\u201d saved")) {
+            const saved = customFormats.find((f) => f.label === label);
+            renderFormatOptions(saved ? saved.id : "custom");
+          }
+        });
+
+        L.DomEvent.on(els.fmtDelete, "click", async function (e) {
+          L.DomEvent.stop(e);
+          const id = els.imgFormat.value;
+          const f = customFormats.find((x) => x.id === id);
+          if (!f || !apiOk) return;
+          customFormats = customFormats.filter((x) => x.id !== id);
+          if (await savePresetsFile("Format \u201c" + f.label + "\u201d deleted")) {
+            renderFormatOptions("custom");
+          }
+        });
+
+        renderFormatOptions("super-a0");
+        els.imgDpi.value = String(IMAGE_DEFAULT_DPI);
+        (function () {
+          const px = formatPixels();
+          if (px) setImageSize(px[0], px[1]);
+        })();
+
+        root.querySelectorAll('input[name="srk-source"]').forEach((radio) => {
+          L.DomEvent.on(radio, "change", function () {
+            const local = sourceMode() === "local";
+            els.localWrap.hidden = !local;
+            els.geoWrap.hidden = local;
+          });
+        });
+        L.DomEvent.on(els.renderOnly, "change", applyRenderOnlyMode);
+
+        L.DomEvent.on(els.pipelinePreset, "change", function () {
+          const id = els.pipelinePreset.value;
+          els.presetDelete.disabled = !id || !apiOk;
+          if (!id) return;
+          const preset = pipelinePresets.find((p) => p.id === id);
+          if (!preset) return;
+          const bounds = parseBboxString(preset.bbox);
+          if (!bounds) {
+            setStatus("Preset BBOX invalid", "error");
+            return;
+          }
+          els.presetName.value = preset.label;
+          const data = preset.data || "";
+          if (/^https?:/i.test(data) || !data) {
+            setSourceMode("geofabrik");
+            els.geoUrl.value = data;
+            const match = Array.from(els.geoPreset.options).find((o) => o.value === data);
+            els.geoPreset.value = match ? data : "";
+          } else {
+            setSourceMode("local");
+            const opt = Array.from(els.localSelect.options).find((o) => o.value === data);
+            if (opt) els.localSelect.value = data;
+            else setStatus("Local file of the preset not found: " + data, "error");
+          }
+          if (preset.zmin != null) els.zmin.value = String(preset.zmin);
+          if (preset.zmax != null) els.zmax.value = String(preset.zmax);
+          if (preset.image) {
+            applyImageSettings(preset.image);
+            setOutputMode("image");
+          }
+          setBbox(bounds, { rawString: preset.bbox, fit: true });
+          if (outputMode() === "image") {
+            if (preset.image) syncZoomFromFrame();
+            else adoptFrame();
+          }
+          setStatus("Preset \u201c" + preset.label + "\u201d loaded");
+        });
+
+        L.DomEvent.on(els.geoPreset, "change", function () {
+          if (els.geoPreset.value) els.geoUrl.value = els.geoPreset.value;
+        });
+
+        L.DomEvent.on(els.bbox, "keydown", function (e) {
+          if (e.key === "Enter") {
+            L.DomEvent.stop(e);
+            applyBboxInput();
+          }
+        });
+        L.DomEvent.on(els.bbox, "change", function () {
+          if (!suppressBboxInput) applyBboxInput();
+        });
+        L.DomEvent.on(els.applyBbox, "click", function (e) {
+          L.DomEvent.stop(e);
+          applyBboxInput();
+        });
+
+        L.DomEvent.on(els.draw, "click", function (e) {
+          L.DomEvent.stop(e);
+          startDrawing();
+        });
+        L.DomEvent.on(els.clear, "click", function (e) {
+          L.DomEvent.stop(e);
+          stopDrawing();
+          setBbox(null);
+          els.pipelinePreset.value = "";
+          setStatus("BBOX cleared");
+        });
+        L.DomEvent.on(els.fit, "click", function (e) {
+          L.DomEvent.stop(e);
+          if (bboxRect) map.fitBounds(bboxRect.getBounds(), { padding: [40, 40] });
+        });
+
+        // In image mode the drawn rectangle keeps the image aspect, anchored at the start point.
+        function drawnBounds(end) {
+          const b = L.latLngBounds(drawStart, end);
+          if (outputMode() !== "image" || !aspectLocked) return b;
+          const anchor = (end.lat >= drawStart.lat ? "n" : "s") + (end.lng >= drawStart.lng ? "e" : "w");
+          return fitBoundsToAspect(b, anchor);
+        }
+
+        map.on("mousedown", function (e) {
+          if (!drawing) return;
+          L.DomEvent.stop(e);
+          drawStart = e.latlng;
+          if (draftRect) map.removeLayer(draftRect);
+          draftRect = L.rectangle(L.latLngBounds(drawStart, drawStart), {
+            color: "#4a7ab0",
+            weight: 2,
+            dashArray: "4 3",
+            fillOpacity: 0.08,
+            interactive: false,
+          }).addTo(map);
+        });
+        map.on("mousemove", function (e) {
+          if (!drawing || !drawStart || !draftRect) return;
+          draftRect.setBounds(drawnBounds(e.latlng));
+        });
+        map.on("mouseup", function (e) {
+          if (!drawing || !drawStart) return;
+          const bounds = drawnBounds(e.latlng);
+          stopDrawing();
+          if (
+            Math.abs(bounds.getWest() - bounds.getEast()) < MIN_BBOX_DELTA ||
+            Math.abs(bounds.getSouth() - bounds.getNorth()) < MIN_BBOX_DELTA
+          ) {
+            setStatus("BBOX too small — please draw it again", "error");
+            return;
+          }
+          setBbox(bounds);
+          if (outputMode() === "image") onFrameResized();
+          setStatus("BBOX set");
+        });
+
+        L.DomEvent.on(els.copy, "click", async function (e) {
+          L.DomEvent.stop(e);
+          const cmd = buildCommand();
+          if (!cmd) {
+            setStatus(
+              els.renderOnly.checked
+                ? "BBOX required"
+                : "BBOX and data source required",
+              "error"
+            );
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(cmd);
+            setStatus("Command copied");
+          } catch (_) {
+            setStatus(cmd);
+          }
+        });
+
+        L.DomEvent.on(els.outReset, "click", function (e) {
+          L.DomEvent.stop(e);
+          els.out.value = "";
+          setStatus("Output: default directory");
+        });
+
+        L.DomEvent.on(els.outPick, "click", async function (e) {
+          L.DomEvent.stop(e);
+          if (!apiOk) {
+            setStatus("The file dialog needs the preview server – please type the path", "error");
+            return;
+          }
+          const prevLabel = els.outPick.textContent;
+          els.outPick.disabled = true;
+          els.outPick.textContent = "Dialog open…";
+          try {
+            const res = await fetch("/api/fs/pick", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ start: selectedOut() }),
+            });
+            let data = {};
+            try {
+              data = await res.json();
+            } catch (_) {
+              data = {};
+            }
+            if (res.status === 501 || data.fallback) {
+              setStatus("No file dialog available – please type the path", "error");
+            } else if (!res.ok || !data.ok) {
+              setStatus(data.error || "Folder dialog failed", "error");
+            } else if (!data.cancelled && data.path) {
+              els.out.value = data.path;
+              setStatus("Output: " + data.path);
+            }
+          } catch (err) {
+            setStatus(String(err.message || err), "error");
+          } finally {
+            els.outPick.disabled = false;
+            els.outPick.textContent = prevLabel;
+          }
+        });
+
+        L.DomEvent.on(els.start, "click", async function (e) {
+          L.DomEvent.stop(e);
+          if (!apiOk) return;
+          if (!currentBbox && els.bbox.value.trim()) {
+            if (!applyBboxInput()) return;
+          }
+          const renderOnly = els.renderOnly.checked;
+          const data = selectedData();
+          if (!currentBbox) {
+            setStatus("Please set a BBOX first", "error");
+            return;
+          }
+          if (!renderOnly && !data) {
+            setStatus("Please choose a data source", "error");
+            return;
+          }
+          const payload = {
+            data: renderOnly ? "" : data,
+            bbox: currentBbox,
+            refresh: renderOnly ? false : els.refresh.checked,
+            skip_render: renderOnly ? false : els.skipRender.checked,
+            render_only: renderOnly,
+            inside: els.inside.checked,
+            resume: els.resume.checked,
+            format: selectedFormat(),
+          };
+          const zmin = els.zmin.value.trim();
+          const zmax = els.zmax.value.trim();
+          if (zmin) payload.zmin = Number(zmin);
+          if (zmax) payload.zmax = Number(zmax);
+          const quality = selectedQuality();
+          if (quality == null) {
+            setStatus("--quality must be a whole number 0–100", "error");
+            return;
+          }
+          payload.quality = quality;
+          const jobs = selectedJobs();
+          if (jobs === null) {
+            setStatus("--jobs must be 'dynamic' or a whole number >= 1", "error");
+            return;
+          }
+          payload.jobs = jobs;
+          const metatile = selectedMetatile();
+          if (metatile === null) {
+            setStatus("--metatile must be N or N,Z:M (e.g. 8,18:16)", "error");
+            return;
+          }
+          payload.metatile = metatile;
+          const out = selectedOut();
+          if (out) payload.out = out;
+          if (outputMode() === "image") {
+            const size = imageSize();
+            const dpi = imageDpi();
+            if (!size || !dpi) {
+              setStatus("Image export: enter width, height (pixels) and DPI (10–2400)", "error");
+              return;
+            }
+            const max = IMAGE_MAX_SIDE[els.imgType.value];
+            if (max && Math.max(size[0], size[1]) > max) {
+              setStatus(els.imgType.value + " allows at most " + max + " px per side – choose png or tif", "error");
+              return;
+            }
+            payload.image = { width: size[0], height: size[1], dpi: dpi, name: els.imgName.value.trim() };
+            payload.format = els.imgType.value;
+            delete payload.zmin;
+            delete payload.zmax;
+            delete payload.metatile;
+            payload.inside = false;
+            payload.resume = false;
+          }
+
+          clearLog();
+          els.log.hidden = false;
+          logSince = 0;
+          wasRunning = true;
+          setRunningUi(true);
+          setStatus("Starting…", "running");
+
+          try {
+            const res = await fetch("/api/run", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            const body = await res.json();
+            if (!res.ok || !body.ok) {
+              setRunningUi(false);
+              setStatus(body.error || "Start failed", "error");
+              return;
+            }
+            appendLogLines(["[preview] " + (body.command || "started")]);
+            startPolling();
+          } catch (err) {
+            setRunningUi(false);
+            setStatus(String(err), "error");
+          }
+        });
+
+        L.DomEvent.on(els.stop, "click", async function (e) {
+          L.DomEvent.stop(e);
+          try {
+            await fetch("/api/run/stop", { method: "POST", body: "{}" });
+            setStatus("Stop requested…");
+          } catch (err) {
+            setStatus(String(err), "error");
+          }
+        });
+
+        loadPbfs().then(function () {
+          if (apiOk) loadPresets();
+        });
+        return root;
+      },
+    });
+
+    // --- Snapshots: fixed example images (docs/examples/snapshots.json) ---
+    // A snapshot is centre + zoom + pixel size; at its zoom one image pixel is
+    // one tile pixel, so its frame is exactly what the map shows at that zoom.
+    const SNAP_STORE_KEY = "srk-snapshots-ui";
+
+    const SnapshotControl = L.Control.extend({
+      options: { position: "bottomright" },
+      onAdd: function (map) {
+        const root = L.DomUtil.create("div", "srk-panel srk-snap");
+        L.DomEvent.disableClickPropagation(root);
+        L.DomEvent.disableScrollPropagation(root);
+        root.innerHTML = `
+          <div class="srk-snap-head" id="srk-snap-head">
+            <h2>Example images (snapshots) <span class="srk-snap-dirty" id="srk-snap-dirty" hidden>● unsaved</span></h2>
+            <label title="Show the frames of the example images on the map"><input type="checkbox" id="srk-snap-show" /> Frames</label>
+          </div>
+          <div class="srk-snap-body" id="srk-snap-body" hidden>
+            <div class="srk-api-warn" id="srk-snap-warn" hidden></div>
+            <p class="srk-hint">Drag a frame on the map to move it. Size in pixels, scale via the zoom (1 image pixel = 1 tile pixel).</p>
+            <div class="srk-snap-list" id="srk-snap-list"></div>
+            <div class="srk-row">
+              <button type="button" id="srk-snap-add" title="New example image at the map centre with the current zoom">+ New (map centre)</button>
+              <button type="button" id="srk-snap-fitall" title="Zoom to all frames">Show all</button>
+            </div>
+            <div id="srk-snap-edit" hidden>
+              <div class="srk-snap-form">
+                <span>ID</span><input type="text" id="srk-snap-id" spellcheck="false" />
+                <span>File</span><input type="text" id="srk-snap-file" spellcheck="false" />
+                <span>Title</span><input type="text" class="srk-wide" id="srk-snap-title" />
+                <span>Zoom</span><input type="number" id="srk-snap-zoom" min="0" max="24" step="1" />
+                <span>Size</span><span style="display:flex;gap:0.2em;align-items:center"><input type="number" id="srk-snap-w" min="16" max="8192" />×<input type="number" id="srk-snap-h" min="16" max="8192" /></span>
+                <span>Lat</span><input type="number" id="srk-snap-lat" step="0.000001" />
+                <span>Lon</span><input type="number" id="srk-snap-lon" step="0.000001" />
+              </div>
+              <div class="srk-row">
+                <button type="button" id="srk-snap-goto" title="Move the map to the image and its zoom">Zoom to</button>
+                <button type="button" id="srk-snap-center" title="Move the image to the current map centre">To map centre</button>
+                <button type="button" id="srk-snap-resetsize" title="Restore the default size">Default size</button>
+                <button type="button" class="srk-danger" id="srk-snap-del">Delete</button>
+              </div>
+              <a id="srk-snap-imglink" target="_blank" rel="noopener" hidden><img id="srk-snap-img" alt="" style="width:100%;display:block;border:1px solid #ddd;border-radius:3px;margin-bottom:0.45em" /></a>
+            </div>
+            <div class="srk-row">
+              <button type="button" id="srk-snap-save">Save</button>
+              <select id="srk-snap-source" title="Tiles: put together from render/tiles (fast, whole zoom levels only; images with a fractional zoom are skipped). QGIS: straight from the project and database (current style, any zoom, no tiles needed).">
+                <option value="tiles">Tiles</option>
+                <option value="qgis">QGIS</option>
+              </select>
+              <button type="button" class="srk-primary" id="srk-snap-render-one">Render selected</button>
+              <button type="button" id="srk-snap-render-all">Render all</button>
+              <button type="button" class="srk-danger" id="srk-snap-stop" hidden>Stop</button>
+            </div>
+            <div class="srk-status" id="srk-snap-status"></div>
+            <div class="srk-log" id="srk-snap-log" hidden></div>
+          </div>`;
+
+        const $ = (id) => root.querySelector("#" + id);
+        const els = {
+          head: $("srk-snap-head"), body: $("srk-snap-body"), show: $("srk-snap-show"),
+          dirty: $("srk-snap-dirty"), warn: $("srk-snap-warn"), list: $("srk-snap-list"),
+          add: $("srk-snap-add"), fitAll: $("srk-snap-fitall"), edit: $("srk-snap-edit"),
+          id: $("srk-snap-id"), file: $("srk-snap-file"), title: $("srk-snap-title"),
+          zoom: $("srk-snap-zoom"), w: $("srk-snap-w"), h: $("srk-snap-h"),
+          lat: $("srk-snap-lat"), lon: $("srk-snap-lon"),
+          goto: $("srk-snap-goto"), center: $("srk-snap-center"), resetSize: $("srk-snap-resetsize"),
+          del: $("srk-snap-del"), imgLink: $("srk-snap-imglink"), img: $("srk-snap-img"),
+          save: $("srk-snap-save"), source: $("srk-snap-source"),
+          renderOne: $("srk-snap-render-one"), renderAll: $("srk-snap-render-all"),
+          stop: $("srk-snap-stop"), status: $("srk-snap-status"), log: $("srk-snap-log"),
+        };
+
+        let snaps = [];
+        let defaults = { width: 1108, height: 878 };
+        let images = {};
+        let selected = null; // index into snaps
+        let dirty = false;
+        let rendering = false;
+        let logNext = 0;
+        let pollTimer = null;
+        const group = L.layerGroup();
+        let drag = null;
+
+        let ui = { open: false, show: false, src: "tiles" };
+        try { ui = Object.assign(ui, JSON.parse(localStorage.getItem(SNAP_STORE_KEY) || "{}")); } catch (_) {}
+        function saveUi() {
+          try { localStorage.setItem(SNAP_STORE_KEY, JSON.stringify(ui)); } catch (_) {}
+        }
+
+        function setStatus(text, kind) {
+          els.status.textContent = text || "";
+          els.status.className = "srk-status" + (kind ? " srk-" + kind : "");
+        }
+        function setDirty(on) {
+          dirty = on;
+          els.dirty.hidden = !on;
+        }
+        const sizeOf = (s) => [Number(s.width) || defaults.width, Number(s.height) || defaults.height];
+        const fileOf = (s) => s.file || s.id + ".jpg";
+
+        function snapBounds(s) {
+          const z = Number(s.zoom);
+          const [w, h] = sizeOf(s);
+          const c = map.project(L.latLng(s.center[0], s.center[1]), z);
+          const sw = map.unproject(L.point(c.x - w / 2, c.y + h / 2), z);
+          const ne = map.unproject(L.point(c.x + w / 2, c.y - h / 2), z);
+          return L.latLngBounds(sw, ne);
+        }
+
+        function redraw() {
+          group.clearLayers();
+          snaps.forEach(function (s, i) {
+            const sel = i === selected;
+            const rect = L.rectangle(snapBounds(s), {
+              color: sel ? "#2a5ca0" : "#c45c26",
+              weight: sel ? 3 : 2,
+              dashArray: sel ? null : "6 4",
+              fillOpacity: sel ? 0.06 : 0.03,
+              className: "srk-snap-rect",
+            });
+            rect.bindTooltip(s.id + " · z" + s.zoom, {
+              permanent: true,
+              direction: "top",
+              className: "srk-snap-label" + (sel ? " srk-sel" : ""),
+              offset: [0, 0],
+            });
+            rect.on("mousedown", function (e) { startDrag(e, i); });
+            rect.addTo(group);
+            // Tooltip anchored at the top edge centre.
+            rect.getTooltip().setLatLng(L.latLng(rect.getBounds().getNorth(), rect.getBounds().getCenter().lng));
+          });
+        }
+
+        function renderList() {
+          els.list.innerHTML = "";
+          if (!snaps.length) {
+            els.list.innerHTML = '<div class="srk-snap-item srk-muted">No example images defined</div>';
+          }
+          snaps.forEach(function (s, i) {
+            const row = document.createElement("div");
+            row.className = "srk-snap-item" + (i === selected ? " srk-selected" : "");
+            row.title = s.title || "";
+            const name = document.createElement("span");
+            name.className = "srk-snap-name";
+            name.textContent = s.id + (s.title ? " – " + s.title : "");
+            const z = document.createElement("span");
+            z.className = "srk-snap-z";
+            z.textContent = "z" + s.zoom;
+            row.append(name, z);
+            if (images[s.id]) {
+              const a = document.createElement("a");
+              a.href = "snapshots/" + encodeURIComponent(fileOf(s)) + "?v=" + images[s.id];
+              a.target = "_blank";
+              a.rel = "noopener";
+              a.textContent = "Image";
+              a.addEventListener("click", (e) => e.stopPropagation());
+              row.append(a);
+            }
+            row.addEventListener("click", function () { select(i, { pan: true }); });
+            row.addEventListener("dblclick", function () { select(i); gotoSnap(); });
+            els.list.appendChild(row);
+          });
+        }
+
+        function fillForm() {
+          const s = snaps[selected];
+          els.edit.hidden = !s;
+          if (!s) return;
+          const [w, h] = sizeOf(s);
+          els.id.value = s.id;
+          els.file.value = fileOf(s);
+          els.title.value = s.title || "";
+          els.zoom.value = s.zoom;
+          els.w.value = w;
+          els.h.value = h;
+          els.lat.value = Number(s.center[0]).toFixed(6);
+          els.lon.value = Number(s.center[1]).toFixed(6);
+          if (images[s.id]) {
+            els.img.src = "snapshots/" + encodeURIComponent(fileOf(s)) + "?v=" + images[s.id];
+            els.imgLink.href = els.img.src;
+            els.imgLink.hidden = false;
+          } else {
+            els.imgLink.hidden = true;
+            els.img.removeAttribute("src");
+          }
+        }
+
+        function refreshAll() {
+          renderList();
+          fillForm();
+          if (map.hasLayer(group)) redraw();
+        }
+
+        function setShow(on) {
+          ui.show = on;
+          els.show.checked = on;
+          saveUi();
+          if (on) { group.addTo(map); redraw(); } else { map.removeLayer(group); }
+        }
+
+        function select(i, opts) {
+          selected = i;
+          refreshAll();
+          if (opts && opts.pan && snaps[i]) {
+            if (!ui.show) setShow(true);
+            const b = snapBounds(snaps[i]);
+            if (!map.getBounds().contains(b)) map.fitBounds(b, { padding: [40, 40], maxZoom: Math.round(snaps[i].zoom) });
+          }
+        }
+
+        function gotoSnap() {
+          const s = snaps[selected];
+          if (!s) return;
+          if (!ui.show) setShow(true);
+          map.setView(L.latLng(s.center[0], s.center[1]), Math.round(Number(s.zoom)));
+        }
+
+        function startDrag(e, i) {
+          L.DomEvent.stop(e);
+          if (selected !== i) select(i);
+          const s = snaps[i];
+          const z = Number(s.zoom);
+          drag = {
+            i: i,
+            z: z,
+            p0: map.project(e.latlng, z),
+            c0: map.project(L.latLng(s.center[0], s.center[1]), z),
+            moved: false,
+          };
+          map.dragging.disable();
+          map.on("mousemove", onDrag);
+          map.on("mouseup", endDrag);
+          document.addEventListener("mouseup", endDrag);
+        }
+        function onDrag(e) {
+          if (!drag) return;
+          const p = map.project(e.latlng, drag.z);
+          // Whole tile pixels at the snapshot zoom keep renders pixel-aligned.
+          const c = L.point(Math.round(drag.c0.x + p.x - drag.p0.x), Math.round(drag.c0.y + p.y - drag.p0.y));
+          const ll = map.unproject(c, drag.z);
+          const s = snaps[drag.i];
+          s.center = [Number(ll.lat.toFixed(7)), Number(ll.lng.toFixed(7))];
+          drag.moved = true;
+          const layer = group.getLayers()[drag.i];
+          if (layer) {
+            const b = snapBounds(s);
+            layer.setBounds(b);
+            layer.getTooltip().setLatLng(L.latLng(b.getNorth(), b.getCenter().lng));
+          }
+          els.lat.value = s.center[0].toFixed(6);
+          els.lon.value = s.center[1].toFixed(6);
+        }
+        function endDrag() {
+          map.off("mousemove", onDrag);
+          map.off("mouseup", endDrag);
+          document.removeEventListener("mouseup", endDrag);
+          map.dragging.enable();
+          if (drag && drag.moved) {
+            setDirty(true);
+            setStatus(snaps[drag.i].id + " moved");
+            fillForm();
+          }
+          drag = null;
+        }
+
+        function applyForm(field) {
+          const s = snaps[selected];
+          if (!s) return;
+          const num = (el) => Number(el.value);
+          switch (field) {
+            case "id": {
+              const v = els.id.value.trim();
+              if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(v)) { setStatus("Invalid ID (letters, digits, _ and -)", "error"); fillForm(); return; }
+              if (snaps.some((o, j) => j !== selected && o.id === v)) { setStatus("ID already in use", "error"); fillForm(); return; }
+              if (!s.file || s.file === s.id + ".jpg") s.file = v + ".jpg";
+              if (images[s.id]) { images[v] = images[s.id]; delete images[s.id]; }
+              s.id = v;
+              break;
+            }
+            case "file": {
+              const v = els.file.value.trim();
+              if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.(jpg|jpeg|png|webp)$/i.test(v)) { setStatus("File name: name.jpg/.png/.webp, without folder", "error"); fillForm(); return; }
+              s.file = v;
+              break;
+            }
+            case "title":
+              s.title = els.title.value.trim();
+              if (!s.title) delete s.title;
+              break;
+            case "zoom": {
+              const v = num(els.zoom);
+              if (!(v >= 0 && v <= 24)) { fillForm(); return; }
+              s.zoom = v;
+              break;
+            }
+            case "size": {
+              const w = Math.round(num(els.w));
+              const h = Math.round(num(els.h));
+              if (!(w >= 16 && w <= 8192 && h >= 16 && h <= 8192)) { fillForm(); return; }
+              if (w === defaults.width) delete s.width; else s.width = w;
+              if (h === defaults.height) delete s.height; else s.height = h;
+              break;
+            }
+            case "center": {
+              const lat = num(els.lat);
+              const lon = num(els.lon);
+              if (!(lat >= -85 && lat <= 85 && lon >= -180 && lon <= 180)) { fillForm(); return; }
+              s.center = [lat, lon];
+              break;
+            }
+          }
+          setDirty(true);
+          refreshAll();
+        }
+
+        function nextId() {
+          for (let n = snaps.length + 1; ; n++) {
+            const id = "example" + String(n).padStart(2, "0");
+            if (!snaps.some((s) => s.id === id || fileOf(s) === id + ".jpg")) return id;
+          }
+        }
+
+        async function load() {
+          try {
+            const res = await fetch("api/snapshots", { cache: "no-store" });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || res.statusText);
+            snaps = data.snapshots || [];
+            defaults = Object.assign(defaults, data.defaults || {});
+            images = data.images || {};
+            if (selected !== null && selected >= snaps.length) selected = null;
+            els.warn.hidden = true;
+            setDirty(false);
+            refreshAll();
+            return true;
+          } catch (err) {
+            els.warn.hidden = false;
+            els.warn.textContent = "Snapshot API not reachable (start preview_server.py): " + err.message;
+            return false;
+          }
+        }
+
+        async function reloadImages() {
+          try {
+            const data = await (await fetch("api/snapshots", { cache: "no-store" })).json();
+            if (data.ok) { images = data.images || {}; refreshAll(); }
+          } catch (_) {}
+        }
+
+        async function save() {
+          const res = await fetch("api/snapshots", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ snapshots: snaps }),
+          });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || res.statusText);
+          const selId = snaps[selected] && snaps[selected].id;
+          snaps = data.snapshots;
+          images = data.images || {};
+          const idx = snaps.findIndex((s) => s.id === selId);
+          selected = idx >= 0 ? idx : null;
+          setDirty(false);
+          refreshAll();
+        }
+
+        function setRendering(on) {
+          rendering = on;
+          els.renderOne.disabled = on;
+          els.renderAll.disabled = on;
+          els.save.disabled = on;
+          els.stop.hidden = !on;
+        }
+
+        function appendLog(lines) {
+          if (!lines.length) return;
+          els.log.hidden = false;
+          els.log.textContent += lines.join("\n") + "\n";
+          els.log.scrollTop = els.log.scrollHeight;
+        }
+
+        async function poll() {
+          try {
+            const st = await (await fetch("api/snapshots/status?since=" + logNext, { cache: "no-store" })).json();
+            appendLog(st.lines || []);
+            logNext = st.next;
+            if (st.running) {
+              setRendering(true);
+              setStatus("Rendert…", "running");
+              pollTimer = setTimeout(poll, 1000);
+              return;
+            }
+            setRendering(false);
+            const skipped = (els.log.textContent.match(/\] [^\n]*: zoom [^\n]* skipped/g) || []).length;
+            if (st.exit_code === 0 && skipped) {
+              setStatus(
+                "Done – " + skipped + " image" + (skipped === 1 ? "" : "s") +
+                " skipped: zoom is not a whole number; choose source \u201cQGIS\u201d to render",
+                "warn"
+              );
+            } else if (st.exit_code === 0) setStatus("Done", null);
+            else if (st.exit_code !== null && st.exit_code !== undefined) setStatus("Failed (exit " + st.exit_code + ")", "error");
+            await reloadImages();
+          } catch (err) {
+            setRendering(false);
+            setStatus("Status not available: " + err.message, "error");
+          }
+        }
+
+        async function startRender(ids) {
+          if (rendering) return;
+          try {
+            if (dirty) await save();
+            const res = await fetch("api/snapshots/render", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids: ids, source: els.source.value }),
+            });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || res.statusText);
+            els.log.textContent = "";
+            logNext = 0;
+            setRendering(true);
+            setStatus("Rendert…", "running");
+            clearTimeout(pollTimer);
+            pollTimer = setTimeout(poll, 500);
+          } catch (err) {
+            setStatus(err.message, "error");
+          }
+        }
+
+        // --- wiring ---
+        els.head.addEventListener("click", function (e) {
+          if (e.target.closest("label")) return;
+          ui.open = els.body.hidden;
+          els.body.hidden = !ui.open;
+          saveUi();
+        });
+        els.show.addEventListener("change", function () { setShow(els.show.checked); });
+        els.add.addEventListener("click", function () {
+          const c = map.getCenter();
+          const id = nextId();
+          snaps.push({ id: id, file: id + ".jpg", center: [Number(c.lat.toFixed(7)), Number(c.lng.toFixed(7))], zoom: map.getZoom() });
+          setDirty(true);
+          if (!ui.show) setShow(true);
+          select(snaps.length - 1);
+          setStatus(id + " created (not saved yet)");
+        });
+        els.fitAll.addEventListener("click", function () {
+          if (!snaps.length) return;
+          if (!ui.show) setShow(true);
+          let b = snapBounds(snaps[0]);
+          snaps.forEach((s) => { b = b.extend(snapBounds(s)); });
+          map.fitBounds(b, { padding: [40, 40] });
+        });
+        els.id.addEventListener("change", () => applyForm("id"));
+        els.file.addEventListener("change", () => applyForm("file"));
+        els.title.addEventListener("change", () => applyForm("title"));
+        els.zoom.addEventListener("change", () => applyForm("zoom"));
+        els.w.addEventListener("change", () => applyForm("size"));
+        els.h.addEventListener("change", () => applyForm("size"));
+        els.lat.addEventListener("change", () => applyForm("center"));
+        els.lon.addEventListener("change", () => applyForm("center"));
+        els.goto.addEventListener("click", gotoSnap);
+        els.center.addEventListener("click", function () {
+          const s = snaps[selected];
+          if (!s) return;
+          const c = map.getCenter();
+          s.center = [Number(c.lat.toFixed(7)), Number(c.lng.toFixed(7))];
+          setDirty(true);
+          refreshAll();
+        });
+        els.resetSize.addEventListener("click", function () {
+          const s = snaps[selected];
+          if (!s) return;
+          delete s.width;
+          delete s.height;
+          setDirty(true);
+          refreshAll();
+        });
+        els.del.addEventListener("click", function () {
+          const s = snaps[selected];
+          if (!s) return;
+          if (!confirm("Remove example image \u201c" + s.id + "\u201d? (The image file is kept.)")) return;
+          snaps.splice(selected, 1);
+          selected = null;
+          setDirty(true);
+          refreshAll();
+        });
+        els.save.addEventListener("click", async function () {
+          try { await save(); setStatus("Saved"); } catch (err) { setStatus(err.message, "error"); }
+        });
+        els.source.value = ui.src === "qgis" ? "qgis" : "tiles";
+        els.source.addEventListener("change", function () { ui.src = els.source.value; saveUi(); });
+        els.renderOne.addEventListener("click", function () {
+          const s = snaps[selected];
+          if (!s) { setStatus("Select an example image first", "error"); return; }
+          startRender([s.id]);
+        });
+        els.renderAll.addEventListener("click", function () { startRender([]); });
+        els.stop.addEventListener("click", async function () {
+          try { await fetch("api/snapshots/stop", { method: "POST" }); } catch (_) {}
+        });
+        window.addEventListener("beforeunload", function (e) {
+          if (dirty) { e.preventDefault(); e.returnValue = ""; }
+        });
+
+        els.body.hidden = !ui.open;
+        load().then(function (ok) {
+          if (ok && ui.show) setShow(true);
+          if (ok) poll();
+        });
+        return root;
+      },
+    });
+
+    new ZoomControl().addTo(map);
+    new LayerTogglesControl().addTo(map);
+    new RunControl().addTo(map);
+    new SnapshotControl().addTo(map);
+    setupDirPicker();
+    restoreCompare();
+
+    // The pipeline panel (top right) ends a little above the collapsed
+    // snapshot panel (bottom right) and scrolls; the open snapshot panel may
+    // cover it.
+    function layoutSidePanels() {
+      const run = document.querySelector(".srk-run");
+      const snap = document.querySelector(".srk-snap");
+      if (!run) return;
+      let limit = window.innerHeight - 10;
+      if (snap) {
+        // Top edge the snapshot panel has when collapsed (it grows upwards).
+        let top = snap.getBoundingClientRect().top;
+        const body = snap.querySelector(".srk-snap-body");
+        if (body && !body.hidden) {
+          top += body.getBoundingClientRect().height + parseFloat(getComputedStyle(body).marginTop || "0");
+        }
+        limit = top - 10;
+      }
+      const top = run.getBoundingClientRect().top;
+      const rs = getComputedStyle(run);
+      // max-height applies to the content box; padding comes on top.
+      const pad = parseFloat(rs.paddingTop) + parseFloat(rs.paddingBottom);
+      run.style.maxHeight = Math.max(160, Math.floor(limit - top - pad)) + "px";
+    }
+    window.addEventListener("resize", layoutSidePanels);
+    if (window.ResizeObserver) {
+      const snapEl = document.querySelector(".srk-snap");
+      if (snapEl) new ResizeObserver(layoutSidePanels).observe(snapEl);
+    }
+    layoutSidePanels();
+  </script>
+</body>
+</html>

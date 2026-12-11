@@ -182,10 +182,27 @@ In the browser you can:
 
 - **View the map:** Browse the tiles in `render/tiles`, optionally with the regular OSM map underneath.
 - **Start a run:** Draw a bounding box on the map, pick a local PBF from `data/osm` or a Geofabrik region, set the options (zoom range, `--render-only`, `--resume`, …) and start `run.sh`. The log is shown live.
-- **Stop and continue:** **Stop** ends a run cleanly; tick `--resume` to continue it later. A run keeps going even if the preview server is stopped or restarted.
-- **Compare:** Overlay a second local tile directory, e.g. an earlier render.
+- **Image export:** Render the bounding box as one image file instead of tiles (see below).
+- **Presets:** Save the current bounding box, data source, zoom range and image settings as a preset.
 
-The user interface of the preview page is in German. To only view tiles without the run controls, a plain web server is enough: `cd render/tiles && python3 -m http.server 8000`.
+To only view tiles without the run controls, a plain web server is enough: `cd render && python3 -m http.server 8000`, then open http://127.0.0.1:8000/preview.html.
+
+### Image export (print)
+
+Instead of tiles, a map extent can also be rendered as one image file, e.g. for printing. There are two ways:
+
+- **Interactively in the [preview](#interactive-preview):** Set *Output* to *Image export*, pick a paper format, move the frame on the map and start the export.
+- **On the command line:** `run.sh --image WxH` renders the bounding box as one image of W×H pixels:
+
+```bash
+./run.sh --render-only --bbox 13.42,52.47,13.45,52.49 --image 7016x4961 --image-dpi 300
+```
+
+Options:
+
+- **Resolution:** `--image-dpi` (default: 300). Labels and lines come out at their size on paper; the image looks like the map at the same scale, only sharper.
+- **Extent:** The bounding box is widened to the aspect ratio of the image if needed.
+- **Output:** PNG in `render/exports` by default; `--format` (`png`, `tif`, `jpg`, `webp`), `--out` and `--image-name` change this.
 
 ### Rendering + CRS
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Local preview server for render/tiles/preview.html.
+Local preview server for render/preview.html.
 
 Serves XYZ tiles and preview.html, lists local PBFs under data/osm, can
 start ./run.sh with a bbox + data source chosen in the UI, and can overlay
@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TILES_DIR = REPO_ROOT / "render" / "tiles"
+PREVIEW_HTML = REPO_ROOT / "render" / "preview.html"
 OSM_DIR = REPO_ROOT / "data" / "osm"
 RUN_SCRIPT = REPO_ROOT / "run.sh"
 
@@ -57,6 +58,13 @@ _compare_root: Path | None = None
 # therefore cannot kill a run; the server only follows the file. The state
 # file lets a restarted server find and follow a run that is still going.
 LOGS_DIR = REPO_ROOT / "logs"
+EXPORTS_DIR = REPO_ROOT / "render" / "exports"
+PRESETS_FILE = REPO_ROOT / "render" / "presets.json"
+IMAGE_SIZE_RE = re.compile(r"^[1-9][0-9]{0,5}x[1-9][0-9]{0,5}$")
+IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9ÄÖÜäöüß_.+-][A-Za-z0-9ÄÖÜäöüß _.+-]{0,119}$")
+PRESET_BBOX_RE = re.compile(
+    r"^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$"
+)
 RUN_STATE_FILE = LOGS_DIR / "preview-run.json"
 RUN_MARKER = "srk-preview-run"
 LOG_LINES_KEPT = 5000
@@ -296,6 +304,142 @@ def reattach_run() -> None:
         threading.Thread(target=_follow_run, args=(data["run_id"], None), daemon=True).start()
 
 
+def resolve_out_dir(raw: str | None) -> tuple[Path | None, str | None]:
+    """Tile output directory for --out; None = default (render/tiles).
+
+    Relative paths are taken relative to the repository root. The directory may
+    not exist yet (the renderer creates it), but an existing path must be a
+    directory.
+    """
+    if raw is None or str(raw).strip() == "":
+        return None, None
+    path = Path(str(raw).strip()).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    try:
+        path = path.resolve()
+    except OSError as exc:
+        return None, f"Invalid output directory: {exc}"
+    if path.exists() and not path.is_dir():
+        return None, f"Output path is not a directory: {path}"
+    if path == TILES_DIR.resolve():
+        return None, None
+    return path, None
+
+
+def _clean_preset(item) -> tuple[dict | None, str | None]:
+    if not isinstance(item, dict):
+        return None, "preset must be an object"
+    label = str(item.get("label") or "").strip()[:80]
+    if not label:
+        return None, "preset needs a label"
+    bbox = re.sub(r"\s+", "", str(item.get("bbox") or ""))
+    if not PRESET_BBOX_RE.match(bbox):
+        return None, f"{label}: invalid bbox"
+    pid = str(item.get("id") or "").strip()[:80]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", pid or ""):
+        pid = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "preset"
+    out: dict = {"id": pid, "label": label, "bbox": bbox}
+    data = str(item.get("data") or "").strip()
+    if data:
+        out["data"] = data[:500]
+    for key in ("zmin", "zmax"):
+        val = item.get(key)
+        if val is not None and val != "":
+            try:
+                out[key] = int(val)
+            except (TypeError, ValueError):
+                return None, f"{label}: {key} must be an integer"
+    image = item.get("image")
+    if isinstance(image, dict):
+        img: dict = {}
+        for key in ("format", "orientation", "file_format", "name"):
+            if image.get(key) not in (None, ""):
+                img[key] = str(image[key])[:120]
+        for key in ("width", "height", "quality"):
+            if image.get(key) not in (None, ""):
+                try:
+                    img[key] = int(image[key])
+                except (TypeError, ValueError):
+                    return None, f"{label}: image {key} must be an integer"
+        if image.get("dpi") not in (None, ""):
+            try:
+                img["dpi"] = float(image["dpi"])
+            except (TypeError, ValueError):
+                return None, f"{label}: image dpi must be a number"
+        out["image"] = img
+    return out, None
+
+
+def _clean_image_format(item) -> tuple[dict | None, str | None]:
+    if not isinstance(item, dict):
+        return None, "format must be an object"
+    label = str(item.get("label") or "").strip()[:80]
+    if not label:
+        return None, "format needs a label"
+    try:
+        w, h = int(item.get("width")), int(item.get("height"))
+        dpi = float(item.get("dpi") or 300)
+    except (TypeError, ValueError):
+        return None, f"{label}: width/height/dpi must be numbers"
+    if w < 1 or h < 1 or not (10 <= dpi <= 2400):
+        return None, f"{label}: size >= 1 px and dpi 10-2400 required"
+    fid = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "format"
+    return {"id": "custom-" + fid, "label": label, "width": w, "height": h, "dpi": dpi}, None
+
+
+def presets_info() -> tuple[dict, int]:
+    """Saved pipeline presets and image formats (render/presets.json).
+
+    "presets": null means the file has none yet; the page then uses its
+    built-in list.
+    """
+    if not PRESETS_FILE.is_file():
+        return {"ok": True, "presets": None, "image_formats": [], "file": str(PRESETS_FILE)}, 200
+    try:
+        data = json.loads(PRESETS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": f"{PRESETS_FILE}: {exc}"}, 500
+    return {
+        "ok": True,
+        "presets": data.get("presets"),
+        "image_formats": data.get("image_formats") or [],
+        "file": str(PRESETS_FILE),
+    }, 200
+
+
+def save_presets(payload: dict) -> tuple[dict, int]:
+    raw_presets = payload.get("presets")
+    raw_formats = payload.get("image_formats") or []
+    if not isinstance(raw_presets, list) or not isinstance(raw_formats, list):
+        return {"ok": False, "error": "presets and image_formats must be lists"}, 400
+    presets, ids = [], set()
+    for item in raw_presets:
+        preset, err = _clean_preset(item)
+        if err:
+            return {"ok": False, "error": err}, 400
+        base, n = preset["id"], 2
+        while preset["id"] in ids:
+            preset["id"] = f"{base}-{n}"
+            n += 1
+        ids.add(preset["id"])
+        presets.append(preset)
+    formats, fids = [], set()
+    for item in raw_formats:
+        fmt, err = _clean_image_format(item)
+        if err:
+            return {"ok": False, "error": err}, 400
+        if fmt["id"] in fids:
+            return {"ok": False, "error": f"duplicate format {fmt['label']!r}"}, 400
+        fids.add(fmt["id"])
+        formats.append(fmt)
+    text = json.dumps({"presets": presets, "image_formats": formats}, ensure_ascii=False, indent=2)
+    tmp = PRESETS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(text + "\n", encoding="utf-8")
+    os.replace(tmp, PRESETS_FILE)
+    return presets_info()
+
+
 def start_run(
     data: str,
     bbox: str,
@@ -311,6 +455,10 @@ def start_run(
     metatile: str | None = None,
     inside: bool = False,
     resume: bool = False,
+    out: str | None = None,
+    image: str | None = None,
+    image_dpi: float | None = None,
+    image_name: str | None = None,
 ) -> tuple[dict, int]:
     global _run_proc
 
@@ -324,6 +472,25 @@ def start_run(
     if err:
         return {"ok": False, "error": err}, 400
 
+    out_dir, err = resolve_out_dir(out)
+    if err:
+        return {"ok": False, "error": err}, 400
+    if image:
+        if not IMAGE_SIZE_RE.match(image):
+            return {"ok": False, "error": "image size must be WIDTHxHEIGHT in pixels"}, 400
+        if image_name and not IMAGE_NAME_RE.match(image_name):
+            return {
+                "ok": False,
+                "error": "File name: only letters, digits, spaces and _ . + - are allowed",
+            }, 400
+        if out_dir is None:
+            # render/tiles typed explicitly is kept; empty means render/exports.
+            out_dir = (
+                TILES_DIR.resolve() if out and str(out).strip() else EXPORTS_DIR
+            )
+    elif tile_format == "tif":
+        return {"ok": False, "error": "tif is only available for image export"}, 400
+
     if render_only:
         cmd = [str(RUN_SCRIPT), "--render-only", "--bbox", bbox_ok]
     else:
@@ -335,6 +502,15 @@ def start_run(
             cmd.append("--refresh")
         if skip_render:
             cmd.append("--skip-render")
+    if image:
+        cmd.extend(["--image", image])
+        if image_dpi is not None:
+            cmd.extend(["--image-dpi", f"{image_dpi:g}"])
+        if image_name:
+            cmd.extend(["--image-name", image_name])
+        # Zoom range, metatiles, --inside and --resume only apply to tiles.
+        zmin = zmax = metatile = None
+        inside = resume = False
     if zmin is not None:
         cmd.extend(["--zmin", str(zmin)])
     if zmax is not None:
@@ -351,6 +527,8 @@ def start_run(
         cmd.append("--inside")
     if resume:
         cmd.append("--resume")
+    if out_dir is not None:
+        cmd.extend(["--out", str(out_dir)])
 
     with _run_lock:
         if _run_state["running"]:
@@ -465,7 +643,8 @@ def run_status(since: int = 0) -> dict:
         }
 
 
-TILE_PATH_RE = re.compile(r"^/(\d+)/(\d+)/(\d+)\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
+# preview.html requests tiles/{z}/{x}/{y}; bare /{z}/{x}/{y} still works.
+TILE_PATH_RE = re.compile(r"^(?:/tiles)?/(\d+)/(\d+)/(\d+)\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
 COMPARE_TILE_PATH_RE = re.compile(
     r"^/compare/(\d+)/(\d+)/(\d+)\.(jpg|jpeg|png|webp)$", re.IGNORECASE
 )
@@ -735,9 +914,9 @@ def fs_shortcuts() -> list[dict]:
         items.append({"id": "render", "label": "render/", "path": str(render_dir)})
     if TILES_DIR.is_dir():
         items.append(
-            {"id": "tiles", "label": "Aktuelle Kacheln", "path": str(TILES_DIR)}
+            {"id": "tiles", "label": "Current tiles", "path": str(TILES_DIR)}
         )
-    items.append({"id": "repo", "label": "Projekt", "path": str(REPO_ROOT)})
+    items.append({"id": "repo", "label": "Project", "path": str(REPO_ROOT)})
     return items
 
 
@@ -762,9 +941,9 @@ def browse_fs(raw_path: str | None) -> tuple[dict, int]:
     except OSError as exc:
         return {"ok": False, "error": str(exc)}, 400
     if not path.exists():
-        return {"ok": False, "error": f"Pfad nicht gefunden: {path}"}, 404
+        return {"ok": False, "error": f"Path not found: {path}"}, 404
     if not path.is_dir():
-        return {"ok": False, "error": f"Kein Verzeichnis: {path}"}, 400
+        return {"ok": False, "error": f"Not a directory: {path}"}, 400
 
     parent = str(path.parent) if path.parent != path else None
     dirs: list[dict] = []
@@ -773,7 +952,7 @@ def browse_fs(raw_path: str | None) -> tuple[dict, int]:
         children = list(path.iterdir())
     except PermissionError:
         children = []
-        read_error = "Keine Berechtigung zum Lesen dieses Verzeichnisses"
+        read_error = "No permission to read this directory"
     except OSError as exc:
         children = []
         read_error = str(exc)
@@ -821,9 +1000,9 @@ def set_compare_dir(raw_path: str | None) -> tuple[dict, int]:
     except OSError as exc:
         return {"ok": False, "error": str(exc)}, 400
     if not path.exists():
-        return {"ok": False, "error": f"Pfad nicht gefunden: {path}"}, 404
+        return {"ok": False, "error": f"Path not found: {path}"}, 404
     if not path.is_dir():
-        return {"ok": False, "error": f"Kein Verzeichnis: {path}"}, 400
+        return {"ok": False, "error": f"Not a directory: {path}"}, 400
 
     info = quick_tile_info(path)
     with _compare_lock:
@@ -831,7 +1010,7 @@ def set_compare_dir(raw_path: str | None) -> tuple[dict, int]:
     payload = {"ok": True, "path": str(path), **info}
     if not info["looks_like_tiles"]:
         payload["warning"] = (
-            "Keine XYZ-Kacheln (z/x/y.{webp|jpg|png}) in diesem Verzeichnis gefunden"
+            "No XYZ tiles (z/x/y.{webp|jpg|png}) found in this directory"
         )
     return payload, 200
 
@@ -908,7 +1087,7 @@ def _pick_zenity(start: str) -> str:
             exe,
             "--file-selection",
             "--directory",
-            "--title=Kachelverzeichnis wählen",
+            "--title=Choose tile directory",
             f"--filename={_dialog_filename(start)}",
         ]
     )
@@ -919,7 +1098,7 @@ def _pick_kdialog(start: str) -> str:
     if not exe:
         raise _DialogUnavailable("kdialog not found")
     return _run_folder_dialog(
-        [exe, "--getexistingdirectory", start, "Kachelverzeichnis wählen"]
+        [exe, "--getexistingdirectory", start, "Choose tile directory"]
     )
 
 
@@ -932,7 +1111,7 @@ def _pick_yad(start: str) -> str:
             exe,
             "--file-selection",
             "--directory",
-            "--title=Kachelverzeichnis wählen",
+            "--title=Choose tile directory",
             f"--filename={_dialog_filename(start)}",
         ]
     )
@@ -950,7 +1129,7 @@ except Exception:
     pass
 path = filedialog.askdirectory(
     initialdir=start or None,
-    title="Kachelverzeichnis wählen",
+    title="Choose tile directory",
     mustexist=True,
 )
 try:
@@ -969,7 +1148,7 @@ def _pick_tk(start: str) -> str:
 def pick_directory(start: str | None) -> tuple[dict, int]:
     """Open a native OS folder dialog; return the chosen path (localhost only)."""
     if not _pick_lock.acquire(blocking=False):
-        return {"ok": False, "error": "Ein Verzeichnisdialog ist bereits geöffnet"}, 409
+        return {"ok": False, "error": "A folder dialog is already open"}, 409
     try:
         start_dir = _normalize_start_dir(start)
         for picker in (_pick_zenity, _pick_kdialog, _pick_yad, _pick_tk):
@@ -983,10 +1162,227 @@ def pick_directory(start: str | None) -> tuple[dict, int]:
         return {
             "ok": False,
             "fallback": True,
-            "error": "Kein Systemdialog verfügbar (zenity, kdialog oder tkinter).",
+            "error": "No system dialog available (zenity, kdialog or tkinter).",
         }, 501
     finally:
         _pick_lock.release()
+
+
+# --- Snapshots (fixed example images, render/snapshots.py) -------------------
+
+SNAPSHOT_CONFIG = REPO_ROOT / "render" / "snapshots.json"
+SNAPSHOT_SCRIPT = REPO_ROOT / "render" / "snapshots.py"
+SNAPSHOT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+SNAPSHOT_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
+SNAPSHOT_DEFAULTS = {"width": 1108, "height": 878, "quality": 90, "dpi": 300}
+
+_snap_lock = threading.Lock()
+_snap_state: dict = {
+    "running": False,
+    "pid": None,
+    "exit_code": None,
+    "started_at": None,
+    "finished_at": None,
+    "command": None,
+    "ids": [],
+    "lines": [],
+}
+_snap_proc: subprocess.Popen | None = None
+
+
+def _read_snapshot_config() -> dict:
+    if not SNAPSHOT_CONFIG.is_file():
+        return {"defaults": dict(SNAPSHOT_DEFAULTS), "snapshots": []}
+    cfg = json.loads(SNAPSHOT_CONFIG.read_text(encoding="utf-8"))
+    cfg.setdefault("defaults", {})
+    cfg.setdefault("snapshots", [])
+    return cfg
+
+
+def snapshot_out_dir(cfg: dict) -> Path:
+    """Image directory: "out_dir" relative to the config file (as in snapshots.py)."""
+    return (SNAPSHOT_CONFIG.parent / str(cfg.get("out_dir") or ".")).resolve()
+
+
+def snapshot_info() -> tuple[dict, int]:
+    try:
+        cfg = _read_snapshot_config()
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": f"{SNAPSHOT_CONFIG}: {exc}"}, 500
+    defaults = {**SNAPSHOT_DEFAULTS, **cfg["defaults"]}
+    images = {}
+    out_dir = snapshot_out_dir(cfg)
+    for snap in cfg["snapshots"]:
+        name = snap.get("file") or f"{snap.get('id')}.jpg"
+        path = out_dir / name
+        if path.is_file():
+            images[str(snap.get("id"))] = int(path.stat().st_mtime)
+    return {
+        "ok": True,
+        "config": str(SNAPSHOT_CONFIG.relative_to(REPO_ROOT)),
+        "out_dir": str(out_dir.relative_to(REPO_ROOT)) if out_dir.is_relative_to(REPO_ROOT) else str(out_dir),
+        "defaults": defaults,
+        "snapshots": cfg["snapshots"],
+        "images": images,
+    }, 200
+
+
+def _clean_snapshot(raw: dict, defaults: dict) -> tuple[dict | None, str | None]:
+    """Validate one snapshot from the UI; keep only fields that differ from defaults."""
+    if not isinstance(raw, dict):
+        return None, "snapshot must be an object"
+    sid = str(raw.get("id", "")).strip()
+    if not SNAPSHOT_ID_RE.match(sid):
+        return None, f"invalid id {sid!r} (letters, digits, _ and -)"
+    name = str(raw.get("file") or f"{sid}.jpg").strip()
+    if not SNAPSHOT_FILE_RE.match(name):
+        return None, f"{sid}: invalid file name {name!r} (name.jpg/.png/.webp, no folders)"
+    try:
+        lat, lon = (float(v) for v in raw.get("center", []))
+        zoom = float(raw.get("zoom"))
+    except (TypeError, ValueError):
+        return None, f"{sid}: center [lat, lon] and zoom must be numbers"
+    if not (-85 <= lat <= 85 and -180 <= lon <= 180):
+        return None, f"{sid}: center out of range"
+    if not 0 <= zoom <= 24:
+        return None, f"{sid}: zoom must be 0-24"
+    out: dict = {"id": sid, "file": name}
+    title = str(raw.get("title") or "").strip()
+    if title:
+        out["title"] = title[:200]
+    out["center"] = [round(lat, 7), round(lon, 7)]
+    out["zoom"] = int(zoom) if zoom == int(zoom) else round(zoom, 3)
+    for key, lo, hi in (("width", 16, 8192), ("height", 16, 8192), ("quality", 1, 100), ("dpi", 1, 2400)):
+        if raw.get(key) in (None, ""):
+            continue
+        try:
+            val = int(raw[key])
+        except (TypeError, ValueError):
+            return None, f"{sid}: {key} must be an integer"
+        if not lo <= val <= hi:
+            return None, f"{sid}: {key} must be {lo}-{hi}"
+        if val != defaults.get(key):
+            out[key] = val
+    return out, None
+
+
+def save_snapshot_config(payload: dict) -> tuple[dict, int]:
+    try:
+        cfg = _read_snapshot_config()
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": f"{SNAPSHOT_CONFIG}: {exc}"}, 500
+    defaults = {**SNAPSHOT_DEFAULTS, **cfg["defaults"]}
+    raw = payload.get("snapshots")
+    if not isinstance(raw, list):
+        return {"ok": False, "error": "snapshots must be a list"}, 400
+    snaps, ids, files = [], set(), set()
+    for item in raw:
+        snap, err = _clean_snapshot(item, defaults)
+        if err:
+            return {"ok": False, "error": err}, 400
+        if snap["id"] in ids:
+            return {"ok": False, "error": f"duplicate id {snap['id']!r}"}, 400
+        if snap["file"].lower() in files:
+            return {"ok": False, "error": f"duplicate file {snap['file']!r}"}, 400
+        ids.add(snap["id"])
+        files.add(snap["file"].lower())
+        snaps.append(snap)
+    cfg["snapshots"] = snaps
+    SNAPSHOT_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SNAPSHOT_CONFIG.with_suffix(".json.tmp")
+    text = json.dumps(cfg, ensure_ascii=False, indent=2)
+    # Keep "center": [lat, lon] on one line.
+    text = re.sub(r'"center": \[\s*([^,\s]+),\s*([^\]\s]+)\s*\]', r'"center": [\1, \2]', text)
+    tmp.write_text(text + "\n", encoding="utf-8")
+    os.replace(tmp, SNAPSHOT_CONFIG)
+    return snapshot_info()
+
+
+def _follow_snapshots(proc: subprocess.Popen) -> None:
+    assert proc.stdout is not None
+    for raw in proc.stdout:
+        line = raw.decode("utf-8", "replace").rstrip("\n")
+        with _snap_lock:
+            _snap_state["lines"].append(line)
+            if len(_snap_state["lines"]) > 2000:
+                del _snap_state["lines"][:-2000]
+    code = proc.wait()
+    with _snap_lock:
+        _snap_state["running"] = False
+        _snap_state["exit_code"] = code
+        _snap_state["finished_at"] = time.time()
+
+
+def start_snapshots(payload: dict) -> tuple[dict, int]:
+    global _snap_proc
+    source = str(payload.get("source") or "tiles")
+    if source not in ("qgis", "tiles"):
+        return {"ok": False, "error": "source must be qgis or tiles"}, 400
+    ids = payload.get("ids") or []
+    if not isinstance(ids, list) or not all(isinstance(i, str) and SNAPSHOT_ID_RE.match(i) for i in ids):
+        return {"ok": False, "error": "ids must be a list of snapshot ids"}, 400
+    cmd = [sys.executable, str(SNAPSHOT_SCRIPT), "--config", str(SNAPSHOT_CONFIG), "--source", source]
+    if source == "tiles":
+        cmd += ["--tiles", str(TILES_DIR)]
+    if ids:
+        cmd += ["--only", *ids]
+    with _snap_lock:
+        if _snap_state["running"]:
+            return {"ok": False, "error": "Snapshots are already being rendered"}, 409
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(REPO_ROOT),
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}, 500
+        _snap_proc = proc
+        _snap_state.update(
+            running=True,
+            pid=proc.pid,
+            exit_code=None,
+            started_at=time.time(),
+            finished_at=None,
+            command=" ".join(cmd),
+            ids=list(ids),
+            lines=[],
+        )
+    threading.Thread(target=_follow_snapshots, args=(proc,), daemon=True).start()
+    return {"ok": True, "pid": proc.pid}, 202
+
+
+def stop_snapshots() -> tuple[dict, int]:
+    with _snap_lock:
+        if not _snap_state["running"] or _snap_proc is None:
+            return {"ok": False, "error": "No snapshot render in progress"}, 409
+        _snap_proc.terminate()
+    return {"ok": True}, 200
+
+
+def snapshot_status(since: int = 0) -> dict:
+    with _snap_lock:
+        lines = _snap_state["lines"]
+        return {
+            **{k: v for k, v in _snap_state.items() if k != "lines"},
+            "next": len(lines),
+            "lines": lines[max(0, since):],
+        }
+
+
+def resolve_snapshot_image(url_path: str) -> Path | None:
+    """/snapshots/<file> → image file of a configured snapshot."""
+    name = url_path[len("/snapshots/"):]
+    if not SNAPSHOT_FILE_RE.match(name):
+        return None
+    try:
+        path = snapshot_out_dir(_read_snapshot_config()) / name
+    except (OSError, json.JSONDecodeError):
+        return None
+    return path if path.is_file() else None
 
 
 def tile_content_type(path: Path) -> str:
@@ -1053,6 +1449,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
             return
+        if parsed.path == "/api/presets":
+            result, code = presets_info()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
         if parsed.path in ("/api/compare", "/api/compare/info"):
             status, body, ctype = _json_bytes(compare_info())
             self._send(status, body, ctype)
@@ -1068,6 +1469,26 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                         since = 0
             status, body, ctype = _json_bytes(run_status(since))
             self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/snapshots":
+            result, code = snapshot_info()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/snapshots/status":
+            try:
+                since = max(0, int(parse_qs(parsed.query).get("since", ["0"])[0]))
+            except ValueError:
+                since = 0
+            status, body, ctype = _json_bytes(snapshot_status(since))
+            self._send(status, body, ctype)
+            return
+        if parsed.path.startswith("/snapshots/"):
+            image = resolve_snapshot_image(parsed.path)
+            if image is None:
+                self.send_error(404, "Snapshot image not found")
+                return
+            self._send(200, image.read_bytes(), tile_content_type(image))
             return
         if parsed.path.startswith("/compare/"):
             tile_path = resolve_compare_tile_path(parsed.path)
@@ -1085,8 +1506,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             self._send(200, data, ctype)
             return
         if parsed.path in ("/", "/preview.html"):
-            # Always serve preview from tiles dir
-            self.path = "/preview.html"
+            self._send(200, PREVIEW_HTML.read_bytes(), "text/html; charset=utf-8")
+            return
         return super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -1124,9 +1545,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 tile_format = str(tile_format).lower()
                 if tile_format == "jpeg":
                     tile_format = "jpg"
-                if tile_format not in ("webp", "png", "jpg"):
+                if tile_format == "tiff":
+                    tile_format = "tif"
+                if tile_format not in ("webp", "png", "jpg", "tif"):
                     status, body, ctype = _json_bytes(
-                        {"ok": False, "error": "format must be webp, png or jpg"}, 400
+                        {"ok": False, "error": "format must be webp, png, jpg or tif"}, 400
                     )
                     self._send(status, body, ctype)
                     return
@@ -1184,6 +1607,38 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     return
             else:
                 metatile = None
+            image = payload.get("image")
+            image_dpi = None
+            image_name = None
+            if isinstance(image, dict):
+                try:
+                    iw, ih = int(image.get("width")), int(image.get("height"))
+                    image_dpi = float(image.get("dpi") or 300)
+                except (TypeError, ValueError):
+                    status, body, ctype = _json_bytes(
+                        {"ok": False, "error": "image width/height/dpi must be numbers"}, 400
+                    )
+                    self._send(status, body, ctype)
+                    return
+                if iw < 1 or ih < 1 or not (10 <= image_dpi <= 2400):
+                    status, body, ctype = _json_bytes(
+                        {"ok": False, "error": "image size >= 1 px and dpi 10-2400 required"},
+                        400,
+                    )
+                    self._send(status, body, ctype)
+                    return
+                image_name = str(image.get("name") or "").strip() or None
+                image = f"{iw}x{ih}"
+            else:
+                image = None
+            out = payload.get("out")
+            if out is not None and str(out).strip() != "":
+                # A custom output path writes outside render/tiles: local clients only.
+                if self._reject_nonlocal_fs():
+                    return
+                out = str(out)
+            else:
+                out = None
             result, code = start_run(
                 str(payload.get("data", "")),
                 str(payload.get("bbox", "")),
@@ -1198,6 +1653,10 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 metatile=metatile,
                 inside=bool(payload.get("inside", False)),
                 resume=bool(payload.get("resume", False)),
+                out=out,
+                image=image,
+                image_dpi=image_dpi,
+                image_name=image_name,
             )
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
@@ -1205,6 +1664,27 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/run/stop":
             result, code = stop_run()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+
+        if parsed.path in ("/api/snapshots", "/api/snapshots/render", "/api/snapshots/stop"):
+            if self._reject_nonlocal_fs():
+                return
+            if parsed.path == "/api/snapshots":
+                result, code = save_snapshot_config(payload)
+            elif parsed.path == "/api/snapshots/render":
+                result, code = start_snapshots(payload)
+            else:
+                result, code = stop_snapshots()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+
+        if parsed.path == "/api/presets":
+            if self._reject_nonlocal_fs():
+                return
+            result, code = save_presets(payload)
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
             return
@@ -1247,6 +1727,8 @@ def main() -> None:
     mimetypes.add_type("application/json", ".json")
     if not TILES_DIR.is_dir():
         raise SystemExit(f"Tiles directory missing: {TILES_DIR}")
+    if not PREVIEW_HTML.is_file():
+        raise SystemExit(f"Preview page missing: {PREVIEW_HTML}")
     if not RUN_SCRIPT.is_file():
         raise SystemExit(f"run.sh missing: {RUN_SCRIPT}")
 
@@ -1257,7 +1739,9 @@ def main() -> None:
     print(f"PBFs:    {OSM_DIR}")
     print(
         "API:     GET /api/pbfs  GET /api/fs/browse  POST /api/fs/pick  POST /api/compare  "
-        "POST /api/run  GET /api/run/status  POST /api/run/stop"
+        "POST /api/run  GET /api/run/status  POST /api/run/stop  GET|POST /api/presets\n"
+        "         GET|POST /api/snapshots  POST /api/snapshots/render  "
+        "GET /api/snapshots/status  POST /api/snapshots/stop"
     )
     try:
         server.serve_forever()

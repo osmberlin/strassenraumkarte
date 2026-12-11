@@ -43,41 +43,9 @@ def extract_sql_from_datasource(datasource: str) -> tuple[str, str | None]:
     return datasource[:idx], datasource[idx + len(marker) :]
 
 
-def decode_source_attr(value: str) -> str:
-    return (
-        value.replace("&quot;", '"')
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-    )
-
-
-def encode_source_attr(value: str) -> str:
-    return (
-        value.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
-
-
-def extract_sql_from_source_attr(source: str) -> tuple[str, str | None]:
-    marker = " sql="
-    idx = source.find(marker)
-    if idx == -1:
-        return source, None
-    return source[:idx], decode_source_attr(source[idx + len(marker) :])
-
-
 def add_layer_filter_to_datasource(datasource: str, layer_filter: str) -> str:
     base, existing = extract_sql_from_datasource(datasource)
     return f"{base} sql={combine_sql(existing, layer_filter)}"
-
-
-def add_layer_filter_to_source_attr(source: str, layer_filter: str) -> str:
-    base, existing = extract_sql_from_source_attr(source)
-    combined = encode_source_attr(combine_sql(existing, layer_filter))
-    return f"{base} sql={combined}"
 
 
 def new_layer_id(base_name: str) -> str:
@@ -102,9 +70,11 @@ def apply_layer_filter_to_tree(group: ET.Element, layer_filter: str, id_map: dic
             new_id = new_layer_id(child.get("name", "layer"))
             id_map[old_id] = new_id
             child.set("id", new_id)
+            # ElementTree already decodes/encodes XML entities in attribute
+            # values, so the source string is handled like the datasource text.
             source = child.get("source")
             if source:
-                child.set("source", add_layer_filter_to_source_attr(source, layer_filter))
+                child.set("source", add_layer_filter_to_datasource(source, layer_filter))
         elif child.tag == "layer-tree-group":
             apply_layer_filter_to_tree(child, layer_filter, id_map)
 
@@ -114,12 +84,13 @@ def build_legend_from_tree(tree_group: ET.Element) -> ET.Element:
         for child in node:
             if child.tag == "layer-tree-group":
                 subgroup = ET.SubElement(legend_parent, "legendgroup")
-                subgroup.set("open", child.get("expanded", "0"))
+                subgroup.set("open", "true" if child.get("expanded", "0") == "1" else "false")
                 subgroup.set("name", child.get("name", ""))
                 subgroup.set("checked", child.get("checked", "Qt::Checked"))
                 walk_tree(child, subgroup)
             elif child.tag == "layer-tree-layer":
-                expanded = child.get("expanded", "0")
+                # QGIS writes the legacy legend with true/false and visible="1".
+                expanded = "true" if child.get("expanded", "0") == "1" else "false"
                 legendlayer = ET.SubElement(legend_parent, "legendlayer")
                 legendlayer.set("open", expanded)
                 legendlayer.set("showFeatureCount", "0")
@@ -132,7 +103,7 @@ def build_legend_from_tree(tree_group: ET.Element) -> ET.Element:
                 legendlayerfile = ET.SubElement(filegroup, "legendlayerfile")
                 legendlayerfile.set("layerid", child.get("id", ""))
                 legendlayerfile.set("isInOverview", "0")
-                legendlayerfile.set("visible", "0")
+                legendlayerfile.set("visible", "1")
 
     result = ET.Element("legendgroup")
     walk_tree(tree_group, result)

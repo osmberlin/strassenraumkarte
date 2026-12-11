@@ -5,7 +5,8 @@ data/parking/**
 !data/parking/.gitkeep
 render/tiles/**
 !render/tiles/.gitkeep
-!render/tiles/preview.html
+render/exports/*
+!render/exports/.gitkeep
 logs/*
 !logs/.gitkeep
 
