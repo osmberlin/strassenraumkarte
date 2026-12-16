@@ -184,7 +184,10 @@ junction_attrs AS (
 ),
 -- closed road area per clipping polygon, minus the islands the closing swallowed
 -- (islands from all road areas within the clipping polygon + 2r)
-junction_closed AS (
+-- MATERIALIZED: otherwise the planner re-runs this aggregation over all clipping polygons
+-- once per clipping polygon (quadratic; hours instead of seconds on a large city).
+-- The result is identical.
+junction_closed AS MATERIALIZED (
     SELECT
         clip_id,
         ST_Buffer(
