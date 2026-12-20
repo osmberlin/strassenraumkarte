@@ -7,7 +7,7 @@
       "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
       "bbox": "13.229942,52.418283,13.542366,52.582609",
       "parking": "parkraum-berlin-euvm",
-      "zmin": 13,
+      "zmin": 12,
       "zmax": 20,
       "format": "webp",
       "quality": 90,

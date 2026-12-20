@@ -81,11 +81,11 @@ Shared defaults live in `data/db_config.sh`.
 
 How long a render takes depends on the extent and the zoom range. Measured on a machine with 32 GB RAM and an Intel i7-7700HQ (8 threads):
 
-| Extent                                                     | Zoom  | Duration                                   |
-| ---------------------------------------------------------- | ----- | ------------------------------------------ |
-| A few streets or a neighbourhood                           | 15–20 | a few minutes                              |
-| A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 30 minutes                             |
-| A major city (e.g. Berlin city area, ca. 400 km²)          | 13–20 | ca. 6 hours, plus ~45 min data preparation |
+| Extent                                                     | Zoom  | Duration                                     |
+| ---------------------------------------------------------- | ----- | -------------------------------------------- |
+| A few streets or a neighbourhood                           | 15–20 | a few minutes                                |
+| A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 30 minutes                               |
+| A major city (e.g. Berlin city area, ca. 400 km²)          | 12–20 | ca. 5.5 hours, plus ~45 min data preparation |
 
 Zoom 20 takes by far the longest. For a first try, a small extent with `--zmax 19` is enough (see the examples below).
 

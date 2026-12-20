@@ -7,24 +7,16 @@
       "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf"
     },
     {
-      "id": "berlin-innenstadt",
-      "label": "Berlin city centre",
-      "bbox": "13.274574,52.443141,13.484859,52.558195",
-      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
-      "zmin": 13,
-      "zmax": 20
-    },
-    {
-      "id": "berlin-innenstadt-erweitert",
-      "label": "Berlin city centre (extended)",
+      "id": "berlin-city-center",
+      "label": "Berlin City Center",
       "bbox": "13.229942,52.418283,13.542366,52.582609",
       "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
-      "zmin": 13,
+      "zmin": 12,
       "zmax": 20
     },
     {
-      "id": "berlin-gesamtstadt",
-      "label": "Berlin (whole city)",
+      "id": "berlin-and-surroundings",
+      "label": "Berlin and surroundings",
       "bbox": "13.008499,52.334460,13.813934,52.707595",
       "data": "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
       "zmin": 12,

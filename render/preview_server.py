@@ -664,23 +664,16 @@ DEFAULT_START_ZOOM = 17
 
 
 def tile_format_info(root: Path | None = None) -> dict:
-    """Count tile files, suggest preview format, and locate a start view."""
-    counts = {"webp": 0, "jpg": 0, "png": 0}
+    """Suggest preview format from a file sample and locate a start view.
+
+    Counting every tile (rglob) took seconds once the tree held ~1M files,
+    and the preview waits for this before adding the tile layer.
+    """
     directory = TILES_DIR if root is None else root
-    if directory.is_dir():
-        for path in directory.rglob("*"):
-            if not path.is_file():
-                continue
-            ext = path.suffix.lower()
-            if ext == ".webp":
-                counts["webp"] += 1
-            elif ext in (".jpg", ".jpeg"):
-                counts["jpg"] += 1
-            elif ext == ".png":
-                counts["png"] += 1
-    # Most files wins; webp breaks ties and is the empty-dir default.
-    suggested = max(TILE_FORMATS, key=lambda f: (counts[f], f == "webp"))
-    payload: dict = {**counts, "suggested": suggested}
+    quick = quick_tile_info(directory) if directory.is_dir() else {}
+    # Most sampled files wins; webp breaks ties and is the empty-dir default.
+    suggested = quick.get("suggested") or "webp"
+    payload: dict = {**quick.get("sample_counts", {}), "suggested": suggested}
     view = tile_start_view(directory)
     if view:
         payload.update(view)
