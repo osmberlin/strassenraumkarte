@@ -31,6 +31,8 @@ The following tools are required to run the data pipeline and tile rendering (pa
 | **osm2pgsql**                       | OSM import into PostGIS                                                        |
 | **osmium-tool** (`osmium`)          | Optional bbox extracts from a PBF                                              |
 | **QGIS** (PyQGIS / Python bindings) | Render XYZ tiles from `style/strassenraumkarte.qgz` via a custom metatile loop |
+| **curl**                            | Downloads (Geofabrik extracts, TILDA parking data)                             |
+| **Python packages** `Pillow`, `psycopg2` (optional) | Needed for image export and tile updates; `psycopg2` also speeds up rendering at z19+ |
 
 
 Optional for interactive styling: open `style/strassenraumkarte.qgz` in the QGIS GUI (same database connection as below).
@@ -149,7 +151,7 @@ Both steps can also be run separately, e.g. to look at the data in QGIS first, o
 | `--inside`          | Only write tiles fully inside the bbox (keeps edges of a larger render intact) |
 | `--jobs`            | Parallel workers: `dynamic` (default, based on free RAM) or a fixed number    |
 | `--format`          | `webp` (default), `png` or `jpg`                                              |
-| `--quality`         | WebP/JPEG quality 0–100 (default: 95; 100 = lossless WebP)                    |
+| `--quality`         | WebP/JPEG quality 0–100 (default: 90 for tiles, 95 for image export; 100 = lossless WebP) |
 | `--background`      | Background colour `#rrggbb` (default: `#ededed`)                              |
 | `--dpi`             | Render DPI (default: 96)                                                      |
 | `--metatile`        | Metatile size in tiles per side (default: `8,18:16` = 8, from z18 on 16)      |
@@ -192,6 +194,7 @@ In the browser you can:
 - **Start a run:** Draw a bounding box on the map, pick a local PBF from `data/osm` or a Geofabrik region, set the options (zoom range, `--render-only`, `--resume`, …) and start `run.sh`. The log is shown live.
 - **Image export:** Render the bounding box as one image file instead of tiles (see below).
 - **Presets:** Save the current bounding box, data source, zoom range and image settings as a preset.
+- **Tile updates:** Define update areas (bounding box, data source, zoom range) and start an update for them. Only tiles whose pixels changed are rendered again and uploaded to the tile server; the run history shows the updated tiles on the map (see [Incremental tile updates](#incremental-tile-updates)).
 
 To only view tiles without the run controls, a plain web server is enough: `cd render && python3 -m http.server 8000`, then open http://127.0.0.1:8000/preview.html.
 
@@ -211,6 +214,17 @@ Options:
 - **Resolution:** `--image-dpi` (default: 300). Labels and lines come out at their size on paper; the image looks like the map at the same scale, only sharper.
 - **Extent:** The bounding box is widened to the aspect ratio of the image if needed.
 - **Output:** PNG in `render/exports` by default; `--format` (`png`, `tif`, `jpg`, `webp`), `--out` and `--image-name` change this.
+
+### Incremental tile updates
+
+`update/update.py` keeps a published tile set up to date: it processes a fresh extract and renders and uploads only the tiles that changed since the last run.
+
+- **Areas:** `update/areas.json`, easiest to edit in the [preview](#interactive-preview).
+- **Tile server:** FTP access in `update/.env` (see `update/.env.example`).
+
+```bash
+update/update.py --area berlin
+```
 
 ### Rendering + CRS
 
