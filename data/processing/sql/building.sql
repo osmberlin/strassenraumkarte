@@ -208,7 +208,8 @@ ANALYZE temp_parts_single;
 DROP TABLE IF EXISTS building_parts;
 
 CREATE TABLE building_parts AS
-SELECT height, floating, layer, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
+-- ST_Normalize: the ring start of the union follows the input row order
+SELECT height, floating, layer, ST_Normalize((ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom) AS geom
 FROM temp_parts_single
 GROUP BY cluster_id, height, floating, layer;
 
@@ -216,7 +217,7 @@ GROUP BY cluster_id, height, floating, layer;
 DROP TABLE IF EXISTS building_parts_dissolved_height;
 
 CREATE TABLE building_parts_dissolved_height AS
-SELECT height, layer, (ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom AS geom
+SELECT height, layer, ST_Normalize((ST_Dump(ST_SetSRID(ST_CollectionExtract(ST_MakeValid(ST_CoverageUnion(geom)), 3), :building_srid))).geom) AS geom
 FROM temp_parts_single
 GROUP BY cluster_id, height, layer;
 
@@ -227,10 +228,12 @@ DROP TABLE IF EXISTS building_shade;
 CREATE TABLE building_shade AS
 WITH src AS (
     SELECT
-        ROW_NUMBER() OVER () AS id,
+        ROW_NUMBER() OVER (ORDER BY height, layer, ST_AsEWKB(ST_Normalize(geom))) AS id,
         height,
         layer,
-        ST_ForcePolygonCCW(ST_MakeValid(geom)) AS geom,
+        -- normalised ring start: the extrusion depends on the start vertex,
+        -- which otherwise follows the coverage union's input order
+        ST_ForcePolygonCCW(ST_Normalize(ST_MakeValid(geom))) AS geom,
         :'building_shade_base_m'::double precision
             + (:'building_shade_max_m'::double precision
                - :'building_shade_base_m'::double precision)
@@ -359,8 +362,10 @@ SELECT
         ELSE 'footline_uncovered'
     END AS class,
     layer,
-    -- the segments are already free of duplicates (footprints don't share edges, separators lie inside them), so no union is needed
-    (ST_Dump(ST_LineMerge(ST_Collect(geom)))).geom AS geom
+    -- the segments are already free of duplicates (footprints don't share edges, separators lie inside them), so no union is needed;
+    -- normalised segments in a fixed order and normalised results: direction and start of the merged lines (dash phase)
+    -- would otherwise follow the input row order
+    ST_Normalize((ST_Dump(ST_LineMerge(ST_Collect(ST_Normalize(geom) ORDER BY ST_AsEWKB(ST_Normalize(geom)))))).geom) AS geom
 FROM temp_building_footlines
 GROUP BY covered, layer;
 
@@ -377,7 +382,7 @@ INSERT INTO building_lines (class, layer, geom)
 SELECT DISTINCT ON (edge.id, face.layer)
     'part_outline' AS class,
     face.layer,
-    edge.geom
+    ST_Normalize(edge.geom)
 FROM (
     SELECT ROW_NUMBER() OVER () AS id, d.geom
     FROM temp_edges, ST_Dump(temp_edges.geom) AS d

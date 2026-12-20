@@ -3,12 +3,18 @@
 # Usage:
 #   ./data_preparation.sh [--data <url|path>] [--bbox xmin,ymin,xmax,ymax]
 #                         [--crs EPSG] [--refresh] [--skip-processing]
+#                         [--parking <tilda-region>] [--parking-table <table>]
 #
 #   --data              OSM PBF source (URL or local path). If omitted, only SQL processing runs on the existing DB.
 #   --bbox              Optional WGS84 extract before import (requires --data). Without --bbox the full PBF is imported.
 #   --crs               Project CRS as EPSG code (default: from env CRS / 3857). Used by osm2pgsql Lua import.
 #   --refresh           Drop and recreate the public schema before import/processing.
 #   --skip-processing   Skip SQL processing steps (import only, if --data is set).
+#   --parking           TILDA region slug (e.g. parkraum-berlin-euvm): download street parking from
+#                       tilda-geo.de into parking/street_parking.gpkg before import (uses --bbox if set).
+#                       Needs TILDA_API_KEY (env or data/.env, see data/.env.example). Without it the
+#                       existing files in parking/ are used.
+#   --parking-table     TILDA export table for --parking (default: parkings).
 #
 # After processing, render tables get a missing GIST index, a tid key for QGIS,
 # and VACUUM ANALYZE (processing/sql/render_prepare.sql).
@@ -35,9 +41,11 @@ DATA_SOURCE="false"     # --data: URL or path to osm pbf. If omitted, only proce
 DATA_EXTRACT="false"    # --bbox: optional osmium extract (e.g. 13.3924,52.4543,13.4859,52.5009)
 DB_REFRESH="false"      # --refresh: drop/recreate public schema
 SKIP_PROCESSING="false" # --skip-processing: skip SQL processing
+PARKING_REGION=""       # --parking: TILDA region slug for street parking download
+PARKING_TABLE="parkings" # --parking-table: TILDA export table
 
 usage() {
-  echo "Usage: $0 [--data <url|path>] [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing]"
+  echo "Usage: $0 [--data <url|path>] [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing] [--parking <tilda-region>] [--parking-table <table>]"
 }
 
 # parse long options
@@ -69,6 +77,15 @@ while [[ $# -gt 0 ]]; do
       fi
       CRS="$2"
       export CRS
+      shift 2
+      ;;
+    --parking|--parking-table)
+      if [[ -z "${2:-}" || "$2" == --* ]]; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] $1 requires a value." >&2
+        usage
+        exit 1
+      fi
+      if [[ "$1" == "--parking" ]]; then PARKING_REGION="$2"; else PARKING_TABLE="$2"; fi
       shift 2
       ;;
     --refresh)
@@ -117,6 +134,22 @@ if [[ "$DATA_SOURCE" != "false" && ! "$DATA_SOURCE" =~ ^(http|https|ftp):// ]]; 
 fi
 
 cd "$DIR"
+
+# street parking from TILDA (before touching the DB, so a failed download aborts early)
+if [[ -n "$PARKING_REGION" ]]; then
+  if [[ "$SKIP_PROCESSING" = "true" ]]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [WARNING] --parking ignored with --skip-processing (street parking is imported during processing)."
+  else
+    PARKING_DL_ARGS=(--region "$PARKING_REGION" --table "$PARKING_TABLE" --out "$DIR/parking/street_parking.gpkg")
+    if [[ "$DATA_EXTRACT" != "false" ]]; then
+      PARKING_DL_ARGS+=(--bbox "$DATA_EXTRACT")
+    fi
+    if ! bash "$DIR/parking_download.sh" "${PARKING_DL_ARGS[@]}"; then
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Street parking download from TILDA failed. Aborting script." >&2
+      exit 1
+    fi
+  fi
+fi
 
 # check data source:
 if ! [ "$DATA_SOURCE" = "false" ]; then

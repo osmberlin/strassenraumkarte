@@ -23,6 +23,10 @@ loads the project while the old worker keeps rendering. A worker lost to a
 crash or the OOM killer has its metatile re-queued. Metatiles that had to be
 split under memory pressure are listed in --out/.srk-reduced-metatiles.txt
 and rendered again at full size by --resume.
+With --tile-list only the listed tiles are written (incremental updates): the
+metatiles are the same as in a full render of the bbox (same grid, same render
+extent, so patterns and labels line up with the neighbouring old tiles), but
+only those containing a listed tile are rendered.
 Each metatile is rendered in passes of --layer-group layers (bottom first) and
 a final labels pass, which keeps QGIS' per-layer offscreen images from piling
 up for the whole layer stack (see DEFAULT_LAYER_GROUP).
@@ -45,7 +49,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # GDAL defaults its block cache to ~5 % of RAM *per process*; with several
@@ -139,6 +143,11 @@ class MetaTile:
     rx1: int
     ry0: int
     ry1: int
+    # --tile-list: only these core tiles (x, y) are written; None = all
+    only: Optional[FrozenSet[Tuple[int, int]]] = None
+
+    def writes(self, tx: int, ty: int) -> bool:
+        return self.only is None or (tx, ty) in self.only
 
     @property
     def width_tiles(self) -> int:
@@ -150,6 +159,9 @@ class MetaTile:
 
     @property
     def tile_count(self) -> int:
+        """Core tiles this metatile writes."""
+        if self.only is not None:
+            return len(self.only)
         return self.width_tiles * self.height_tiles
 
     @property
@@ -457,6 +469,13 @@ def split_metatile(mt: MetaTile, size_cap: int, gutter: int) -> List[MetaTile]:
         y1 = min(mt.y1, y0 + size_cap - 1)
         for x0 in range(mt.x0, mt.x1 + 1, size_cap):
             x1 = min(mt.x1, x0 + size_cap - 1)
+            only = None
+            if mt.only is not None:
+                only = frozenset(
+                    (tx, ty) for (tx, ty) in mt.only if x0 <= tx <= x1 and y0 <= ty <= y1
+                )
+                if not only:
+                    continue
             parts.append(
                 MetaTile(
                     mt.z,
@@ -468,6 +487,7 @@ def split_metatile(mt: MetaTile, size_cap: int, gutter: int) -> List[MetaTile]:
                     min(max_xy, x1 + gutter),
                     max(0, y0 - gutter),
                     min(max_xy, y1 + gutter),
+                    only,
                 )
             )
     return parts
@@ -1068,6 +1088,8 @@ def write_metatile_tiles(
     written = 0
     for ty in range(mt.y0, mt.y1 + 1):
         for tx in range(mt.x0, mt.x1 + 1):
+            if not mt.writes(tx, ty):
+                continue
             px = (tx - mt.rx0) * TILE_SIZE_PX
             py = (ty - mt.ry0) * TILE_SIZE_PX
             tile = image.copy(px, py, TILE_SIZE_PX, TILE_SIZE_PX)
@@ -1179,6 +1201,8 @@ def metatile_tiles_present(mt: MetaTile, out_dir: str, fmt: str) -> bool:
     """True when every core tile of this metatile is already a non-empty file."""
     for ty in range(mt.y0, mt.y1 + 1):
         for tx in range(mt.x0, mt.x1 + 1):
+            if not mt.writes(tx, ty):
+                continue
             path = os.path.join(out_dir, str(mt.z), str(tx), f"{ty}.{fmt}")
             if not os.path.isfile(path) or os.path.getsize(path) <= 0:
                 return False
@@ -1303,6 +1327,65 @@ def collect_metatiles(
         metas.extend(zoom_metas)
         total_tiles += sum(m.tile_count for m in zoom_metas)
     return hilbert_sort_metatiles(metas), total_tiles
+
+
+def read_tile_list(path: str) -> Set[Tuple[int, int, int]]:
+    """Tiles from a text file, one per line: "z/x/y" or "z x y" (# comments)."""
+    tiles: Set[Tuple[int, int, int]] = set()
+    with open(path, encoding="utf-8") as fh:
+        for n, line in enumerate(fh, 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = re.split(r"[/\s,]+", line)
+            if len(parts) != 3:
+                raise ValueError(f"{path}:{n}: expected z/x/y, got {line!r}")
+            z, x, y = (int(p) for p in parts)
+            tiles.add((z, x, y))
+    return tiles
+
+
+def restrict_to_tiles(
+    metas: Sequence[MetaTile], tiles: Set[Tuple[int, int, int]], whole: bool = False
+) -> Tuple[List[MetaTile], int]:
+    """Keep the metatiles that contain listed tiles; they write only those.
+
+    With whole=True a metatile is kept when its render extent (core plus
+    gutter) contains a listed tile, and it writes all its core tiles: a
+    change in the gutter can move labels anywhere in the metatile.
+
+    Returns the kept metatiles and the number of listed tiles outside every
+    metatile (outside the bbox or the zoom range).
+    """
+    by_z: Dict[int, Set[Tuple[int, int]]] = {}
+    for z, x, y in tiles:
+        by_z.setdefault(z, set()).add((x, y))
+    kept: List[MetaTile] = []
+    used = 0
+    for mt in metas:
+        cand = by_z.get(mt.z)
+        if not cand:
+            continue
+        only = frozenset(
+            (x, y) for (x, y) in cand if mt.x0 <= x <= mt.x1 and mt.y0 <= y <= mt.y1
+        )
+        if whole and not only:
+            # listed tile in the gutter ring (render extent minus core)?
+            ring = (
+                (x, y)
+                for y in range(mt.ry0, mt.ry1 + 1)
+                for x in (range(mt.rx0, mt.rx1 + 1) if not mt.y0 <= y <= mt.y1 else
+                          [*range(mt.rx0, mt.x0), *range(mt.x1 + 1, mt.rx1 + 1)])
+            )
+            if any(t in cand for t in ring):
+                kept.append(mt)
+            continue
+        if only:
+            kept.append(
+                MetaTile(mt.z, mt.x0, mt.x1, mt.y0, mt.y1, mt.rx0, mt.rx1, mt.ry0, mt.ry1, None if whole else only)
+            )
+            used += len(only)
+    return kept, len(tiles) - used
 
 
 @dataclass
@@ -2239,6 +2322,21 @@ def run(args: argparse.Namespace) -> int:
         args.gutter,
         inside=args.inside,
     )
+    if args.tile_list:
+        try:
+            listed = read_tile_list(args.tile_list)
+        except (OSError, ValueError) as exc:
+            log("ERROR", f"--tile-list: {exc}")
+            return 1
+        full_metas = len(metas)
+        metas, outside = restrict_to_tiles(metas, listed, whole=args.whole_metatiles)
+        total_tiles = sum(mt.tile_count for mt in metas)
+        log(
+            "INFO",
+            f"Tile list: {len(listed)} tile(s) → {total_tiles} in {len(metas)} of "
+            f"{full_metas} metatiles"
+            + (f"; {outside} outside the bbox/zoom range skipped" if outside else ""),
+        )
     reduced = ReducedMetatiles(args.out)
     if args.resume:
         removed = remove_partial_tiles(args.out, args.zmin, args.zmax)
@@ -2480,8 +2578,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--quality",
         type=int,
-        default=95,
-        help="JPEG/WebP quality 0-100 (default: 95; 100 = lossless WebP)",
+        default=90,
+        help="JPEG/WebP quality 0-100 (default: 90; 100 = lossless WebP)",
     )
     p.add_argument(
         "--layer-group",
@@ -2508,6 +2606,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--resume",
         action="store_true",
         help="Skip metatiles whose core tiles already exist in --out",
+    )
+    p.add_argument(
+        "--whole-metatiles",
+        action="store_true",
+        help=(
+            "With --tile-list: write all core tiles of each rendered metatile, "
+            "not only the listed ones (costs no extra rendering; lets the caller "
+            "keep every tile that really changed, e.g. through moved labels)."
+        ),
+    )
+    p.add_argument(
+        "--tile-list",
+        metavar="FILE",
+        help=(
+            "Write only the tiles listed in FILE (z/x/y per line). Metatiles "
+            "stay those of a full render of --extent, so the new tiles match "
+            "their old neighbours; only metatiles with a listed tile are rendered."
+        ),
     )
     p.add_argument(
         "--inside",

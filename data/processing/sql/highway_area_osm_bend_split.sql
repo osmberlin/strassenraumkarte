@@ -283,7 +283,7 @@ BEGIN
         dp.geom,
         run_dirs[g.run_id]
     FROM (
-        SELECT p.run_id, ST_UnaryUnion(ST_Collect(p.geom)) AS geom
+        SELECT p.run_id, ST_UnaryUnion(ST_Collect(p.geom ORDER BY p.piece_id)) AS geom
         FROM _abs_piece p
         GROUP BY p.run_id
     ) g
@@ -304,6 +304,7 @@ FROM highway_area ha
 CROSS JOIN LATERAL (
     SELECT ST_LineMerge(ST_UnaryUnion(ST_Collect(
         ST_CollectionExtract(ST_Intersection(h.geom, ha.geom), 2)
+        ORDER BY h.osm_type, h.osm_id, ST_AsEWKB(h.geom)
     ))) AS lines
     FROM highway h
     WHERE h.highway = ha."area:highway"

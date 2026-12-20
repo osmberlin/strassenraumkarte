@@ -163,7 +163,7 @@ WITH swept AS (
         layer,
         class,
         polygon_extrude(
-            ST_ForcePolygonCCW(geom),
+            ST_ForcePolygonCCW(ST_Normalize(geom)),
             metres(len_m) * cos(radians(:'building_shade_angle_deg'::double precision)),
             metres(len_m) * sin(radians(:'building_shade_angle_deg'::double precision))
         ) AS geom
@@ -215,10 +215,10 @@ DROP TABLE IF EXISTS platform_edge;
 CREATE TABLE platform_edge AS
 WITH area AS (
     SELECT
-        ROW_NUMBER() OVER (ORDER BY layer, class, ST_XMin(geom), ST_YMin(geom)) AS area_id,
+        ROW_NUMBER() OVER (ORDER BY layer, class, ST_XMin(geom), ST_YMin(geom), ST_AsEWKB(ST_Normalize(geom))) AS area_id,
         layer,
         class,
-        ST_ForcePolygonCCW(geom) AS geom
+        ST_ForcePolygonCCW(ST_Normalize(geom)) AS geom
     FROM platform_area
 ),
 segment AS (

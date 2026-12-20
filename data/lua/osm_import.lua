@@ -1006,6 +1006,15 @@ local function round(value, decimal)
     return math.floor(value * factor + 0.5) / factor
 end
 
+-- Pseudo-random value in [0, 1) from an OSM id. Unlike math.random(), the value
+-- of an object does not depend on processing order, so it stays the same when
+-- other objects are added or removed (incremental tile updates compare runs).
+-- Integer arithmetic wraps at 64 bit; the modulus keeps the result positive.
+local function stable_unit(id, salt)
+    local h = (id * 2654435761 + (salt or 0) * 40503 + 12345) % 4294967296
+    return h / 4294967296
+end
+
 -- Returns a mean value of the values in a list, ignoring nil values
 local function mean_from_values(...)
     local sum = 0
@@ -1351,10 +1360,10 @@ function process_tree(object, geom, table, keys)
                 if diameter == nil then
                     -- for tree: 5..9 m
                     if object.tags.natural == 'tree' then
-                        diameter = round(math.random() * 4 + 5, 1)
+                        diameter = round(stable_unit(object.id, 1) * 4 + 5, 1)
                     -- for shrub: 3..6 m
                     else
-                        diameter = round(math.random() * 3 + 3, 1)
+                        diameter = round(stable_unit(object.id, 1) * 3 + 3, 1)
                     end
                 end
 

@@ -319,7 +319,7 @@ BEGIN
                     SELECT dp.geom, 1
                     FROM ST_Dump(ST_CollectionExtract(inter, 1)) dp
                 ) c
-                ORDER BY c.prio, ST_Distance(c.geom, node)
+                ORDER BY c.prio, ST_Distance(c.geom, node), ST_X(c.geom), ST_Y(c.geom)
             LOOP
                 IF _path_corner_ok(cand, node, azs[i], centers[i], azs[j], centers[j], g, arms, azs, centers, i, j, tol) THEN
                     best := cand;
@@ -681,7 +681,8 @@ CREATE INDEX IF NOT EXISTS highway_path_tags_osm_idx
 DROP TABLE IF EXISTS _path_raw;
 CREATE TABLE _path_raw AS
 SELECT
-    row_number() OVER () AS raw_id,
+    -- stable ids: run, arm and junction tie-breaks below rely on them
+    row_number() OVER (ORDER BY c.osm_type, c.osm_id, ST_AsEWKB(c.geom)) AS raw_id,
     c.*
 FROM (
     SELECT
@@ -819,7 +820,7 @@ FROM (
             END AS foot_width
     ) w
     LEFT JOIN LATERAL (
-        SELECT ST_Union(ha.geom) AS geom
+        SELECT ST_Union(ha.geom ORDER BY ST_AsEWKB(ha.geom)) AS geom
         FROM highway_area ha
         WHERE ha.source = 'osm_feature'
           AND ha.geom && ht.geom
@@ -891,7 +892,7 @@ DROP TABLE IF EXISTS _path_vtx;
 DROP TABLE IF EXISTS _path_run;
 CREATE TABLE _path_run AS
 SELECT
-    row_number() OVER () AS run_id,
+    row_number() OVER (ORDER BY r.raw_id, f.run_no) AS run_id,
     r.raw_id,
     r.layer,
     r.width,
@@ -1154,7 +1155,7 @@ ANALYZE _path_raw;
 DROP TABLE IF EXISTS _path_run_new;
 CREATE TABLE _path_run_new AS
 SELECT
-    row_number() OVER () AS run_id,
+    row_number() OVER (ORDER BY ru.run_id, sd.side NULLS FIRST) AS run_id,
     CASE WHEN sd.side IS NULL THEN ru.raw_id ELSE sr.raw_id END AS raw_id,
     ru.raw_id AS src_raw_id,
     sd.side,
@@ -1640,7 +1641,7 @@ ANALYZE _path_junction;
 DROP TABLE IF EXISTS _path_piece;
 CREATE TABLE _path_piece AS
 SELECT
-    row_number() OVER () AS piece_id,
+    row_number() OVER (ORDER BY a.run_id, d.path) AS piece_id,
     a.run_id,
     d.geom,
     COALESCE(
@@ -1651,7 +1652,7 @@ SELECT
     ) AS on_line
 FROM _path_arm a
 LEFT JOIN LATERAL (
-    SELECT ST_Union(x.geom) AS geom
+    SELECT ST_Union(x.geom ORDER BY ST_AsEWKB(x.geom)) AS geom
     FROM (
         SELECT ct.geom
         FROM _path_cutter ct
@@ -1747,7 +1748,7 @@ keep AS (
     WHERE l.len > 2.0 * c.r
       AND ST_Area(ST_Intersection(c.geom, core.geom)) >= 0.5 * ST_Area(c.geom)
       AND COALESCE((
-          SELECT ST_Area(ST_Intersection(c.geom, ST_Union(o.geom)))
+          SELECT ST_Area(ST_Intersection(c.geom, ST_Union(o.geom ORDER BY ST_AsEWKB(o.geom))))
           FROM _path_end e
           INNER JOIN _path_piece o
               ON o.run_id = e.run_id
@@ -1899,7 +1900,7 @@ SELECT
     d.geom
 FROM _path_out o
 LEFT JOIN LATERAL (
-    SELECT ST_Union(ha.geom) AS geom
+    SELECT ST_Union(ha.geom ORDER BY ST_AsEWKB(ha.geom)) AS geom
     FROM highway_area ha
     WHERE ha.layer IS NOT DISTINCT FROM o.layer
       AND ha.geom && o.geom
@@ -1911,7 +1912,7 @@ LEFT JOIN LATERAL (
       )
 ) cut ON TRUE
 LEFT JOIN LATERAL (
-    SELECT ST_Union(b.geom) AS geom
+    SELECT ST_Union(b.geom ORDER BY ST_AsEWKB(b.geom)) AS geom
     FROM building b
     WHERE o.tunnel IS DISTINCT FROM 'building_passage'
       AND b.building IS NOT NULL

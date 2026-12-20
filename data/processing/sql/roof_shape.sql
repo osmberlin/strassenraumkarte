@@ -178,7 +178,7 @@ DECLARE
     p    geometry;
     cp   geometry;
 BEGIN
-    sk := ST_SetSRID(CG_StraightSkeleton(ST_ForcePolygonCCW(mass)), srid);
+    sk := ST_SetSRID(CG_StraightSkeleton(ST_ForcePolygonCCW(ST_Normalize(mass))), srid);
     -- ST_Polygonize is an aggregate: it must sit in a subquery, not in the FROM list of a function call
     FOR f IN
         SELECT ST_SetSRID(d.geom, srid)
@@ -376,6 +376,8 @@ END $$;
 CREATE TEMP TABLE roof_src ON COMMIT DROP AS
 WITH base AS (
     SELECT
+        b.osm_type,
+        b.osm_id,
         b.building,
         (b."building:part" IS NULL) AS is_outline,
         (COALESCE(b.building, '') = 'roof' OR COALESCE(b."building:part", '') = 'roof') AS is_canopy,
@@ -388,7 +390,8 @@ WITH base AS (
     WHERE b.building IS NOT NULL OR b."building:part" IS NOT NULL
 )
 SELECT
-    ROW_NUMBER() OVER ()::int AS src_id,
+    -- stable id: later tie-breaks and aggregate orders rely on it
+    ROW_NUMBER() OVER (ORDER BY osm_type, osm_id, ST_AsEWKB(geom))::int AS src_id,
     building, is_outline, is_canopy, shape_raw, height, layer, levels,
     ST_SetSRID(geom, :building_srid) AS geom,
     pg_temp.roof_tag_kind(shape_raw) AS tag_kind,
@@ -467,7 +470,7 @@ LEFT JOIN LATERAL (
     JOIN roof_src_kind AS k USING (src_id)
     WHERE o.is_outline
       AND ST_Intersects(o.geom, ST_PointOnSurface(p.geom))
-    ORDER BY o.area_m2
+    ORDER BY o.area_m2, o.src_id
     LIMIT 1
 ) AS parent ON true
 WHERE NOT p.is_outline;
@@ -482,12 +485,12 @@ ANALYZE roof_src_kind;
 
 CREATE TEMP TABLE roof_face ON COMMIT DROP AS
 WITH edges AS (
-    SELECT ST_Union(ST_Boundary(geom)) AS geom FROM roof_src
+    SELECT ST_Union(ST_Boundary(geom) ORDER BY src_id) AS geom FROM roof_src
 ), raw AS (
     SELECT (ST_Dump(ST_Polygonize(geom))).geom AS geom FROM edges
 )
 SELECT
-    ROW_NUMBER() OVER ()::int AS face_id,
+    ROW_NUMBER() OVER (ORDER BY ST_AsEWKB(ST_Normalize(geom)))::int AS face_id,
     ST_SetSRID(geom, :building_srid) AS geom,
     ST_SetSRID(ST_PointOnSurface(geom), :building_srid) AS pt
 FROM raw;
@@ -513,14 +516,14 @@ JOIN LATERAL (
     FROM roof_src AS s
     JOIN roof_src_kind AS k USING (src_id)
     WHERE ST_Intersects(s.geom, f.pt)
-    ORDER BY s.is_outline, s.height DESC NULLS LAST, s.area_m2
+    ORDER BY s.is_outline, s.height DESC NULLS LAST, s.area_m2, s.src_id
     LIMIT 1
 ) AS top ON true
 LEFT JOIN LATERAL (
     SELECT s.src_id
     FROM roof_src AS s
     WHERE s.is_outline AND ST_Intersects(s.geom, f.pt)
-    ORDER BY s.area_m2
+    ORDER BY s.area_m2, s.src_id
     LIMIT 1
 ) AS outl ON true;
 
@@ -552,7 +555,7 @@ FROM (
       AND ST_Area(r.geom) / (metres(1) * metres(1)) < :'roof_sliver_attach_m2'::double precision
       AND EXISTS (SELECT 1 FROM roof_src_kind AS k WHERE k.outline_id = r.owner_id)
       AND e.shared > 0
-    ORDER BY r.face_id, e.shared DESC
+    ORDER BY r.face_id, e.shared DESC, nb.face_id
 ) AS n
 WHERE s.face_id = n.face_id;
 
@@ -569,7 +572,7 @@ JOIN LATERAL (
     FROM roof_src AS s
     WHERE ST_Covers(s.geom, CASE WHEN ST_GeometryType(l.geom) = 'ST_LineString'
                                  THEN ST_LineInterpolatePoint(l.geom, 0.5) END)
-    ORDER BY s.area_m2
+    ORDER BY s.area_m2, s.src_id
     LIMIT 1
 ) AS own ON true
 WHERE l.source = 'osm_feature'
@@ -603,7 +606,7 @@ GROUP BY kind, height, layer, cid;
 CREATE TEMP TABLE roof_mass_raw ON COMMIT DROP AS
 SELECT
     c.kind, c.height, c.layer, NULL::int AS marked_id, bool_and(c.is_canopy) AS canopy,
-    ST_UnaryUnion(ST_Collect(c.geom)) AS geom
+    ST_UnaryUnion(ST_Collect(c.geom ORDER BY c.face_id)) AS geom
 FROM roof_cl AS c
 JOIN roof_cl_size AS n
   ON n.kind = c.kind AND n.height IS NOT DISTINCT FROM c.height
@@ -619,16 +622,20 @@ GROUP BY
 UNION ALL
 SELECT
     f.kind, f.height, f.layer, f.owner_id, bool_and(f.is_canopy),
-    ST_UnaryUnion(ST_Collect(f.geom))
+    ST_UnaryUnion(ST_Collect(f.geom ORDER BY f.face_id))
 FROM roof_face_attr AS f
 WHERE EXISTS (SELECT 1 FROM roof_mapped_line AS m WHERE m.owner_id = f.owner_id)
 GROUP BY f.kind, f.height, f.layer, f.owner_id;
 
 CREATE TEMP TABLE roof_mass ON COMMIT DROP AS
 SELECT
-    ROW_NUMBER() OVER ()::int AS mass_id,
+    ROW_NUMBER() OVER (
+        ORDER BY r.kind, r.height, r.layer, r.marked_id, ST_AsEWKB(ST_Normalize(d.geom))
+    )::int AS mass_id,
     r.kind, r.height, r.layer, r.marked_id, r.canopy,
-    ST_SetSRID(d.geom, :building_srid) AS geom
+    -- normalised ring start: the simplification below keeps the first vertex,
+    -- so the start must not depend on the union's input order
+    ST_SetSRID(ST_Normalize(d.geom), :building_srid) AS geom
 FROM roof_mass_raw AS r
 CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(ST_MakeValid(r.geom), 3)) AS d
 WHERE ST_GeometryType(d.geom) = 'ST_Polygon'
@@ -672,7 +679,7 @@ BEGIN
     FOR s IN
         SELECT facet_id FROM roof_facet
         WHERE mass_id = p_mass AND ST_Area(geom) < p_min_area
-        ORDER BY ST_Area(geom)
+        ORDER BY ST_Area(geom), ST_AsEWKB(ST_Normalize(geom))
     LOOP
         SELECT facet_id, geom INTO cur FROM roof_facet WHERE facet_id = s.facet_id;
         IF NOT FOUND OR ST_Area(cur.geom) >= p_min_area THEN
@@ -681,7 +688,7 @@ BEGIN
         SELECT f.facet_id, f.geom INTO nb
         FROM roof_facet AS f
         WHERE f.mass_id = p_mass AND f.facet_id <> cur.facet_id AND ST_Intersects(f.geom, cur.geom)
-        ORDER BY ST_Length(ST_Intersection(f.geom, cur.geom)) DESC
+        ORDER BY ST_Length(ST_Intersection(f.geom, cur.geom)) DESC, ST_AsEWKB(ST_Normalize(f.geom))
         LIMIT 1;
         IF NOT FOUND THEN
             CONTINUE;
@@ -747,7 +754,7 @@ BEGIN
                 END IF;
 
             ELSIF m.marked_id IS NOT NULL THEN
-                SELECT ST_Collect(l.geom) INTO lines
+                SELECT ST_Collect(l.geom ORDER BY l.osm_type, l.osm_id, ST_AsEWKB(l.geom)) INTO lines
                 FROM roof_mapped_line AS l
                 WHERE l.owner_id = m.marked_id;
                 INSERT INTO roof_facet (mass_id, kind, aspect_deg, geom)
@@ -758,8 +765,8 @@ BEGIN
                 -- Facets only: close and simplify a copy. Clipping to the exact
                 -- mass follows after the loop.
                 simp := ST_CollectionExtract(ST_MakeValid(ST_SimplifyPreserveTopology(
-                    ST_Buffer(ST_Buffer(m.geom, c.facet_close, 'quad_segs=2 join=mitre'),
-                              -c.facet_close, 'quad_segs=2 join=mitre'),
+                    ST_Normalize(ST_Buffer(ST_Buffer(m.geom, c.facet_close, 'quad_segs=2 join=mitre'),
+                              -c.facet_close, 'quad_segs=2 join=mitre')),
                     c.facet_simplify
                 )), 3);
                 IF simp IS NULL OR ST_IsEmpty(simp) OR ST_Area(simp) < c.facet_min THEN
@@ -837,7 +844,7 @@ CREATE INDEX roof_facet_geom_idx ON roof_facet USING GIST (geom);
 ANALYZE roof_facet;
 
 CREATE TEMP TABLE roof_facet_union ON COMMIT DROP AS
-SELECT f.mass_id, ST_UnaryUnion(ST_Collect(f.geom)) AS geom
+SELECT f.mass_id, ST_UnaryUnion(ST_Collect(f.geom ORDER BY f.facet_id)) AS geom
 FROM roof_facet AS f
 JOIN roof_mass AS m
   ON m.mass_id = f.mass_id
@@ -847,7 +854,7 @@ GROUP BY f.mass_id;
 
 CREATE TEMP TABLE roof_rest ON COMMIT DROP AS
 SELECT
-    ROW_NUMBER() OVER ()::int AS rest_id,
+    ROW_NUMBER() OVER (ORDER BY r.mass_id, ST_AsEWKB(ST_Normalize(d.geom)))::int AS rest_id,
     r.mass_id,
     ST_SetSRID(d.geom, :building_srid) AS geom
 FROM (
@@ -866,14 +873,15 @@ ANALYZE roof_rest;
 UPDATE roof_facet AS f
 SET geom = ST_CollectionExtract(ST_MakeValid(ST_UnaryUnion(ST_Collect(f.geom, a.geom))), 3)
 FROM (
-    SELECT COALESCE(touch.facet_id, near.facet_id) AS facet_id, ST_Collect(r.geom) AS geom
+    SELECT COALESCE(touch.facet_id, near.facet_id) AS facet_id, ST_Collect(r.geom ORDER BY r.rest_id) AS geom
     FROM roof_rest AS r
     LEFT JOIN LATERAL (
         SELECT f2.facet_id
         FROM roof_facet AS f2
         WHERE f2.mass_id = r.mass_id
           AND ST_Intersects(f2.geom, r.geom)
-        ORDER BY ST_Length(ST_CollectionExtract(ST_Intersection(ST_Boundary(f2.geom), ST_Boundary(r.geom)), 2)) DESC
+        ORDER BY ST_Length(ST_CollectionExtract(ST_Intersection(ST_Boundary(f2.geom), ST_Boundary(r.geom)), 2)) DESC,
+                 ST_Distance(ST_Centroid(f2.geom), ST_Centroid(r.geom)), f2.facet_id
         LIMIT 1
     ) AS touch ON true
     LEFT JOIN LATERAL (
@@ -881,7 +889,7 @@ FROM (
         FROM roof_facet AS f2
         WHERE f2.mass_id = r.mass_id
           AND touch.facet_id IS NULL
-        ORDER BY ST_Distance(f2.geom, r.geom)
+        ORDER BY ST_Distance(f2.geom, r.geom), f2.facet_id
         LIMIT 1
     ) AS near ON true
     WHERE COALESCE(touch.facet_id, near.facet_id) IS NOT NULL
@@ -929,7 +937,7 @@ WHERE l.layer IS NULL
 INSERT INTO roof_lines (osm_type, osm_id, source, class, layer, geom)
 SELECT
     'W',
-    -ROW_NUMBER() OVER (ORDER BY g.class, ST_X(ST_StartPoint(g.geom)), ST_Y(ST_StartPoint(g.geom))),
+    -ROW_NUMBER() OVER (ORDER BY g.class, ST_X(ST_StartPoint(g.geom)), ST_Y(ST_StartPoint(g.geom)), ST_AsEWKB(g.geom)),
     'generic',
     g.class,
     g.layer,

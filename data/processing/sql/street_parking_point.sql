@@ -24,11 +24,11 @@ BEGIN
     ALTER TABLE public.street_parking ADD COLUMN IF NOT EXISTS tilda_separate_area boolean;
 END $$;
 
-SELECT setseed(:'street_parking_point_seed'::double precision) AS _spp_seed \gset
-
 DROP TABLE IF EXISTS _spp_const;
 CREATE TEMP TABLE _spp_const AS
 SELECT
+    -- salt of the per-vehicle pseudo-random values (pg_temp.stable_unit)
+    :'street_parking_point_seed'::text AS seed,
     :'street_parking_point_parallel_m'::double precision AS parallel_m,
     :'street_parking_point_diagonal_m'::double precision AS diagonal_m,
     :'street_parking_point_perpendicular_m'::double precision AS perpendicular_m,
@@ -266,6 +266,17 @@ AS $$
     );
 $$;
 
+-- Pseudo-random value in [0, 1) from a key. Unlike random(), the value of a
+-- vehicle does not depend on row order, so it stays the same when other data
+-- changes (incremental tile updates compare runs feature by feature).
+CREATE OR REPLACE FUNCTION pg_temp.stable_unit(key text)
+RETURNS double precision
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT (abs(hashtext(key || '|' || (SELECT seed FROM _spp_const))::bigint) % 1000000) / 1000000.0;
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.mix_hex(a text, b text, t double precision)
 RETURNS text
 LANGUAGE plpgsql
@@ -446,7 +457,7 @@ SELECT
     a.staggered,
     a.road_left,
     a.vtype AS type,
-    random() AS r,
+    pg_temp.stable_unit(pg_temp.parking_style_key(a.source_id, a.pt_on_line) || '|' || a.seq || '|r') AS r,
     pg_temp.parking_heading_deg(a.line_az, a.orientation, a.road_oneway, a.side) AS angle,
     ST_Translate(
         a.pt_on_line,
@@ -517,7 +528,7 @@ BEGIN
       INTO buf, max_ang, prob
     FROM _spp_const c;
     FOR rec IN
-        SELECT pt_id, line_rid, seq, geom, angle
+        SELECT pt_id, line_rid, source_id, seq, geom, angle
         FROM _spp_pt
         WHERE type = 'hgv'
           AND NOT deleted
@@ -556,7 +567,7 @@ BEGIN
         THEN
             CONTINUE;
         END IF;
-        IF random() < prob THEN
+        IF pg_temp.stable_unit(pg_temp.parking_style_key(rec.source_id, rec.geom) || '|articulated') < prob THEN
             UPDATE _spp_pt SET type = 'hgv_articulated' WHERE pt_id = rec.pt_id;
             UPDATE _spp_pt SET deleted = true WHERE pt_id IN (prev_id, next_id);
         END IF;

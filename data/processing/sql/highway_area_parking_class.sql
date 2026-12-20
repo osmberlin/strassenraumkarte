@@ -99,7 +99,7 @@ nearest_highway AS (
        AND h.highway IS NOT NULL
        AND h.geom IS NOT NULL
        AND NOT ST_IsEmpty(h.geom)
-       AND n.geom && ST_Expand(
+       AND h.geom && ST_Expand(
             n.geom,
             metres(:'parking_class_highway_search_m'::double precision)
         )
@@ -110,7 +110,11 @@ nearest_highway AS (
         )
     ORDER BY
         n.parking_ctid,
-        n.geom <-> h.geom
+        n.geom <-> h.geom,
+        -- a parking area often touches two roads (distance 0): fixed choice
+        h.osm_type,
+        h.osm_id,
+        ST_AsEWKB(h.geom)
 )
 SELECT parking_ctid, road_class FROM best_overlap
 UNION ALL

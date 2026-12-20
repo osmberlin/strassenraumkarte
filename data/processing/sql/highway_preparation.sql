@@ -19,7 +19,8 @@ ALTER TABLE highway ADD COLUMN IF NOT EXISTS "bridge:name" text;
 -- Only road and motorway lines participate in junction logic
 CREATE TEMP TABLE _road_lines AS
 SELECT
-    row_number() OVER () AS line_id,
+    -- stable ids (osm id + geometry): later steps use them as tie-breaks
+    row_number() OVER (ORDER BY osm_type, osm_id, ST_AsEWKB(geom)) AS line_id,
     osm_type,
     osm_id,
     highway,
@@ -243,7 +244,7 @@ ANALYZE _road_split;
 -- Step 5: all segments (split roads + unchanged other types) with segment_id
 CREATE TEMP TABLE _segments AS
 SELECT
-    row_number() OVER () AS segment_id,
+    row_number() OVER (ORDER BY osm_type, osm_id, ST_AsEWKB(seg_geom)) AS segment_id,
     seg_geom,
     osm_type,
     osm_id,

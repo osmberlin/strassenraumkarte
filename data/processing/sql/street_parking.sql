@@ -414,7 +414,7 @@ END $$;
 DROP TABLE IF EXISTS _road_poly;
 CREATE TEMP TABLE _road_poly AS
 SELECT
-    row_number() OVER () AS poly_id,
+    row_number() OVER (ORDER BY ha.osm_type, ha.osm_id, dumped.path, ST_AsEWKB(dumped.geom)) AS poly_id,
     dumped.geom
 FROM highway_area ha
 INNER JOIN _highway_road_area r
@@ -431,11 +431,11 @@ ANALYZE _road_poly;
 DROP TABLE IF EXISTS _road_edge_raw;
 CREATE TEMP TABLE _road_edge_raw AS
 SELECT
-    row_number() OVER () AS raw_id,
+    row_number() OVER (ORDER BY p.poly_id, dumped.path) AS raw_id,
     dumped.geom
 FROM _road_poly p
 LEFT JOIN LATERAL (
-    SELECT ST_Union(ST_Buffer(n.geom, metres(:'street_parking_edge_eps_m'::double precision))) AS cover
+    SELECT ST_Union(ST_Buffer(n.geom, metres(:'street_parking_edge_eps_m'::double precision)) ORDER BY n.poly_id) AS cover
     FROM _road_poly n
     WHERE n.poly_id <> p.poly_id
       AND n.geom && p.geom
@@ -493,7 +493,7 @@ INNER JOIN LATERAL (
           b.pt,
           metres(:'street_parking_edge_bridge_m'::double precision)
       )
-    ORDER BY a.pt <-> b.pt
+    ORDER BY a.pt <-> b.pt, b.raw_id, ST_AsEWKB(b.pt)
     LIMIT 1
 ) nn ON true
 WHERE a.raw_id < nn.raw_id
@@ -515,12 +515,13 @@ FROM (
 DROP TABLE IF EXISTS _road_edge;
 CREATE TEMP TABLE _road_edge AS
 SELECT
-    row_number() OVER () AS edge_id,
-    dumped.geom,
+    row_number() OVER (ORDER BY ST_AsEWKB(ST_Normalize(dumped.geom))) AS edge_id,
+    -- merge direction and ring start follow the input order: normalise both
+    ST_Normalize(dumped.geom) AS geom,
     ST_IsClosed(dumped.geom) AS is_closed
 FROM (
     SELECT
-        ST_LineMerge(ST_Collect(geom)) AS geom
+        ST_LineMerge(ST_Collect(geom ORDER BY ST_AsEWKB(geom))) AS geom
     FROM _road_edge_clustered
     GROUP BY cluster_id
 ) merged
@@ -545,7 +546,7 @@ ANALYZE _road_edge;
 DROP TABLE IF EXISTS _cycleway_parking_edge;
 CREATE TEMP TABLE _cycleway_parking_edge AS
 SELECT
-    row_number() OVER () AS edge_id,
+    row_number() OVER (ORDER BY ST_AsEWKB(dumped.geom), src.layer) AS edge_id,
     dumped.geom,
     ST_IsClosed(dumped.geom) AS is_closed,
     src.layer
@@ -581,7 +582,7 @@ WHERE src.geom IS NOT NULL
 DROP TABLE IF EXISTS _snap_edge;
 CREATE TEMP TABLE _snap_edge AS
 SELECT
-    row_number() OVER () AS edge_id,
+    row_number() OVER (ORDER BY u.src, ST_AsEWKB(u.geom), u.layer) AS edge_id,
     u.geom,
     u.is_closed,
     u.src,
@@ -1143,7 +1144,7 @@ $$;
 DROP TABLE IF EXISTS _parking_src;
 CREATE TEMP TABLE _parking_src AS
 SELECT
-    row_number() OVER () AS line_uid,
+    row_number() OVER (ORDER BY i.id::text, dumped.path, ST_AsEWKB(dumped.geom)) AS line_uid,
     i.id::text AS source_id,
     i.source,
     i.parking,
@@ -1312,7 +1313,7 @@ LEFT JOIN LATERAL (
          OR cw.layer IS NULL
          OR s.layer = cw.layer
       )
-    ORDER BY p.pt <-> cw.geom
+    ORDER BY p.pt <-> cw.geom, cw.edge_id
     LIMIT 1
 ) cw ON true
 LEFT JOIN LATERAL (
@@ -1324,7 +1325,7 @@ LEFT JOIN LATERAL (
           rd.geom,
           metres(:'street_parking_snap_max_m'::double precision)
       )
-    ORDER BY p.pt <-> rd.geom
+    ORDER BY p.pt <-> rd.geom, rd.edge_id
     LIMIT 1
 ) rd ON true
 LEFT JOIN _snap_edge e ON e.edge_id = COALESCE(cw.edge_id, rd.edge_id);
@@ -1675,7 +1676,7 @@ FROM (
             ON hw.osm_id = wid.osm_id
         WHERE hw.geom IS NOT NULL
           AND NOT ST_IsEmpty(hw.geom)
-        ORDER BY hw.geom <-> p.mid
+        ORDER BY hw.geom <-> p.mid, hw.osm_id
         LIMIT 1
     ) h ON true
 ) ori
@@ -1751,7 +1752,7 @@ FROM (
                   )
               ))
           ))) < :'street_parking_parallel_max_deg'::double precision
-        ORDER BY hw.geom <-> p.geom
+        ORDER BY hw.geom <-> p.geom, hw.osm_id
         LIMIT 1
     ) h ON true
 ) ori
@@ -1787,7 +1788,7 @@ FROM (
               p.geom,
               metres(:'street_parking_layer_search_m'::double precision)
           )
-        ORDER BY hw.geom <-> p.geom
+        ORDER BY hw.geom <-> p.geom, hw.osm_id
         LIMIT 1
     ) hw ON true
     WHERE p.layer IS NULL
@@ -1816,7 +1817,7 @@ WHERE a.staggered = 'yes'
 DROP TABLE IF EXISTS _stagger_hw_seg;
 CREATE TEMP TABLE _stagger_hw_seg AS
 SELECT
-    row_number() OVER () AS seg_id,
+    row_number() OVER (ORDER BY hw.osm_id, dumped.path, ST_AsEWKB(dumped.geom)) AS seg_id,
     hw.osm_id,
     COALESCE(NULLIF(btrim(hw.name), ''), '') AS name_key,
     dumped.geom
@@ -1831,7 +1832,7 @@ WHERE hw.geom IS NOT NULL
 DROP TABLE IF EXISTS _stagger_cluster;
 CREATE TEMP TABLE _stagger_cluster AS
 SELECT
-    row_number() OVER () AS cluster_id,
+    row_number() OVER (ORDER BY c.name_key, ST_AsEWKB(ST_Normalize(c.clust))) AS cluster_id,
     c.name_key,
     CASE
         WHEN c.name_key <> '' THEN c.name_key
@@ -1865,14 +1866,14 @@ INNER JOIN _stagger_cluster cl
 DROP TABLE IF EXISTS _stagger_street;
 CREATE TEMP TABLE _stagger_street AS
 SELECT
-    row_number() OVER () AS street_id,
+    row_number() OVER (ORDER BY cl.cluster_id, dumped.path) AS street_id,
     cl.cluster_id,
     cl.source_key,
     (pg_temp.parking_hash_mod(COALESCE(cl.source_key, ''), 2)) AS phase,
     dumped.geom
 FROM _stagger_cluster cl
 CROSS JOIN LATERAL ST_Dump(
-    ST_LineMerge(ST_CollectionExtract(ST_MakeValid(cl.geom), 2))
+    ST_Normalize(ST_LineMerge(ST_CollectionExtract(ST_MakeValid(cl.geom), 2)))
 ) AS dumped(path, geom)
 WHERE dumped.geom IS NOT NULL
   AND NOT ST_IsEmpty(dumped.geom)
@@ -2158,7 +2159,7 @@ WITH nearest AS (
         FROM highway hw
         WHERE hw.geom IS NOT NULL
           AND ST_DWithin(hw.geom, sp.geom, metres(:'street_parking_layer_search_m'::double precision))
-        ORDER BY hw.geom <-> sp.geom
+        ORDER BY hw.geom <-> sp.geom, hw.osm_id
         LIMIT 1
     ) h
     WHERE sp.road_oneway IS NULL

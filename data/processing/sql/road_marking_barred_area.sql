@@ -382,7 +382,7 @@ merge_clusters AS (
         cl.merge_pattern,
         cl.layer,
         cl.cluster_id,
-        ST_UnaryUnion(ST_Collect(cl.geom)) AS union_geom
+        ST_UnaryUnion(ST_Collect(cl.geom ORDER BY cl.osm_id, ST_AsEWKB(cl.geom))) AS union_geom
     FROM _barred_area_merge_clustered cl
     INNER JOIN cluster_sizes cs
         ON cs.merge_pattern IS NOT DISTINCT FROM cl.merge_pattern

@@ -3,7 +3,7 @@
 # Usage:
 #   ./render_tiles.sh [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir]
 #                     [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N]
-#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
+#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]]
 #
 #   --bbox         Optional WGS84 extent (xmin,ymin,xmax,ymax). Without it, combined
 #                  project layer extent is used.
@@ -20,11 +20,14 @@
 #   --dpi          Render DPI (default: 96)
 #   --background   Tile background colour as #rrggbb (default: #ededed)
 #   --format       webp, png or jpg (default: webp)
-#   --quality      JPEG/WebP quality 0-100 (default: 95; 100 = lossless WebP)
+#   --quality      JPEG/WebP quality 0-100 (default: 90; 100 = lossless WebP)
 #   --jobs         QGIS workers: dynamic (default; grow by measured RAM, brake at
 #                  95% RAM or on swap growth) or N >= 1 (1 = sequential)
 #   --resume       Skip metatiles whose tiles are already in --out
 #   --inside       Write only tiles fully inside the bbox (edge tiles are skipped)
+#   --tile-list    Write only the tiles listed in FILE (z/x/y per line), with the
+#                  metatiles of a full render of the bbox (incremental updates)
+#   --whole-metatiles  With --tile-list: write every tile of the rendered metatiles
 #
 # Rendering uses a custom PyQGIS metatile loop (render/xyz_tiles.py) with
 # per-metatile progress. Tiles are rendered directly in EPSG:3857; ground-metre
@@ -52,17 +55,19 @@ GUTTER=1
 DPI=96
 BACKGROUND="#ededed"
 FORMAT="webp"
-QUALITY=95
+QUALITY=90
 JOBS=""
 RESUME="false"
 INSIDE="false"
+TILE_LIST=""
+WHOLE_METATILES="false"
 
 log() {
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [$1] $2"
 }
 
 usage() {
-  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]"
+  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]]"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -129,6 +134,15 @@ while [[ $# -gt 0 ]]; do
       ;;
     --resume)
       RESUME="true"
+      shift
+      ;;
+    --tile-list)
+      [[ -z "${2:-}" || "$2" == --* ]] && { echo "--tile-list requires a file" >&2; usage; exit 1; }
+      TILE_LIST="$2"
+      shift 2
+      ;;
+    --whole-metatiles)
+      WHOLE_METATILES="true"
       shift
       ;;
     --inside)
@@ -250,5 +264,7 @@ XYZ_ARGS=(
 [[ -n "$JOBS" ]] && XYZ_ARGS+=(--jobs "$JOBS")
 [[ "$RESUME" = "true" ]] && XYZ_ARGS+=(--resume)
 [[ "$INSIDE" = "true" ]] && XYZ_ARGS+=(--inside)
+[[ -n "$TILE_LIST" ]] && XYZ_ARGS+=(--tile-list "$TILE_LIST")
+[[ "$WHOLE_METATILES" == "true" ]] && XYZ_ARGS+=(--whole-metatiles)
 
 exec python3 "$SCRIPT_DIR/xyz_tiles.py" "${XYZ_ARGS[@]}"

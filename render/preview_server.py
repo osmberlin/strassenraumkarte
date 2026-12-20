@@ -61,6 +61,8 @@ LOGS_DIR = REPO_ROOT / "logs"
 EXPORTS_DIR = REPO_ROOT / "render" / "exports"
 PRESETS_FILE = REPO_ROOT / "render" / "presets.json"
 IMAGE_SIZE_RE = re.compile(r"^[1-9][0-9]{0,5}x[1-9][0-9]{0,5}$")
+# TILDA region slug for --parking (same rule as data/parking_download.sh)
+TILDA_SLUG_RE = re.compile(r"^[a-z0-9_-]{1,80}$")
 IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9ÄÖÜäöüß_.+-][A-Za-z0-9ÄÖÜäöüß _.+-]{0,119}$")
 PRESET_BBOX_RE = re.compile(
     r"^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$"
@@ -459,6 +461,7 @@ def start_run(
     image: str | None = None,
     image_dpi: float | None = None,
     image_name: str | None = None,
+    parking: str | None = None,
 ) -> tuple[dict, int]:
     global _run_proc
 
@@ -471,6 +474,10 @@ def start_run(
     bbox_ok, err = parse_bbox(bbox)
     if err:
         return {"ok": False, "error": err}, 400
+
+    parking = (parking or "").strip()
+    if parking and not TILDA_SLUG_RE.match(parking):
+        return {"ok": False, "error": "--parking: TILDA region slug, lower-case letters, digits, - and _ only"}, 400
 
     out_dir, err = resolve_out_dir(out)
     if err:
@@ -502,6 +509,8 @@ def start_run(
             cmd.append("--refresh")
         if skip_render:
             cmd.append("--skip-render")
+        if parking:
+            cmd.extend(["--parking", parking])
     if image:
         cmd.extend(["--image", image])
         if image_dpi is not None:
@@ -530,6 +539,8 @@ def start_run(
     if out_dir is not None:
         cmd.extend(["--out", str(out_dir)])
 
+    if update_lock_held():
+        return {"ok": False, "error": "An update run (update/update.py) is in progress; both use the same database"}, 409
     with _run_lock:
         if _run_state["running"]:
             return {"ok": False, "error": "A run is already in progress"}, 409
@@ -1385,6 +1396,307 @@ def resolve_snapshot_image(url_path: str) -> Path | None:
     return path if path.is_file() else None
 
 
+# --- Update areas (update/areas.json) and their runs (update/state/<area>/) ---
+UPDATE_DIR = REPO_ROOT / "update"
+UPDATE_AREAS_FILE = UPDATE_DIR / "areas.json"
+UPDATE_STATE_DIR = UPDATE_DIR / "state"
+AREA_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+RUN_ID_RE = re.compile(r"^[0-9]{8}-[0-9]{6}$")
+REMOTE_DIR_RE = re.compile(r"^/[A-Za-z0-9_.\-/]+$")
+_update_lock = threading.Lock()
+
+
+def _read_json_file(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def update_info() -> tuple[dict, int]:
+    """Configured update areas plus the run history of every area with state."""
+    try:
+        areas = json.loads(UPDATE_AREAS_FILE.read_text(encoding="utf-8"))["areas"]
+    except (OSError, json.JSONDecodeError, KeyError) as exc:
+        return {"ok": False, "error": f"update/areas.json: {exc}"}, 500
+    runs: dict = {}
+    if UPDATE_STATE_DIR.is_dir():
+        for d in sorted(UPDATE_STATE_DIR.iterdir()):
+            if d.is_dir() and AREA_ID_RE.match(d.name):
+                rs = _read_json_file(d / "runs.json", [])
+                for r in rs:
+                    rid = r.get("id", "")
+                    r["has_tiles"] = bool(
+                        RUN_ID_RE.match(rid) and (d / "runs" / rid / "updated_tiles.txt").is_file()
+                    )
+                runs[d.name] = rs
+    pending = {
+        d.name: _read_json_file(d / "rebuild_pending.json", None)
+        for d in (UPDATE_STATE_DIR.iterdir() if UPDATE_STATE_DIR.is_dir() else [])
+        if d.is_dir() and (d / "rebuild_pending.json").is_file()
+    }
+    return {"ok": True, "areas": areas, "runs": runs, "rebuild_pending": pending}, 200
+
+
+def _validate_area(a: dict) -> dict:
+    defaults = {"quality": 90, "gutter": 1, "buffer_m": 15, "buffer_px": 32}
+
+    def num(key, lo, hi, cast=int):
+        try:
+            v = cast(a.get(key, defaults.get(key)))
+        except (TypeError, ValueError):
+            raise ValueError(f"{key}: not a number") from None
+        if not lo <= v <= hi:
+            raise ValueError(f"{key}: {v} outside {lo}–{hi}")
+        return v
+
+    aid = str(a.get("id", "")).strip()
+    if not AREA_ID_RE.match(aid):
+        raise ValueError(f"id \"{aid}\": lower-case letters, digits and - only")
+    bbox = str(a.get("bbox", "")).replace(" ", "")
+    if not BBOX_RE.match(bbox):
+        raise ValueError(f"{aid}: bbox must be xmin,ymin,xmax,ymax")
+    x0, y0, x1, y1 = map(float, bbox.split(","))
+    if not (-180 <= x0 < x1 <= 180 and -85 <= y0 < y1 <= 85):
+        raise ValueError(f"{aid}: bbox out of range or min ≥ max")
+    data = str(a.get("data", "")).strip()
+    if not (re.match(r"^https://[^\s]+\.osm\.pbf$", data) or re.match(r"^file:///[^\s]+\.osm\.pbf$", data)):
+        raise ValueError(f"{aid}: data must be an https:// or file:/// URL of a .osm.pbf")
+    zmin, zmax = num("zmin", 0, 22), num("zmax", 0, 22)
+    if zmin > zmax:
+        raise ValueError(f"{aid}: zmin > zmax")
+    fmt = str(a.get("format", "webp"))
+    if fmt not in ("webp", "jpg", "png"):
+        raise ValueError(f"{aid}: format must be webp, jpg or png")
+    metatile = str(a.get("metatile", "8,18:16")).replace(" ", "")
+    if not METATILE_RE.match(metatile):
+        raise ValueError(f"{aid}: metatile must be N or N,Z:M (e.g. 8,18:16)")
+    remote = str(a.get("remote_dir", "")).strip()
+    if not REMOTE_DIR_RE.match(remote) or ".." in remote:
+        raise ValueError(f"{aid}: remote_dir must be an absolute server path (/…)")
+    public = str(a.get("public_url", "")).strip().rstrip("/")
+    if not re.match(r"^https?://[^\s]+$", public):
+        raise ValueError(f"{aid}: public_url must be an http(s) URL")
+    out = {
+        "id": aid,
+        "name": str(a.get("name", "")).strip()[:120] or aid,
+        "enabled": bool(a.get("enabled", False)),
+        "data": data,
+        "bbox": bbox,
+        "zmin": zmin,
+        "zmax": zmax,
+        "format": fmt,
+        "quality": num("quality", 1, 100),
+        "metatile": metatile,
+        "gutter": num("gutter", 0, 8),
+        "buffer_m": num("buffer_m", 0, 1000, float),
+        "buffer_px": num("buffer_px", 0, 1024, float),
+        "remote_dir": remote,
+        "public_url": public,
+    }
+    parking = str(a.get("parking") or "").strip()
+    if parking:
+        if not TILDA_SLUG_RE.match(parking):
+            raise ValueError(f"{aid}: parking must be a TILDA region slug (a–z, 0–9, -, _)")
+        extra = {"parking": parking}
+        table = str(a.get("parking_table") or "").strip()
+        if table:
+            if not re.match(r"^[a-z0-9_]+$", table):
+                raise ValueError(f"{aid}: invalid parking_table")
+            extra["parking_table"] = table
+        # keep the parking keys next to bbox in update/areas.json
+        items = list(out.items())
+        pos = next(i for i, (k, _) in enumerate(items) if k == "bbox") + 1
+        out = dict(items[:pos] + list(extra.items()) + items[pos:])
+    local = str(a.get("local_tiles") or "").strip()
+    if local:
+        if "\n" in local or ".." in Path(local).parts:
+            raise ValueError(f"{aid}: invalid local_tiles path")
+        out["local_tiles"] = local
+    for k in ("buffer_m", "buffer_px"):
+        if float(out[k]).is_integer():
+            out[k] = int(out[k])
+    return out
+
+
+def save_update_areas(payload: dict) -> tuple[dict, int]:
+    raw = payload.get("areas")
+    if not isinstance(raw, list):
+        return {"ok": False, "error": "areas must be a list"}, 400
+    try:
+        areas = [_validate_area(a if isinstance(a, dict) else {}) for a in raw]
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}, 400
+    ids = [a["id"] for a in areas]
+    dup = {i for i in ids if ids.count(i) > 1}
+    if dup:
+        return {"ok": False, "error": f"duplicate id: {', '.join(sorted(dup))}"}, 400
+    with _update_lock:
+        try:
+            doc = json.loads(UPDATE_AREAS_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            doc = {}
+        doc["areas"] = areas
+        tmp = UPDATE_AREAS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(UPDATE_AREAS_FILE)
+    return {"ok": True, "areas": areas}, 200
+
+
+def update_run_tiles(area: str, run: str) -> tuple[dict, int]:
+    """Tiles of one run: the really updated ones, else the predicted list."""
+    if not AREA_ID_RE.match(area or "") or not RUN_ID_RE.match(run or ""):
+        return {"ok": False, "error": "bad area or run id"}, 400
+    d = UPDATE_STATE_DIR / area / "runs" / run
+    kind = "updated"
+    f = d / "updated_tiles.txt"
+    if not f.is_file():
+        kind, f = "predicted", d / "tiles.txt"
+    if not f.is_file():
+        return {"ok": True, "kind": None, "tiles": []}, 200
+    tiles = []
+    for line in f.read_text(encoding="utf-8").split():
+        parts = line.split("/")
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            tiles.append([int(p) for p in parts])
+    return {"ok": True, "kind": kind, "tiles": tiles}, 200
+
+
+# --- Update run started from the preview (update/update.py --area …) ---
+UPDATE_SCRIPT = UPDATE_DIR / "update.py"
+UPDATE_LOCK_FILE = UPDATE_STATE_DIR / "update.lock"
+UPDATE_RUN_STATE = LOGS_DIR / "preview-update.json"
+UPDATE_MARKER = "srk-preview-update"
+
+
+def update_lock_held() -> bool:
+    """True while any update.py run holds its lock (preview, schedule, shell)."""
+    import fcntl  # noqa: PLC0415
+
+    if not UPDATE_LOCK_FILE.is_file():
+        return False
+    try:
+        with UPDATE_LOCK_FILE.open("a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
+def _update_pid_alive(pid) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(int(pid), 0)
+        return UPDATE_MARKER.encode() in Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+    except (OSError, ValueError):
+        return False
+
+
+def _tail(path: Path, n: int = 60) -> list[str]:
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 64 * 1024))
+            text = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    lines = [l for l in LINE_SPLIT_RE.split(text) if l.strip()]
+    return lines[-n:]
+
+
+def update_run_status() -> dict:
+    st = _read_json_file(UPDATE_RUN_STATE, {})
+    ours = _update_pid_alive(st.get("pid"))
+    held = update_lock_held()
+    out = Path(st["out"]) if st.get("out") else None
+    exit_code = None
+    if st.get("exit_file") and not ours:
+        try:
+            exit_code = int(Path(st["exit_file"]).read_text().strip())
+        except (OSError, ValueError):
+            exit_code = None
+    if held and not ours:
+        logs = sorted(LOGS_DIR.glob("srk-update-*.log"))
+        source, lines = "other", (_tail(logs[-1]) if logs else [])
+    else:
+        source, lines = "preview", (_tail(out) if out else [])
+    return {
+        "running": ours or held,
+        "source": source if (ours or held) else None,
+        "area": st.get("area"),
+        "started_at": st.get("started_at"),
+        "exit_code": exit_code,
+        "lines": lines,
+    }
+
+
+def start_update_run(payload: dict) -> tuple[dict, int]:
+    area = str(payload.get("area") or "")
+    try:
+        areas = json.loads(UPDATE_AREAS_FILE.read_text(encoding="utf-8"))["areas"]
+    except (OSError, json.JSONDecodeError, KeyError) as exc:
+        return {"ok": False, "error": f"update/areas.json: {exc}"}, 500
+    if not AREA_ID_RE.match(area) or not any(a.get("id") == area for a in areas):
+        return {"ok": False, "error": f"unknown area {area!r} (save it first)"}, 400
+    with _update_lock:
+        if _update_pid_alive(_read_json_file(UPDATE_RUN_STATE, {}).get("pid")) or update_lock_held():
+            return {"ok": False, "error": "An update run is already in progress"}, 409
+        with _run_lock:
+            if _run_state["running"]:
+                return {"ok": False, "error": "A pipeline run (run.sh) is in progress; both use the same database"}, 409
+        cmd = [sys.executable, str(UPDATE_SCRIPT), "--area", area]
+        if payload.get("skip_checks"):
+            cmd.append("--skip-checks")
+        if payload.get("force"):
+            cmd.append("--force")
+        if payload.get("rebuild"):
+            cmd.append("--rebuild")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        out = LOGS_DIR / f"preview-update-{stamp}.out"
+        exit_file = LOGS_DIR / f".preview-update-{stamp}.exit"
+        env = dict(os.environ, SRK_EXIT_FILE=str(exit_file))
+        wrapper = [
+            "bash", "-c",
+            'trap ":" INT TERM HUP; "$@"; code=$?; echo "$code" > "$SRK_EXIT_FILE"; exit "$code"',
+            UPDATE_MARKER, *cmd,
+        ]
+        try:
+            with out.open("ab") as fh:
+                fh.write(f"$ {' '.join(cmd)}\n".encode("utf-8"))
+                proc = subprocess.Popen(
+                    wrapper, cwd=str(REPO_ROOT), env=env, stdin=subprocess.DEVNULL,
+                    stdout=fh, stderr=subprocess.STDOUT, start_new_session=True,
+                )
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}, 500
+        st = {
+            "pid": proc.pid, "area": area, "started_at": time.time(),
+            "out": str(out), "exit_file": str(exit_file), "command": " ".join(cmd),
+        }
+        UPDATE_RUN_STATE.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+        # reap the child when it ends (no zombie while this server runs)
+        threading.Thread(target=proc.wait, daemon=True).start()
+    return {"ok": True, "pid": proc.pid, "command": st["command"]}, 202
+
+
+def stop_update_run() -> tuple[dict, int]:
+    pid = _read_json_file(UPDATE_RUN_STATE, {}).get("pid")
+    if not _update_pid_alive(pid):
+        msg = "The running update was not started here; stop it where it runs" if update_lock_held() else "No update run in progress"
+        return {"ok": False, "error": msg}, 409
+    try:
+        os.killpg(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    return {"ok": True}, 200
+
+
 def tile_content_type(path: Path) -> str:
     if path.suffix.lower() == ".webp":
         return "image/webp"
@@ -1446,6 +1758,21 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             raw_path = qs.get("path", [""])[0] or ""
             result, code = browse_fs(raw_path)
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/update":
+            result, code = update_info()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/update/run/status":
+            status, body, ctype = _json_bytes(update_run_status())
+            self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/update/tiles":
+            qs = parse_qs(parsed.query)
+            result, code = update_run_tiles(qs.get("area", [""])[0], qs.get("run", [""])[0])
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
             return
@@ -1657,6 +1984,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 image=image,
                 image_dpi=image_dpi,
                 image_name=image_name,
+                parking=str(payload.get("parking") or ""),
             )
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
@@ -1677,6 +2005,22 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 result, code = start_snapshots(payload)
             else:
                 result, code = stop_snapshots()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+
+        if parsed.path in ("/api/update/run", "/api/update/run/stop"):
+            if self._reject_nonlocal_fs():
+                return
+            result, code = start_update_run(payload) if parsed.path == "/api/update/run" else stop_update_run()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+
+        if parsed.path == "/api/update/areas":
+            if self._reject_nonlocal_fs():
+                return
+            result, code = save_update_areas(payload)
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
             return
@@ -1741,7 +2085,9 @@ def main() -> None:
         "API:     GET /api/pbfs  GET /api/fs/browse  POST /api/fs/pick  POST /api/compare  "
         "POST /api/run  GET /api/run/status  POST /api/run/stop  GET|POST /api/presets\n"
         "         GET|POST /api/snapshots  POST /api/snapshots/render  "
-        "GET /api/snapshots/status  POST /api/snapshots/stop"
+        "GET /api/snapshots/status  POST /api/snapshots/stop\n"
+        "         GET /api/update  POST /api/update/areas  GET /api/update/tiles\n"
+        "         POST /api/update/run  GET /api/update/run/status  POST /api/update/run/stop"
     )
     try:
         server.serve_forever()

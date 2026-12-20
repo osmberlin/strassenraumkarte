@@ -64,7 +64,7 @@ DROP TABLE IF EXISTS _traffic_island;
 CREATE TEMP TABLE _traffic_island AS
 SELECT
     layer,
-    ST_UnaryUnion(ST_Collect(geom)) AS geom
+    ST_UnaryUnion(ST_Collect(geom ORDER BY ST_AsEWKB(geom))) AS geom
 FROM highway_area
 WHERE "area:highway" = 'traffic_island'
   AND geom IS NOT NULL

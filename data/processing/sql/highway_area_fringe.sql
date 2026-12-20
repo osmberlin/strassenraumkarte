@@ -269,9 +269,23 @@ BEGIN
         INTO raw_p, raw_i
         FROM unnest(xs, ys) WITH ORDINALITY AS q(qx, qy, qi)
         CROSS JOIN LATERAL (
+            SELECT ST_SetSRID(ST_MakePoint(q.qx, q.qy), v_srid) AS pt
+        ) p
+        -- Nearest distance via the GiST index (KNN). A second ORDER BY key
+        -- would turn this into a full scan + sort per vertex (~500x slower).
+        CROSS JOIN LATERAL (
+            SELECT m.geom <-> p.pt AS d
+            FROM _fringe_memb m
+            ORDER BY m.geom <-> p.pt
+            LIMIT 1
+        ) d0
+        -- Ring vertices often touch several pieces at distance 0: break the
+        -- tie by geometry among the pieces at that distance only.
+        CROSS JOIN LATERAL (
             SELECT m.peak, m.inset
             FROM _fringe_memb m
-            ORDER BY m.geom <-> ST_SetSRID(ST_MakePoint(q.qx, q.qy), v_srid)
+            WHERE ST_DWithin(m.geom, p.pt, d0.d + 1e-6)
+            ORDER BY m.geom <-> p.pt, ST_AsEWKB(m.geom)
             LIMIT 1
         ) n;
 
@@ -1084,7 +1098,8 @@ BEGIN
         INSERT INTO _fringe_upd (ha_ctid, geom)
         SELECT ha_ctid, geom
         FROM parts
-        WHERE rn = 1 AND NOT ST_Equals(geom, old_geom)
+        -- binary compare: ST_Equals throws a TopologyException on slightly invalid input
+        WHERE rn = 1 AND ST_AsEWKB(geom) IS DISTINCT FROM ST_AsEWKB(old_geom)
     )
     INSERT INTO _fringe_ins (ha_ctid, surface, geom)
     SELECT ha_ctid, NULL, geom

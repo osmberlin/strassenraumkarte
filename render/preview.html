@@ -554,6 +554,77 @@
       color: #a22;
       margin: 0 0 0.45em;
     }
+    /* --- Right column: pipeline, tile updates, snapshots (scrolls as a whole) --- */
+    .leaflet-top.leaflet-right {
+      max-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      padding-bottom: 10px;
+      pointer-events: auto;
+      box-sizing: border-box;
+    }
+    .leaflet-top.leaflet-right .srk-panel { max-height: none; overflow: visible; }
+    .srk-run h2.srk-fold-head { cursor: pointer; user-select: none; }
+    .srk-run:has(> .srk-run-body[hidden]) h2 { margin-bottom: 0; }
+    .srk-run h2.srk-fold-head::before,
+    .srk-snap .srk-snap-head h2::before {
+      content: "\25BE";
+      display: inline-block;
+      width: 1em;
+      color: #666;
+    }
+    .srk-run:has(> .srk-run-body[hidden]) h2.srk-fold-head::before,
+    .srk-snap:has(> .srk-snap-body[hidden]) .srk-snap-head h2::before { content: "\25B8"; }
+
+    /* --- Update areas panel (reuses the snapshot panel styles) --- */
+    .srk-upd .srk-snap-form { grid-template-columns: auto 1fr auto 1fr; }
+    .srk-upd .srk-snap-form select { width: 100%; }
+    .srk-upd .srk-snap-form input[type="checkbox"] { width: auto; }
+    .srk-upd h3 {
+      margin: 0.6em 0 0.3em;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .srk-upd-chart { display: block; width: 100%; height: auto; margin-bottom: 0.3em; }
+    .srk-upd-chart .srk-bar { cursor: pointer; }
+    .srk-upd-chart .srk-bar:hover rect.srk-barfill { opacity: 0.8; }
+    .srk-upd-chart text { font: 10px system-ui, sans-serif; fill: #555; }
+    .srk-upd-chart .srk-sel rect.srk-barbg { fill: #dfe9f5; }
+    .srk-upd-runs { max-height: 9rem; }
+    .srk-upd-runs .srk-snap-item { font-size: 12px; font-variant-numeric: tabular-nums; }
+    .srk-upd-dot {
+      display: inline-block;
+      width: 0.6em;
+      height: 0.6em;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .srk-upd-legend { display: flex; flex-wrap: wrap; gap: 0.2em 0.7em; font-size: 11px; color: #555; margin-bottom: 0.45em; }
+    .srk-upd-legend span { display: inline-flex; align-items: center; gap: 0.3em; }
+    .srk-upd-tileinfo { font-size: 11px; color: #555; margin-bottom: 0.45em; }
+    .srk-upd .srk-upd-opt { display: inline-flex; align-items: center; gap: 0.25em; font-size: 12px; cursor: pointer; }
+    .srk-upd-log {
+      font: 10.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #f4f4f4;
+      border: 1px solid #ddd;
+      border-radius: 3px;
+      padding: 0.35em 0.45em;
+      margin: 0 0 0.45em;
+      max-height: 9rem;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .srk-upd-arealabel {
+      background: rgba(32, 96, 160, 0.92);
+      border: none;
+      border-radius: 3px;
+      box-shadow: none;
+      color: #fff;
+      font-size: 11px;
+      padding: 1px 5px;
+    }
+    .srk-upd-arealabel::before { display: none; }
   </style>
 </head>
 <body>
@@ -1605,6 +1676,9 @@
             <label class="srk-check" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)"><input type="checkbox" id="srk-resume" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)" /> --resume</label>
           </div>
           <div class="srk-zoom-row">
+            <label style="flex:1 1 100%;min-width:0" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. The export is downloaded before the import and replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env. Empty: use the files already in data/parking/.">--parking <input type="text" id="srk-parking" placeholder="TILDA region (empty: use data/parking/)" spellcheck="false" autocomplete="off" style="flex:1 1 auto;min-width:0;width:auto" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. The export is downloaded before the import and replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env. Empty: use the files already in data/parking/." /></label>
+          </div>
+          <div class="srk-zoom-row">
             <label title="Lowest zoom level to render">--zmin <input type="number" id="srk-zmin" min="10" max="20" value="15" title="Lowest zoom level to render" /></label>
             <label title="Highest zoom level to render">--zmax <input type="number" id="srk-zmax" min="10" max="20" value="19" title="Highest zoom level to render" /></label>
             <label title="File format of the written tiles">--format
@@ -1614,7 +1688,7 @@
                 <option value="png">png</option>
               </select>
             </label>
-            <label title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP.">--quality <input type="number" id="srk-quality" min="0" max="100" value="95" title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP." /></label>
+            <label title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP.">--quality <input type="number" id="srk-quality" min="0" max="100" value="90" title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP." /></label>
             <label title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially.">--jobs <input type="text" id="srk-jobs" value="dynamic" title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially." /></label>
             <label title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM.">--metatile <input type="text" id="srk-metatile" value="8,18:16" title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM." /></label>
           </div>
@@ -1653,6 +1727,7 @@
           renderOnly: root.querySelector("#srk-render-only"),
           inside: root.querySelector("#srk-inside"),
           resume: root.querySelector("#srk-resume"),
+          parking: root.querySelector("#srk-parking"),
           dataField: root.querySelector("#srk-data-field"),
           zmin: root.querySelector("#srk-zmin"),
           zmax: root.querySelector("#srk-zmax"),
@@ -1762,6 +1837,7 @@
           if (on) els.skipRender.checked = false;
           els.refresh.disabled = on;
           els.skipRender.disabled = on;
+          els.parking.disabled = on;
           els.localSelect.disabled = on;
           els.geoPreset.disabled = on;
           els.geoUrl.disabled = on;
@@ -2098,6 +2174,8 @@
           parts.push("--bbox", currentBbox);
           if (!renderOnly && els.refresh.checked) parts.push("--refresh");
           if (!renderOnly && els.skipRender.checked) parts.push("--skip-render");
+          const parking = els.parking.value.trim();
+          if (!renderOnly && parking) parts.push("--parking", shellQuote(parking));
           if (outputMode() === "image") {
             const size = imageSize();
             if (!size) return null;
@@ -3027,6 +3105,7 @@
             refresh: renderOnly ? false : els.refresh.checked,
             skip_render: renderOnly ? false : els.skipRender.checked,
             render_only: renderOnly,
+            parking: renderOnly ? "" : els.parking.value.trim(),
             inside: els.inside.checked,
             resume: els.resume.checked,
             format: selectedFormat(),
@@ -3126,7 +3205,7 @@
     const SNAP_STORE_KEY = "srk-snapshots-ui";
 
     const SnapshotControl = L.Control.extend({
-      options: { position: "bottomright" },
+      options: { position: "topright" },
       onAdd: function (map) {
         const root = L.DomUtil.create("div", "srk-panel srk-snap");
         L.DomEvent.disableClickPropagation(root);
@@ -3635,42 +3714,689 @@
       },
     });
 
+    // --- Update areas (update/areas.json) and their runs (update/state/) ---
+    // Edits the areas of the incremental tile update (update/update.py), shows
+    // the tiles a run really updated and a chart of updated tiles per run.
+    const UPD_STORE_KEY = "srk-update-ui";
+    const UPD_STATUS = {
+      done: ["#2e7d32", "done"],
+      no_new_data: ["#9e9e9e", "no new data"],
+      baseline: ["#5c7fa3", "baseline"],
+      upload_failed: ["#ef6c00", "upload failed"],
+      failed: ["#c62828", "failed"],
+      running: ["#8d6e63", "running"],
+      interrupted: ["#8d6e63", "interrupted"],
+      rebuild: ["#6a3d9a", "full rebuild"],
+    };
+    const UPD_FIELDS = [
+      // key, label, type, wide
+      ["id", "ID", "text", false],
+      ["enabled", "Active", "checkbox", false],
+      ["name", "Name", "text", true],
+      ["data", "Data URL", "text", true],
+      ["bbox", "BBOX", "text", true],
+      ["parking", "TILDA parking", "text", true],
+      ["zmin", "Zoom min", "number", false],
+      ["zmax", "Zoom max", "number", false],
+      ["format", "Format", "select", false],
+      ["quality", "Quality", "number", false],
+      ["metatile", "Metatile", "text", false],
+      ["gutter", "Gutter", "number", false],
+      ["buffer_m", "Buffer m", "number", false],
+      ["buffer_px", "Buffer px", "number", false],
+      ["remote_dir", "Server dir", "text", true],
+      ["public_url", "Public URL", "text", true],
+      ["local_tiles", "Local tiles", "text", true],
+    ];
+    const UPD_TITLES = {
+      id: "Short id (a–z, 0–9, -); also the name of update/state/<id>/",
+      enabled: "Included in the scheduled (nightly) run",
+      data: "Geofabrik extract (https://…osm.pbf) or a local file (file:///…osm.pbf)",
+      bbox: "Area that is processed and rendered (WGS84 xmin,ymin,xmax,ymax)",
+      parking: "TILDA region slug (e.g. parkraum-berlin-euvm): street parking is downloaded from tilda-geo.de on every run (needs TILDA_API_KEY in data/.env). Empty: use the files in data/parking/",
+      metatile: "Metatile size as in a full render: N or N,Z:M (e.g. 8,18:16)",
+      gutter: "Extra tiles rendered around each metatile (labels across its edges)",
+      buffer_m: "Ground metres added around each change before picking tiles",
+      buffer_px: "Pixels added around each change at every zoom",
+      remote_dir: "Directory on the FTP server",
+      public_url: "Public URL of that directory (upload check, meta.json)",
+      local_tiles: "Local copy of the published tiles: rendered tiles are compared with it, only differing ones are uploaded (empty: upload all rendered tiles)",
+    };
+
+    function updTileBounds(z, x, y) {
+      const n = Math.pow(2, z);
+      const lon = function (tx) { return (tx / n) * 360 - 180; };
+      const lat = function (ty) { return (Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / n))) * 180) / Math.PI; };
+      return L.latLngBounds([lat(y + 1), lon(x)], [lat(y), lon(x + 1)]);
+    }
+
+    function updRunColorKey(r) {
+      const st = updRunStatus(r);
+      return r.rebuild && st === "done" ? "rebuild" : st;
+    }
+
+    function updRunStatus(r) {
+      if (r.status === "running" && r.started && Date.now() - Date.parse(r.started) > 12 * 3600e3) return "interrupted";
+      return r.status || "running";
+    }
+
+    function updFmtDate(iso, withTime) {
+      if (!iso) return "–";
+      const d = new Date(iso);
+      if (isNaN(d)) return iso;
+      const p = function (v) { return String(v).padStart(2, "0"); };
+      let s = p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear();
+      if (withTime) s += " " + p(d.getHours()) + ":" + p(d.getMinutes());
+      return s;
+    }
+
+    function updEsc(v) {
+      return String(v == null ? "" : v).replace(/[&<>"]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+      });
+    }
+
+    const UpdateControl = L.Control.extend({
+      options: { position: "topright" },
+      onAdd: function (map) {
+        const root = L.DomUtil.create("div", "srk-panel srk-snap srk-upd");
+        L.DomEvent.disableClickPropagation(root);
+        L.DomEvent.disableScrollPropagation(root);
+        const formHtml = UPD_FIELDS.map(function (f) {
+          const [key, label, type, wide] = f;
+          const title = UPD_TITLES[key] ? ' title="' + updEsc(UPD_TITLES[key]) + '"' : "";
+          let input;
+          if (type === "select") {
+            input = '<select id="srk-upd-f-' + key + '"' + title + '><option>webp</option><option>jpg</option><option>png</option></select>';
+          } else if (type === "checkbox") {
+            input = '<span><input type="checkbox" id="srk-upd-f-' + key + '"' + title + " /></span>";
+          } else {
+            input = '<input type="' + type + '" id="srk-upd-f-' + key + '"' + (wide ? ' class="srk-wide"' : "") + ' spellcheck="false"' + title + (type === "number" ? ' step="any"' : "") + " />";
+          }
+          return "<span" + title + ">" + label + "</span>" + input;
+        }).join("");
+        const legend = ["done", "rebuild", "no_new_data", "baseline", "upload_failed", "failed"].map(function (k) {
+          return '<span><i class="srk-upd-dot" style="background:' + UPD_STATUS[k][0] + '"></i>' + UPD_STATUS[k][1] + "</span>";
+        }).join("");
+        root.innerHTML = `
+          <div class="srk-snap-head" id="srk-upd-head">
+            <h2>Tile updates <span class="srk-snap-dirty" id="srk-upd-dirty" hidden>● unsaved</span></h2>
+            <label title="Show the update areas on the map"><input type="checkbox" id="srk-upd-show" /> Areas</label>
+          </div>
+          <div class="srk-snap-body" id="srk-upd-body" hidden>
+            <div class="srk-api-warn" id="srk-upd-warn" hidden></div>
+            <div class="srk-row">
+              <select id="srk-upd-area" style="flex:1;min-width:0"></select>
+              <button type="button" id="srk-upd-new" title="New update area from the current map view">+ New</button>
+              <button type="button" class="srk-danger" id="srk-upd-del" title="Remove this area from update/areas.json (its run history stays)">Delete</button>
+            </div>
+            <p class="srk-hint" id="srk-upd-hint" hidden></p>
+            <div id="srk-upd-edit">
+              <div class="srk-snap-form" id="srk-upd-form">${formHtml}</div>
+              <div class="srk-row">
+                <button type="button" id="srk-upd-bbox-map" title="Set the BBOX to the current map view">BBOX = view</button>
+                <button type="button" id="srk-upd-bbox-run" title="Take the BBOX of the pipeline panel">BBOX = pipeline</button>
+                <button type="button" id="srk-upd-goto" title="Zoom to the area">Zoom to</button>
+                <button type="button" class="srk-primary" id="srk-upd-save" title="Write all areas to update/areas.json">Save</button>
+              </div>
+              <div class="srk-row">
+                <button type="button" id="srk-upd-run" title="Start update/update.py for this area now: download, processing, diff, render, upload">Run update now</button>
+                <button type="button" class="srk-danger" id="srk-upd-stop" hidden title="Stop the update run (it is recorded as failed; tiles waiting for upload stay queued)">Stop</button>
+                <label class="srk-upd-opt" title="Skip the RAM / CPU / disk checks (--skip-checks)"><input type="checkbox" id="srk-upd-skip" /> skip checks</label>
+                <label class="srk-upd-opt" title="Process even if the extract is not newer than the published data (--force)"><input type="checkbox" id="srk-upd-force" /> force</label>
+              </div>
+              <div class="srk-row">
+                <button type="button" id="srk-upd-rebuild" title="Download and process the data, render ALL tiles of the area into its local tile set and upload all of them (new baseline). Continues an unfinished rebuild upload without rendering again.">Rebuild all tiles…</button>
+                <span class="srk-hint" id="srk-upd-pending" style="margin:0" hidden></span>
+              </div>
+            </div>
+            <pre class="srk-upd-log" id="srk-upd-log" hidden></pre>
+            <h3>Runs <span id="srk-upd-runcount" style="font-weight:normal;color:#666"></span></h3>
+            <svg class="srk-upd-chart" id="srk-upd-chart" viewBox="0 0 340 120" role="img" aria-label="Updated tiles per run"></svg>
+            <div class="srk-upd-legend">${legend}</div>
+            <div class="srk-snap-list srk-upd-runs" id="srk-upd-runs"></div>
+            <label class="srk-upd-tileinfo" style="display:flex;gap:0.35em;align-items:center;cursor:pointer" title="Outline the tiles of the selected run at the zoom shown (within the area's zoom range)">
+              <input type="checkbox" id="srk-upd-tiles" /> <span id="srk-upd-tileinfo">Show tiles of the selected run</span>
+            </label>
+            <div class="srk-status" id="srk-upd-status"></div>
+          </div>
+        `;
+        const $ = function (id) { return root.querySelector("#" + id); };
+        const els = {
+          head: $("srk-upd-head"), body: $("srk-upd-body"), show: $("srk-upd-show"), dirty: $("srk-upd-dirty"),
+          warn: $("srk-upd-warn"), area: $("srk-upd-area"), add: $("srk-upd-new"), del: $("srk-upd-del"),
+          hint: $("srk-upd-hint"), edit: $("srk-upd-edit"), save: $("srk-upd-save"), goto: $("srk-upd-goto"),
+          bboxMap: $("srk-upd-bbox-map"), bboxRun: $("srk-upd-bbox-run"), chart: $("srk-upd-chart"),
+          runs: $("srk-upd-runs"), runcount: $("srk-upd-runcount"), tiles: $("srk-upd-tiles"),
+          tileinfo: $("srk-upd-tileinfo"), status: $("srk-upd-status"),
+          run: $("srk-upd-run"), stop: $("srk-upd-stop"), skip: $("srk-upd-skip"), force: $("srk-upd-force"),
+          log: $("srk-upd-log"), rebuild: $("srk-upd-rebuild"), pending: $("srk-upd-pending"),
+        };
+        const field = function (key) { return $("srk-upd-f-" + key); };
+
+        let ui = {};
+        try { ui = JSON.parse(localStorage.getItem(UPD_STORE_KEY) || "{}") || {}; } catch (_) { ui = {}; }
+        const saveUi = function () { try { localStorage.setItem(UPD_STORE_KEY, JSON.stringify(ui)); } catch (_) {} };
+
+        let areas = [];      // configured areas (editable)
+        let runsByArea = {}; // area id → runs (oldest first)
+        let rebuildPending = {}; // area id → unfinished full-rebuild upload
+        let current = null;  // selected key: "a:<index>" (configured) or "s:<id>" (history only)
+        let selectedRun = null;
+        let runTiles = null; // {kind, tiles:[[z,x,y]]} of selectedRun
+        let dirty = false;
+        const areaLayer = L.layerGroup();
+        const tileRenderer = L.canvas({ padding: 0.3 });
+        const tileLayer = L.layerGroup();
+
+        function setStatus(text, kind) {
+          els.status.textContent = text || "";
+          els.status.className = "srk-status" + (kind ? " srk-" + kind : "");
+        }
+        function setDirty(on) { dirty = on; els.dirty.hidden = !on; }
+        function currentArea() {
+          return current && current.startsWith("a:") ? areas[Number(current.slice(2))] : null;
+        }
+        function currentId() {
+          if (!current) return null;
+          return current.startsWith("a:") ? (areas[Number(current.slice(2))] || {}).id : current.slice(2);
+        }
+
+        function readForm(a) {
+          UPD_FIELDS.forEach(function (f) {
+            const [key, , type] = f;
+            const el = field(key);
+            if (type === "checkbox") a[key] = el.checked;
+            else if (type === "number") a[key] = el.value === "" ? null : Number(el.value);
+            else a[key] = el.value.trim();
+          });
+          if (!a.local_tiles) delete a.local_tiles;
+          if (!a.parking) delete a.parking;
+        }
+        function writeForm(a) {
+          UPD_FIELDS.forEach(function (f) {
+            const [key, , type] = f;
+            const el = field(key);
+            const v = a ? a[key] : "";
+            if (type === "checkbox") el.checked = !!v;
+            else el.value = v == null ? "" : v;
+          });
+        }
+
+        function renderAreaOptions() {
+          const opts = areas.map(function (a, i) {
+            return '<option value="a:' + i + '">' + updEsc(a.id) + (a.enabled ? "" : " (inactive)") + " – " + updEsc(a.name || "") + "</option>";
+          });
+          const extra = Object.keys(runsByArea).filter(function (id) {
+            return !areas.some(function (a) { return a.id === id; });
+          });
+          extra.forEach(function (id) {
+            opts.push('<option value="s:' + updEsc(id) + '">' + updEsc(id) + " (history only)</option>");
+          });
+          els.area.innerHTML = opts.join("") || "<option value=''>— no areas —</option>";
+          if (current) els.area.value = current;
+          if (els.area.value !== current) { current = els.area.value || null; }
+        }
+
+        function bboxBounds(bbox) {
+          const p = String(bbox || "").split(",").map(Number);
+          if (p.length !== 4 || p.some(isNaN)) return null;
+          return L.latLngBounds([p[1], p[0]], [p[3], p[2]]);
+        }
+
+        function drawAreas() {
+          areaLayer.clearLayers();
+          areas.forEach(function (a, i) {
+            const b = bboxBounds(a.bbox);
+            if (!b) return;
+            const sel = current === "a:" + i;
+            const rect = L.rectangle(b, {
+              color: sel ? "#2060a0" : "#5c7fa3",
+              weight: sel ? 2.5 : 1.5,
+              dashArray: a.enabled ? null : "6 4",
+              fill: false,
+              interactive: true,
+            });
+            rect.bindTooltip(updEsc(a.id), { permanent: true, direction: "top", className: "srk-upd-arealabel", offset: [0, -2] });
+            rect.on("click", function () { selectArea("a:" + i); });
+            areaLayer.addLayer(rect);
+          });
+        }
+
+        function setShow(on) {
+          ui.show = on; saveUi();
+          els.show.checked = on;
+          if (on) areaLayer.addTo(map); else areaLayer.remove();
+        }
+
+        function runsOf() {
+          const id = currentId();
+          return (id && runsByArea[id]) || [];
+        }
+
+        function showPending() {
+          const p = rebuildPending[currentId()];
+          els.pending.hidden = !p;
+          els.pending.textContent = p ? "Unfinished rebuild upload (" + (p.tiles || 0).toLocaleString("de-DE") + " tiles): this button continues it without rendering again" : "";
+          els.rebuild.textContent = p ? "Continue rebuild upload…" : "Rebuild all tiles…";
+        }
+
+        function drawChart() {
+          const runs = runsOf().slice(-30);
+          const W = 340, H = 120, padL = 30, padB = 16, padT = 10;
+          const max = Math.max(1, ...runs.filter(function (r) { return !r.rebuild; }).map(function (r) { return r.tiles || 0; }));
+          const nice = Math.pow(10, Math.floor(Math.log10(max)));
+          const top = Math.ceil(max / nice) * nice;
+          const n = Math.max(runs.length, 8);
+          const bw = (W - padL) / n;
+          const y = function (v) { return H - padB - ((H - padB - padT) * v) / top; };
+          let svg = "";
+          (runs.length ? [0, top / 2, top] : []).forEach(function (v) {
+            svg += '<line x1="' + padL + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#e3e3e3" />';
+            svg += '<text x="' + (padL - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + Math.round(v).toLocaleString("de-DE") + "</text>";
+          });
+          if (!runs.length) {
+            svg += '<text x="' + (padL + (W - padL) / 2) + '" y="' + (H / 2) + '" text-anchor="middle">no runs yet</text>';
+          }
+          runs.forEach(function (r, i) {
+            const st = updRunStatus(r);
+            const col = (UPD_STATUS[updRunColorKey(r)] || ["#bdbdbd"])[0];
+            const v = r.tiles || 0;
+            const x = padL + i * bw;
+            // a full rebuild is drawn to the top (off the scale)
+            const h = r.rebuild && v > top ? H - padB - padT : Math.max(v > 0 ? 2 : 1.5, H - padB - y(v));
+            const sel = r.id === selectedRun;
+            const tip = updFmtDate(r.started, true) + " – " + ((UPD_STATUS[updRunColorKey(r)] || [, st])[1]) + ": " + v.toLocaleString("de-DE") + " tiles"
+              + (r.tiles_rendered ? " (" + r.tiles_rendered.toLocaleString("de-DE") + " rendered)" : "");
+            svg += '<g class="srk-bar' + (sel ? " srk-sel" : "") + '" data-run="' + updEsc(r.id) + '"><title>' + updEsc(tip) + "</title>"
+              + '<rect class="srk-barbg" x="' + x + '" y="' + padT + '" width="' + bw + '" height="' + (H - padB - padT) + '" fill="transparent" />'
+              + '<rect class="srk-barfill" x="' + (x + bw * 0.15) + '" y="' + (H - padB - h) + '" width="' + (bw * 0.7) + '" height="' + h + '" fill="' + col + '" rx="1" />';
+            if (n <= 12 || i % Math.ceil(n / 8) === 0 || sel) {
+              svg += '<text x="' + (x + bw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' + updFmtDate(r.started).slice(0, 6) + "</text>";
+            }
+            svg += "</g>";
+          });
+          els.chart.innerHTML = svg;
+          els.chart.querySelectorAll(".srk-bar").forEach(function (g) {
+            g.addEventListener("click", function () { selectRun(g.getAttribute("data-run")); });
+          });
+        }
+
+        function drawRunList() {
+          const runs = runsOf().slice().reverse();
+          els.runcount.textContent = runs.length ? "(" + runs.length + ")" : "";
+          if (!runs.length) {
+            els.runs.innerHTML = '<div class="srk-snap-item" style="cursor:default;color:#777">No runs recorded for this area.</div>';
+            return;
+          }
+          els.runs.innerHTML = runs.map(function (r) {
+            const st = updRunStatus(r);
+            const [col, label] = UPD_STATUS[updRunColorKey(r)] || ["#bdbdbd", st];
+            const data = r.osm_timestamp ? "data " + updFmtDate(r.osm_timestamp) : "";
+            const tiles = r.tiles != null ? (r.tiles || 0).toLocaleString("de-DE") + " tiles" : "";
+            const mins = r.minutes != null ? r.minutes + " min" : "";
+            const name = updFmtDate(r.started, true) + " · " + label + (data ? " · " + data : "");
+            const extra = [tiles, mins].filter(Boolean).join(" · ");
+            // full text as tooltip: the row is cut off in the narrow panel
+            const tip = [name + (extra ? " · " + extra : ""), r.note, r.error].filter(Boolean).join("\n");
+            return '<div class="srk-snap-item' + (r.id === selectedRun ? " srk-selected" : "") + '" data-run="' + updEsc(r.id) + '" title="' + updEsc(tip) + '">'
+              + '<i class="srk-upd-dot" style="background:' + col + '"></i>'
+              + '<span class="srk-snap-name">' + updEsc(name) + "</span>"
+              + '<span class="srk-snap-z">' + extra + "</span></div>";
+          }).join("");
+          els.runs.querySelectorAll("[data-run]").forEach(function (el) {
+            el.addEventListener("click", function () { selectRun(el.getAttribute("data-run")); });
+          });
+        }
+
+        function areaZoomRange() {
+          const id = currentId();
+          const a = areas.find(function (x) { return x.id === id; });
+          if (a) return [a.zmin, a.zmax];
+          const zs = (runTiles && runTiles.tiles || []).map(function (t) { return t[0]; });
+          return zs.length ? [Math.min(...zs), Math.max(...zs)] : [0, 22];
+        }
+
+        function drawTiles() {
+          tileLayer.clearLayers();
+          if (!els.tiles.checked || !runTiles) {
+            els.tileinfo.textContent = selectedRun ? "Show tiles of the selected run" : "Select a run to show its tiles";
+            return;
+          }
+          const all = runTiles.tiles;
+          const sel = runsOf().find(function (r) { return r.id === selectedRun; });
+          if (sel && sel.rebuild) {
+            els.tileinfo.textContent = "Full rebuild: all " + (sel.tiles || 0).toLocaleString("de-DE") + " tiles of the area";
+            return;
+          }
+          if (!all.length) {
+            els.tileinfo.textContent = "This run updated no tiles";
+            return;
+          }
+          // Tiles of the zoom shown (outlined) plus all deeper zooms (fill
+          // only): overlapping fills add up, so areas with many updated
+          // detail tiles show up darker already at lower zooms.
+          const [zmin, zmax] = areaZoomRange();
+          const z = Math.max(zmin, Math.min(zmax, Math.round(map.getZoom())));
+          const view = map.getBounds().pad(0.2);
+          const perZoom = {};
+          let shown = 0;
+          // deepest first, so the outlined tiles of the zoom shown lie on top
+          const order = all.filter(function (t) { return t[0] >= z; }).sort(function (p, q) { return q[0] - p[0]; });
+          for (const t of order) {
+            perZoom[t[0]] = (perZoom[t[0]] || 0) + 1;
+            if (shown >= 40000) continue;
+            const bb = updTileBounds(t[0], t[1], t[2]);
+            if (!view.intersects(bb)) continue;
+            shown++;
+            const top = t[0] === z;
+            tileLayer.addLayer(L.rectangle(bb, {
+              renderer: tileRenderer,
+              stroke: top,
+              color: "#d81b60",
+              weight: 1,
+              fillColor: "#d81b60",
+              fillOpacity: top ? 0.12 : 0.16,
+              interactive: false,
+            }));
+          }
+          const kind = runTiles.kind === "predicted" ? "predicted" : "updated";
+          const zs = Object.keys(perZoom).map(Number).sort(function (p, q) { return p - q; });
+          const parts = zs.map(function (k) { return "z" + k + ": " + perZoom[k].toLocaleString("de-DE"); });
+          els.tileinfo.textContent = (zs.length > 1 ? "z" + z + "–" + zs[zs.length - 1] : "z" + z) + " " + kind + " tiles"
+            + (parts.length ? " (" + parts.join(", ") + ")" : ": none at this zoom or deeper")
+            + " – darker = more updated detail tiles";
+        }
+
+        async function selectRun(id) {
+          selectedRun = id;
+          ui.run = id; saveUi();
+          runTiles = null;
+          drawChart();
+          drawRunList();
+          drawTiles();
+          const area = currentId();
+          if (!id || !area) return;
+          try {
+            const res = await fetch("api/update/tiles?area=" + encodeURIComponent(area) + "&run=" + encodeURIComponent(id));
+            const data = await res.json();
+            if (selectedRun !== id) return;
+            runTiles = data.ok ? data : null;
+            drawTiles();
+          } catch (err) {
+            setStatus("Tiles: " + err.message, "error");
+          }
+        }
+
+        function selectArea(key) {
+          // (the form is read into its area on every input, so nothing to keep here)
+          current = key || null;
+          ui.area = currentId(); saveUi();
+          els.area.value = current || "";
+          const a = currentArea();
+          els.edit.hidden = !a;
+          els.del.disabled = !a;
+          els.hint.hidden = !!a || !current;
+          els.hint.textContent = current && !a ? "This area is not in update/areas.json any more; only its run history is shown." : "";
+          writeForm(a);
+          showPending();
+          drawAreas();
+          const runs = runsOf();
+          const keep = runs.some(function (r) { return r.id === ui.run; }) ? ui.run : null;
+          const last = runs.slice().reverse().find(function (r) { return (r.tiles || 0) > 0; }) || runs[runs.length - 1];
+          selectRun(keep || (last && last.id) || null);
+        }
+
+        async function load() {
+          try {
+            const res = await fetch("api/update");
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || "request failed");
+            areas = data.areas || [];
+            runsByArea = data.runs || {};
+            rebuildPending = data.rebuild_pending || {};
+            els.warn.hidden = true;
+          } catch (err) {
+            els.warn.hidden = false;
+            els.warn.textContent = "Update API not available (start render/preview_server.py): " + err.message;
+            return false;
+          }
+          let key = null;
+          const idx = areas.findIndex(function (a) { return a.id === ui.area; });
+          if (idx >= 0) key = "a:" + idx;
+          else if (ui.area && runsByArea[ui.area]) key = "s:" + ui.area;
+          else if (areas.length) key = "a:0";
+          current = key;
+          renderAreaOptions();
+          selectArea(current);
+          return true;
+        }
+
+        async function save() {
+          const a = currentArea();
+          if (a) readForm(a);
+          const res = await fetch("api/update/areas", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ areas: areas }),
+          });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || "save failed");
+          areas = data.areas;
+          setDirty(false);
+          const keepId = a && a.id;
+          const idx = areas.findIndex(function (x) { return x.id === keepId; });
+          current = idx >= 0 ? "a:" + idx : current;
+          renderAreaOptions();
+          selectArea(current);
+        }
+
+        els.head.addEventListener("click", function (e) {
+          if (e.target.closest("label")) return;
+          ui.open = els.body.hidden;
+          els.body.hidden = !ui.open;
+          saveUi();
+        });
+        els.show.addEventListener("change", function () { setShow(els.show.checked); });
+        els.area.addEventListener("change", function () { selectArea(els.area.value); });
+        root.querySelector("#srk-upd-form").addEventListener("input", function () {
+          setDirty(true);
+          const a = currentArea();
+          if (a) { readForm(a); drawAreas(); }
+        });
+        els.add.addEventListener("click", function () {
+          const a = currentArea();
+          if (a) readForm(a);
+          const b = map.getBounds();
+          const base = areas.find(function (x) { return x.id === "berlin"; }) || areas[0] || {};
+          let n = 1;
+          while (areas.some(function (x) { return x.id === "area-" + n; })) n++;
+          areas.push({
+            id: "area-" + n, name: "New area", enabled: false,
+            data: base.data || "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+            bbox: formatBbox(b), zmin: base.zmin || 13, zmax: base.zmax || 20,
+            format: base.format || "webp", quality: base.quality || 90, metatile: base.metatile || DEFAULT_METATILE_SPEC,
+            gutter: base.gutter != null ? base.gutter : 1, buffer_m: base.buffer_m || 15, buffer_px: base.buffer_px || 32,
+            remote_dir: "/strassenraumkarte/area-" + n, public_url: "https://tiles.osm-berlin.org/strassenraumkarte/area-" + n,
+          });
+          current = "a:" + (areas.length - 1);
+          setDirty(true);
+          renderAreaOptions();
+          selectArea(current);
+          if (!ui.show) setShow(true);
+          setStatus("New area: adjust and save");
+        });
+        els.del.addEventListener("click", function () {
+          const a = currentArea();
+          if (!a) return;
+          if (!confirm("Remove update area “" + a.id + "” from update/areas.json? (Its run history stays; changes are written when you save.)")) return;
+          areas.splice(Number(current.slice(2)), 1);
+          current = areas.length ? "a:0" : null;
+          setDirty(true);
+          renderAreaOptions();
+          selectArea(current);
+        });
+        els.bboxMap.addEventListener("click", function () {
+          field("bbox").value = formatBbox(map.getBounds());
+          field("bbox").dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        els.bboxRun.addEventListener("click", function () {
+          const v = (document.getElementById("srk-bbox") || {}).value || "";
+          if (!parseBboxString(v)) { setStatus("No BBOX in the pipeline panel", "error"); return; }
+          field("bbox").value = v.replace(/\s+/g, "");
+          field("bbox").dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        els.goto.addEventListener("click", function () {
+          const a = currentArea();
+          const b = a && bboxBounds(a.bbox);
+          if (b) map.fitBounds(b);
+        });
+        els.save.addEventListener("click", async function () {
+          try { await save(); setStatus("Saved to update/areas.json"); } catch (err) { setStatus(err.message, "error"); }
+        });
+        // --- update run started from here ---
+        let pollTimer = null;
+        let wasRunning = false;
+        async function refreshRuns() {
+          try {
+            const data = await (await fetch("api/update")).json();
+            if (!data.ok) return;
+            runsByArea = data.runs || {};
+            rebuildPending = data.rebuild_pending || {};
+            showPending();
+            const runs = runsOf();
+            const last = runs[runs.length - 1];
+            selectRun(last ? last.id : null);
+          } catch (_) {}
+        }
+        async function pollRun() {
+          clearTimeout(pollTimer);
+          let st;
+          try { st = await (await fetch("api/update/run/status")).json(); } catch (_) { return; }
+          els.run.disabled = st.running;
+          els.rebuild.disabled = st.running;
+          els.stop.hidden = !(st.running && st.source === "preview");
+          if (st.lines && st.lines.length && (st.running || wasRunning || !els.log.hidden)) {
+            const atEnd = els.log.scrollTop + els.log.clientHeight >= els.log.scrollHeight - 4;
+            els.log.textContent = st.lines.slice(-40).join("\n");
+            els.log.hidden = false;
+            if (atEnd || st.running) els.log.scrollTop = els.log.scrollHeight;
+          }
+          if (st.running) {
+            setStatus(st.source === "preview"
+              ? "Update run for \u201c" + (st.area || "?") + "\u201d is running …"
+              : "An update run started elsewhere (e.g. the nightly schedule) is running …", "running");
+            wasRunning = true;
+            pollTimer = setTimeout(pollRun, 3000);
+          } else if (wasRunning) {
+            wasRunning = false;
+            const code = st.exit_code;
+            setStatus(code === 0 ? "Update run finished" : code === 75 ? "Update run: conditions not met (exit 75), try later" : "Update run ended" + (code != null ? " (exit " + code + ")" : ""),
+              code === 0 ? "" : "error");
+            refreshRuns();
+          }
+        }
+        async function startUpdate(rebuild) {
+          const a = currentArea();
+          if (!a) return;
+          if (dirty) { setStatus("Save the areas first", "error"); return; }
+          const pend = rebuild && rebuildPending[a.id];
+          let msg;
+          if (pend) {
+            msg = "Continue the unfinished upload of the full rebuild of \u201c" + a.id + "\u201d ("
+              + (pend.tiles || 0).toLocaleString("de-DE") + " tiles, already uploaded ones are skipped) to " + a.public_url + "?";
+          } else if (rebuild) {
+            msg = "Rebuild ALL tiles of \u201c" + a.id + "\u201d (z" + a.zmin + "\u2013" + a.zmax + ")?\n\n"
+              + "It downloads " + a.data + ", reprocesses the database, renders the whole area "
+              + (a.local_tiles ? "into " + a.local_tiles + " (its tiles are overwritten)" : "into the upload directory")
+              + " and uploads every tile to " + a.public_url + ".\n\n"
+              + "For Berlin this takes the whole night (about 8 h rendering + 2 h upload). "
+              + "An interrupted upload continues with this button, without rendering again.";
+          } else {
+            msg = "Start an update run for \u201c" + a.id + "\u201d now?\n\n"
+              + "It downloads " + a.data + ", reprocesses the database (replaces the data currently loaded), "
+              + "renders the changed tiles and uploads them to " + a.public_url + "."
+              + (els.force.checked ? "\n\n--force: runs even if the data is not newer." : "");
+          }
+          if (els.skip.checked) msg += "\n--skip-checks: no RAM/CPU/disk checks.";
+          if (!confirm(msg)) return;
+          try {
+            const res = await fetch("api/update/run", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ area: a.id, skip_checks: els.skip.checked, force: !rebuild && els.force.checked, rebuild: !!rebuild }),
+            });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error || "start failed");
+            els.log.textContent = "$ " + data.command;
+            els.log.hidden = false;
+            wasRunning = true;
+            setStatus(rebuild ? "Full rebuild started" : "Update run started", "running");
+            pollRun();
+          } catch (err) {
+            setStatus(err.message, "error");
+          }
+        }
+        els.run.addEventListener("click", function () { startUpdate(false); });
+        els.rebuild.addEventListener("click", function () { startUpdate(true); });
+        els.stop.addEventListener("click", async function () {
+          if (!confirm("Stop the update run? It is recorded as failed; tiles already waiting for upload stay queued for the next run.")) return;
+          try {
+            const data = await (await fetch("api/update/run/stop", { method: "POST" })).json();
+            if (!data.ok) throw new Error(data.error);
+            setStatus("Stopping …", "running");
+          } catch (err) { setStatus(err.message, "error"); }
+        });
+
+        els.tiles.addEventListener("change", function () {
+          ui.tiles = els.tiles.checked; saveUi();
+          if (els.tiles.checked) tileLayer.addTo(map); else tileLayer.remove();
+          drawTiles();
+        });
+        map.on("zoomend moveend", function () { if (els.tiles.checked) drawTiles(); });
+        window.addEventListener("beforeunload", function (e) {
+          if (dirty) { e.preventDefault(); e.returnValue = ""; }
+        });
+
+        els.body.hidden = !ui.open;
+        els.tiles.checked = !!ui.tiles;
+        if (ui.tiles) tileLayer.addTo(map);
+        load().then(function (ok) {
+          if (ok && ui.show) setShow(true);
+          if (ok) pollRun();
+        });
+        return root;
+      },
+    });
+
     new ZoomControl().addTo(map);
     new LayerTogglesControl().addTo(map);
     new RunControl().addTo(map);
+    new UpdateControl().addTo(map);
     new SnapshotControl().addTo(map);
     setupDirPicker();
     restoreCompare();
 
-    // The pipeline panel (top right) ends a little above the collapsed
-    // snapshot panel (bottom right) and scrolls; the open snapshot panel may
-    // cover it.
-    function layoutSidePanels() {
+    // Right column: pipeline, tile updates and snapshots stacked in the top
+    // right corner, which scrolls as a whole; each panel folds by its heading.
+    (function setupSideColumn() {
       const run = document.querySelector(".srk-run");
-      const snap = document.querySelector(".srk-snap");
       if (!run) return;
-      let limit = window.innerHeight - 10;
-      if (snap) {
-        // Top edge the snapshot panel has when collapsed (it grows upwards).
-        let top = snap.getBoundingClientRect().top;
-        const body = snap.querySelector(".srk-snap-body");
-        if (body && !body.hidden) {
-          top += body.getBoundingClientRect().height + parseFloat(getComputedStyle(body).marginTop || "0");
-        }
-        limit = top - 10;
-      }
-      const top = run.getBoundingClientRect().top;
-      const rs = getComputedStyle(run);
-      // max-height applies to the content box; padding comes on top.
-      const pad = parseFloat(rs.paddingTop) + parseFloat(rs.paddingBottom);
-      run.style.maxHeight = Math.max(160, Math.floor(limit - top - pad)) + "px";
-    }
-    window.addEventListener("resize", layoutSidePanels);
-    if (window.ResizeObserver) {
-      const snapEl = document.querySelector(".srk-snap");
-      if (snapEl) new ResizeObserver(layoutSidePanels).observe(snapEl);
-    }
-    layoutSidePanels();
+      const head = run.querySelector("h2");
+      const body = document.createElement("div");
+      body.className = "srk-run-body";
+      while (head.nextSibling) body.appendChild(head.nextSibling);
+      run.appendChild(body);
+      head.classList.add("srk-fold-head");
+      let open = true;
+      try { open = localStorage.getItem("srk-run-open") !== "0"; } catch (_) {}
+      body.hidden = !open;
+      head.title = "Fold / unfold";
+      head.addEventListener("click", function () {
+        body.hidden = !body.hidden;
+        try { localStorage.setItem("srk-run-open", body.hidden ? "0" : "1"); } catch (_) {}
+      });
+    })();
   </script>
 </body>
 </html>

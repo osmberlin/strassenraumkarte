@@ -180,7 +180,10 @@ INSERT INTO tree (
 )
 SELECT
     'F',  -- synthetic; not an OSM object type (N/W/R)
-    -row_number() OVER (),  -- synthetic negative id (osm2pgsql keeps osm_id NOT NULL)
+    -- synthetic negative id (osm2pgsql keeps osm_id NOT NULL), derived from
+    -- the position: stable across runs, so style seeds on osm_id (rotation,
+    -- offset) do not change when other trees are added or removed
+    -(1 + abs(hashtextextended(encode(ST_AsEWKB(g.geom), 'hex'), 0)) % 1000000000000000),
     g."natural",
     g.leaf_type,
     NULL,

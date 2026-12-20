@@ -140,6 +140,8 @@ Both steps can also be run separately, e.g. to look at the data in QGIS first, o
 | `--check`           | Only check tools and database connection                                      |
 | `--refresh`         | Drop and recreate the database schema before the import                       |
 | `--skip-processing` | Import only, without SQL processing                                           |
+| `--parking`         | TILDA region slug: download street parking from TILDA first (see [Street parking](#street-parking-optional)) |
+| `--parking-table`   | TILDA export table for `--parking` (default: `parkings`)                      |
 | `--skip-render`     | Stop after data preparation                                                   |
 | `--render-only`     | Render from the existing database, without import and processing             |
 | `--zmin` / `--zmax` | Zoom range (default: 15 / 20)                                                 |
@@ -162,7 +164,13 @@ Both steps can also be run separately, e.g. to look at the data in QGIS first, o
 
 Parked vehicles come from street-parking **lines** supplied separately (not from the OSM import). Two sources are supported:
 
-1. **TILDA Parkraum** — export the dataset `parkings` ([docs](https://tilda-geo.de/docs/parkings?r=parkraum-berlin-euvm)) as GeoPackage from [TILDA Parkraum Berlin](https://tilda-geo.de/regionen/parkraum-berlin-euvm) and save it as `data/parking/street_parking.gpkg`. The export is password protected, so only people with access to the region can provide this file. Currently available for Berlin only.
+1. **TILDA Parkraum** — the dataset `parkings` ([docs](https://tilda-geo.de/docs/parkings?r=parkraum-berlin-euvm)) from [TILDA Parkraum Berlin](https://tilda-geo.de/regionen/parkraum-berlin-euvm), as `data/parking/street_parking.gpkg`. The export is access protected, so only people with access to the region can get it. Currently available for Berlin only. Two ways:
+   - **Automatic:** pass `--parking parkraum-berlin-euvm` to `run.sh` (or `data/data_preparation.sh`). The export is then downloaded before the import, limited to `--bbox` if set, and replaces `data/parking/street_parking.gpkg`. If the download fails, the run aborts. This needs a TILDA API key:
+     ```bash
+     cp data/.env.example data/.env && chmod 600 data/.env   # then fill in TILDA_API_KEY
+     ```
+     `data/.env` is git-ignored; alternatively set `TILDA_API_KEY` in the environment. The key is passed to curl via stdin, so it does not show up in the process list or in the logs. For update areas, set `"parking": "<region slug>"` in `update/areas.json`.
+   - **Manual:** export the dataset as GeoPackage on the TILDA region page and save it as `data/parking/street_parking.gpkg`.
 2. [street_parking.py](https://github.com/SupaplexOSM/street_parking.py) — the predecessor script that generates parking lines from OSM; place the line output as `data/parking/street_parking_lines.geojson` or `data/parking/street_parking.geojson`.
 
 Processing looks for these files in that order (GPKG first). If none exist, street-parking tables are dropped and the map is built without parked cars. Do **not** use the point export (`street_parking_points.geojson`); vehicle points are generated in SQL.

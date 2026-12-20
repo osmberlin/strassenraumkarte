@@ -82,12 +82,17 @@ SELECT
     lc.class,
     m.layer,
     NULL::text,
+    part.geom
+FROM _markings_merged m
+-- a buffer of a merged line can fall apart (e.g. sharp bends of a short
+-- line): one polygon per part, the column takes polygons only
+CROSS JOIN LATERAL ST_Dump(
     ST_Buffer(
         m.geom,
         metres(m.width / 2.0 - :'lane_colour_edge_inset'::double precision),
         'endcap=flat join=round'
-    ) AS geom
-FROM _markings_merged m
+    )
+) AS part
 LEFT JOIN LATERAL (
     SELECT lc2.class
     FROM lanes_clipped lc2
@@ -104,13 +109,8 @@ WHERE m.road_marking = 'lane_colour'
   AND ST_GeometryType(m.geom) = 'ST_LineString'
   AND m.width IS NOT NULL
   AND m.width > 2.0 * :'lane_colour_edge_inset'::double precision
-  AND ST_Area(
-      ST_Buffer(
-          m.geom,
-          metres(m.width / 2.0 - :'lane_colour_edge_inset'::double precision),
-          'endcap=flat join=round'
-      )
-  ) > 0.01;
+  AND ST_GeometryType(part.geom) = 'ST_Polygon'
+  AND ST_Area(part.geom) > 0.01;
 
 DROP TABLE IF EXISTS _markings_raw;
 DROP TABLE IF EXISTS _markings_raw_seg;

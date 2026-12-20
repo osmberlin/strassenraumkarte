@@ -2,6 +2,7 @@
 #
 # Usage:
 #   ./run.sh --data <url|path> [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing]
+#            [--parking <tilda-region>] [--parking-table <table>]
 #            [--skip-render] [--render-only] [--setup-db] [--project path] [--out dir] [--zmin N] [--zmax N]
 #            [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
 #            [--image WxH [--image-dpi N] [--image-name NAME]]
@@ -28,6 +29,8 @@ source "$REPO_ROOT/log_tee.sh"
 DATA=""
 BBOX=""
 REFRESH="false"
+PARKING=""
+PARKING_TABLE=""
 SKIP_PROCESSING="false"
 SKIP_RENDER="false"
 RENDER_ONLY="false"
@@ -104,6 +107,9 @@ Optional:
   --crs <EPSG>                   Project CRS for import/storage (default: $CRS)
   --refresh                      Drop/recreate DB schema before import
   --skip-processing              Import only (skip SQL processing)
+  --parking <tilda-region>       Download street parking from TILDA first (e.g. parkraum-berlin-euvm;
+                                 needs TILDA_API_KEY in env or data/.env, see data/.env.example)
+  --parking-table <table>        TILDA export table for --parking (default: parkings)
   --skip-render                  Skip tile rendering after data preparation
   --render-only                  Skip import and SQL processing; render from the existing DB
   --setup-db                     Create database + enable PostGIS if missing
@@ -116,7 +122,7 @@ Optional:
   --dpi                          Render DPI (default: 96)
   --background #rrggbb           Tile background colour (default: #ededed)
   --format webp|png|jpg          Tile format (default: webp)
-  --quality N                    JPEG/WebP quality 0-100 (default: 95; 100 = lossless WebP)
+  --quality N                    JPEG/WebP quality 0-100 (default: tiles 90, image export 95; 100 = lossless WebP)
   --jobs N|dynamic               QGIS workers (default: dynamic; 1 = sequential)
   --resume                       Skip metatiles whose tiles are already in --out
   --inside                       Write only tiles fully inside the bbox
@@ -247,6 +253,16 @@ while [[ $# -gt 0 ]]; do
       [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--crs requires an EPSG code (e.g. 3857)"; usage; exit 1; }
       CRS="$2"
       export CRS
+      shift 2
+      ;;
+    --parking)
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--parking requires a TILDA region slug"; usage; exit 1; }
+      PARKING="$2"
+      shift 2
+      ;;
+    --parking-table)
+      [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--parking-table requires a table name"; usage; exit 1; }
+      PARKING_TABLE="$2"
       shift 2
       ;;
     --refresh)
@@ -446,6 +462,7 @@ if [[ "$RENDER_ONLY" = "true" ]]; then
   [[ -n "$DATA" ]] && ignored+=("--data")
   [[ "$REFRESH" = "true" ]] && ignored+=("--refresh")
   [[ "$SKIP_PROCESSING" = "true" ]] && ignored+=("--skip-processing")
+  [[ -n "$PARKING" ]] && ignored+=("--parking")
   if [[ ${#ignored[@]} -gt 0 ]]; then
     log INFO "Ignoring with --render-only: ${ignored[*]}"
   fi
@@ -456,6 +473,8 @@ else
   [[ -n "$BBOX" ]] && PREP_ARGS+=(--bbox "$BBOX")
   [[ "$REFRESH" = "true" ]] && PREP_ARGS+=(--refresh)
   [[ "$SKIP_PROCESSING" = "true" ]] && PREP_ARGS+=(--skip-processing)
+  [[ -n "$PARKING" ]] && PREP_ARGS+=(--parking "$PARKING")
+  [[ -n "$PARKING_TABLE" ]] && PREP_ARGS+=(--parking-table "$PARKING_TABLE")
 
   log INFO "Running data preparation..."
   PHASE="data preparation"

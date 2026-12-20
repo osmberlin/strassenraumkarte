@@ -431,6 +431,7 @@
 \set street_parking_layer_search_m 15
 
 -- street_parking_point.sql — points along parking lines (vehicle centres)
+-- salt for the per-vehicle pseudo-random values (vehicle type mix); any text
 \set street_parking_point_seed 0.424242
 \set street_parking_point_parallel_m 5.2
 \set street_parking_point_diagonal_m 3.1

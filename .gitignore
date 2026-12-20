@@ -22,3 +22,9 @@ style/*.qgz.bak*
 
 # Credentials
 .pgpass
+data/.env
+
+# Update pipeline (update/): credentials, state and tiles waiting for upload
+update/.env
+update/state/
+render/update_tiles/**
