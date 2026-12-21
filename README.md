@@ -27,7 +27,8 @@ The following tools are required to run the data pipeline and tile rendering (pa
 | Component                           | Purpose                                                                        |
 | ----------------------------------- | ------------------------------------------------------------------------------ |
 | **PostgreSQL** + client (`psql`)    | Database server and CLI                                                        |
-| **PostGIS**                         | Spatial types/functions used by import and SQL processing                      |
+| **PostGIS** (built against **GEOS ≥ 3.11**) | Spatial types/functions used by import and SQL processing (`platform.sql` needs directed line merging from GEOS 3.11) |
+| **SFCGAL** (`postgis_sfcgal` extension) | Straight skeletons for roof shapes and medial axes for labels on dual carriageways |
 | **osm2pgsql**                       | OSM import into PostGIS                                                        |
 | **osmium-tool** (`osmium`)          | Optional bbox extracts from a PBF                                              |
 | **QGIS** (PyQGIS / Python bindings) | Render XYZ tiles from `style/strassenraumkarte.qgz` via a custom metatile loop |
@@ -61,6 +62,14 @@ Shared defaults live in `data/db_config.sh`.
 
 1. **Make sure** the tools listed under Requirements are installed.
 2. **Start PostgreSQL** and ensure you can connect with the defaults above (or set `DB_*` / `PGPASSFILE`).
+   Not every distribution packages SFCGAL (e.g. on Arch/Manjaro it is only in the AUR). A Docker container with a recent PostGIS image ships everything needed and listens on the default port:
+   ```bash
+   docker run -d --name strassenraumkarte-db -p 127.0.0.1:5433:5432 \
+     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=strassenraumkarte \
+     --shm-size=2g -v strassenraumkarte-pgdata:/var/lib/postgresql \
+     postgis/postgis:18-3.6
+   ```
+   `trust` skips passwords, so keep the port bound to `127.0.0.1`. Older images such as `postgis/postgis:17-3.5` are built against GEOS 3.9 and fail in `platform.sql`.
 3. **Create the database and enable PostGIS** (if missing):
    ```bash
    ./run.sh --setup-db
