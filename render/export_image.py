@@ -249,12 +249,12 @@ def _render_chunk(chunk: tuple[int, int, int, int]) -> tuple[tuple, bytes, int, 
     rw, rh = cw + 2 * margin, ch + 2 * margin
     extent = xt.QgsRectangle(left, top - rh * res, left + rw * res, top)
     size = QSize(rw, rh)
-    image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+    image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
     if image.isNull():
         raise RuntimeError(f"cannot allocate {rw}×{rh} px render buffer (try a smaller --chunk)")
     image.fill(ctx.background)
     painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     transparent = QColor(0, 0, 0, 0)
     try:
         passes = xt.render_passes(ctx.layers, cfg["layer_group"], True)
@@ -275,7 +275,7 @@ def _render_chunk(chunk: tuple[int, int, int, int]) -> tuple[tuple, bytes, int, 
             del job
     finally:
         painter.end()
-    part = image.copy(margin, margin, cw, ch).convertToFormat(QImage.Format_RGB888)
+    part = image.copy(margin, margin, cw, ch).convertToFormat(QImage.Format.Format_RGB888)
     ptr = part.constBits()
     ptr.setsize(part.sizeInBytes())
     return chunk, bytes(ptr), part.bytesPerLine(), _w.pop("info", None)

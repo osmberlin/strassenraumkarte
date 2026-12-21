@@ -1238,8 +1238,8 @@ local function get_lanes(object)
                 for _, suffix in ipairs({ ":separation", ":separation:left", ":separation:both" }) do
                     local value = object.tags[prefix .. suffix]
                     if value then
-                        for element in string.gmatch(value, "[^;]+") do
-                            element = element:match("^%s*(.-)%s*$")
+                        for raw_element in string.gmatch(value, "[^;]+") do
+                            local element = raw_element:match("^%s*(.-)%s*$")
                             if raised_separation[element] then
                                 return false
                             end

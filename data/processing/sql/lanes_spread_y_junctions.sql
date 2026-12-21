@@ -297,8 +297,8 @@ DROP TABLE IF EXISTS _y_newpt;
 CREATE TEMP TABLE _y_newpt AS
 SELECT
     segment_id,
-    MAX(new_pt) FILTER (WHERE branch_which = 'start') AS new_start,
-    MAX(new_pt) FILTER (WHERE branch_which = 'end') AS new_end
+    (array_agg(new_pt) FILTER (WHERE branch_which = 'start'))[1] AS new_start,
+    (array_agg(new_pt) FILTER (WHERE branch_which = 'end'))[1] AS new_end
 FROM (
     SELECT
         s.segment_id,

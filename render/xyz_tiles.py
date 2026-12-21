@@ -718,7 +718,7 @@ def save_tile_image(
     # --resume would accept as done.
     tmp_path = f"{path}.tmp{os.getpid()}"
     if fmt in ("jpg", "webp"):
-        opaque = QImage(tile.size(), QImage.Format_RGB888)
+        opaque = QImage(tile.size(), QImage.Format.Format_RGB888)
         opaque.fill(background.rgb())
         painter = QPainter(opaque)
         painter.drawImage(0, 0, tile)
@@ -867,7 +867,7 @@ def _pass_settings(
     settings.setExtent(extent_3857)
     settings.setOutputSize(size)
     settings.setBackgroundColor(background)
-    settings.setFlag(QgsMapSettings.DrawLabeling, draw_labels)
+    settings.setFlag(Qgis.MapSettingsFlag.DrawLabeling, draw_labels)
     settings.setFlag(Qgis.MapSettingsFlag.SkipSymbolRendering, labels_only)
     # fromMapSettings copies expressionContext() as-is and does not add
     # mapSettingsScope. Without it @map_scale is NULL → label FontOpacity
@@ -1012,7 +1012,7 @@ def render_metatile_image(
     height_px = mt.render_height_tiles * TILE_SIZE_PX
     size = QSize(width_px, height_px)
 
-    image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+    image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
     if image.isNull():
         raise RuntimeError(
             f"Failed to allocate render buffer {width_px}×{height_px} px for "
@@ -1026,8 +1026,8 @@ def render_metatile_image(
             f"QPainter.begin failed for {width_px}×{height_px} px "
             f"(z{mt.z} x{mt.rx0}-{mt.rx1} y{mt.ry0}-{mt.ry1})."
         )
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    draw_labels = settings_template.testFlag(QgsMapSettings.DrawLabeling)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    draw_labels = settings_template.testFlag(Qgis.MapSettingsFlag.DrawLabeling)
     transparent = QColor(0, 0, 0, 0)
     if presence is not None and mt.z >= PRESENCE_MIN_ZOOM:
         probe = _pass_settings(
@@ -1477,15 +1477,15 @@ def init_render_context(
     base_settings.setOutputDpi(dpi)
     base_settings.setEllipsoid(project.ellipsoid())
     base_settings.setBackgroundColor(background)
-    base_settings.setFlag(QgsMapSettings.Antialiasing, True)
-    base_settings.setFlag(QgsMapSettings.DrawLabeling, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.Antialiasing, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.DrawLabeling, True)
     # Layer opacity and blend modes (e.g. "roof shape") need this flag. Intermediate
     # effect buffers can emit QPainter engine==0 warnings headless; those are filtered.
-    base_settings.setFlag(QgsMapSettings.UseAdvancedEffects, True)
-    base_settings.setFlag(QgsMapSettings.LosslessImageRendering, True)
-    base_settings.setFlag(QgsMapSettings.RenderMapTile, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.UseAdvancedEffects, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.LosslessImageRendering, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.RenderMapTile, True)
     # Synchronous SVG/raster load — required for one-shot metatile jobs (no canvas refresh).
-    base_settings.setFlag(QgsMapSettings.RenderBlocking, True)
+    base_settings.setFlag(Qgis.MapSettingsFlag.RenderBlocking, True)
     base_settings.setTransformContext(project.transformContext())
     base_settings.setPathResolver(project.pathResolver())
     base_settings.setExpressionContext(project.createExpressionContext())
