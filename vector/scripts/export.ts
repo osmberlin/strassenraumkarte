@@ -4,7 +4,7 @@
  * Besides the tables themselves (only the attributes the style reads) it writes
  *   - one point layer per QGIS marker symbol: every feature with its icon id, size and
  *     rotation, resolved like QGIS does (`src/qgis/markers.ts`),
- *   - thin bands for gradients (`ShapeburstFill`, `GradientFill`),
+ *   - thin bands for gradients (`ShapeburstFill`, `GradientFill`) and the strokes of hashed lines,
  *   - `out/icons.json` (icon recipes for `bun run sprite`), `out/layers.json`,
  *   - `src/qgis/generated/data-facts.json` (which rules occur; prunes the style).
  *
@@ -18,13 +18,13 @@ import { SQL } from 'bun'
 import { LABEL_LAYERS } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, FLATTENED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts,
+  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
 import { resolveMarker, unitToMapUnits, type Op } from '../src/qgis/markers'
 import { parseExpression } from '../src/qgis/parse'
-import { templateByName, type QgisRule, type QgisSymbol, type QgisTemplate } from '../src/qgis/style-data'
+import { templateByName, type QgisRule, type QgisSymbol, type QgisSymbolLayer, type QgisTemplate } from '../src/qgis/style-data'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 const OUT_DIR = path.join(ROOT, 'out')
@@ -247,8 +247,6 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
   }
   const num = (key: string, prop: string) =>
     (asNumber(l.dd?.[key] ? evaluate(parseExpression(l.dd[key]!), env) : null) ?? Number(l.props[prop] ?? 0)) * unitToMapUnits(l.props[`${prop}_unit`], env)
-  // Hashes are short lines across (plus `hash_angle`).
-  const symbol: QgisSymbol = l.class === 'HashLine' ? hashSymbol(l.symbol!, num('lineDistance', 'hash_length'), Number(l.props.hash_angle ?? 0)) : l.symbol!
   const side = num('offset', 'offset')
   for (const line of paths(row.geom)) {
     const places = l.props.placements === 'Interval'
@@ -258,25 +256,38 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
       const rad = (p.angle * Math.PI) / 180
       // Screen frame: the line runs along `angle` (clockwise); its right side is +90°.
       const at: Pt = side ? [p.at[0] - side * Math.sin(rad), p.at[1] - side * Math.cos(rad)] : p.at
-      emit(symbol, at, l.props.rotate === '0' ? 0 : p.angle, alpha)
+      emit(l.symbol!, at, l.props.rotate === '0' ? 0 : p.angle, alpha)
     }
   }
 }
 
-function hashSymbol(line: QgisSymbol, size: number, angle: number): QgisSymbol {
-  const p = line.layers[0]!
-  return {
-    type: 'marker', alpha: line.alpha,
-    layers: [{
-      class: 'SimpleMarker', pass: 0,
-      props: {
-        name: 'line', size: String(size), size_unit: 'MapUnit', angle: String(angle), outline_style: 'solid',
-        outline_color: p.props.line_color!, outline_width: p.props.line_width!, outline_width_unit: p.props.line_width_unit ?? 'MM',
-        cap_style: p.props.capstyle ?? 'square',
-      },
-      dd: { ...(p.dd?.outlineWidth ? { outlineWidth: p.dd.outlineWidth } : {}), ...(p.dd?.outlineColor ? { outlineColor: p.dd.outlineColor } : {}) },
-    }],
+/** The strokes of a hashed line: `hash_length` long, across the line (plus `hash_angle`). */
+function hashes(id: string, t: QgisTemplate, ri: number, l: QgisSymbolLayer, row: Row) {
+  const env = envOf(row)
+  const val = (src: string | undefined) => (src ? evaluate(parseExpression(src), env) : null)
+  const num = (key: string, prop: string) => (asNumber(val(l.dd?.[key])) ?? Number(l.props[prop] ?? 0)) * unitToMapUnits(l.props[`${prop}_unit`], env)
+  if (l.dd?.enabled && !isTrue(val(l.dd.enabled))) return
+  const rule = t.renderer!.rules[ri]!
+  const pen = l.symbol!.layers[0]!
+  const outer = asNumber(val(rule.symbol.dd?.alpha))
+  const attrs = {
+    g: ri, c: asText(val(pen.dd?.outlineColor) ?? pen.props.line_color!),
+    a: +((outer === null ? rule.symbol.alpha : outer / 100) * l.symbol!.alpha).toFixed(3),
+    w: +((asNumber(val(pen.dd?.outlineWidth)) ?? Number(pen.props.line_width)) * unitToMapUnits(pen.props.line_width_unit, env)).toFixed(4),
+    ...(row.props.layer ? { layer: Number(row.props.layer) } : {}),
   }
+  const half = num('lineDistance', 'hash_length') / 2
+  const [interval, start, side] = [num('interval', 'interval'), num('offsetAlongLine', 'offset_along_line'), num('offset', 'offset')]
+  const average = unitToMapUnits(l.props.average_angle_unit, env) * Number(l.props.average_angle_length ?? 0)
+  const strokes = paths(row.geom).flatMap((line) => alongLine(line, Math.max(interval, 0.05), start, average).map(({ at, angle }) => {
+    const across = ((angle + 90 + Number(l.props.hash_angle ?? 0)) * Math.PI) / 180
+    const right = ((angle + 90) * Math.PI) / 180
+    // `angle` is clockwise, map y points up.
+    const [cx, cy] = [at[0] + side * Math.cos(right), at[1] - side * Math.sin(right)]
+    const [dx, dy] = [half * Math.cos(across), -half * Math.sin(across)]
+    return [[cx - dx, cy - dy], [cx + dx, cy + dy]]
+  }))
+  if (strokes.length) write(id, attrs, { type: 'MultiLineString', coordinates: strokes })
 }
 
 // ---------------------------------------------------------------- gradients
@@ -300,6 +311,10 @@ async function bursts(t: QgisTemplate, slot: number) {
     const p = l.props
     const rows = (await load(t.table)).filter((r) => matchingRules(t, envOf(r)).includes(ri) && passesTable(t, r))
     for (const row of rows) {
+      if (l.class === 'HashLine') {
+        hashes(id, t, ri, l, row)
+        continue
+      }
       const env = envOf(row)
       const num = (key: string, fallback: string | undefined) => asNumber(l.dd?.[key] ? evaluate(parseExpression(l.dd[key]!), env) : null) ?? Number(fallback ?? 0)
       const layer = row.props.layer ? { layer: Number(row.props.layer) } : {}
@@ -390,18 +405,35 @@ function orderRows(t: QgisTemplate, rows: Row[]): Row[] {
   })
 }
 
+/** Sets `_level`: 0, or one more than the highest lower neighbour within `reach` (see `STACKED`). */
+async function stack(table: string, rows: Row[], { by, reach, max }: { by: string; reach: number; max: number }) {
+  const pairs = (await sql.unsafe(
+    `SELECT a.tid::text AS low, b.tid::text AS high FROM "${table}" a JOIN "${table}" b
+     ON ST_DWithin(a.geom, b.geom, ${reach}) AND coalesce(a.layer, 0) = coalesce(b.layer, 0) AND a."${by}" < b."${by}"`,
+  )) as { low: string; high: string }[]
+  const below = new Map<string, string[]>()
+  for (const p of pairs) below.set(p.high, [...(below.get(p.high) ?? []), p.low])
+  const level = new Map<string, number>()
+  for (const r of [...rows].sort((a, b) => Number(a.props[by] ?? 0) - Number(b.props[by] ?? 0))) {
+    const id = String(r.props.tid)
+    level.set(id, Math.max(-1, ...(below.get(id) ?? []).map((low) => level.get(low) ?? -1)) + 1)
+    if (level.get(id)) r.props._level = Math.min(level.get(id)!, max)
+  }
+}
+
 async function main() {
   await mkdir(OUT_DIR, { recursive: true })
   for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
 
   // Compile without facts: the full style tells which attributes and icons are needed.
-  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {} })}\n`)
+  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {}, levels: {} })}\n`)
   const compiled = compileQgisStyle()
-  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {} }
+  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {}, levels: {} }
   const tables = [...new Set([...templateByName.values()].filter((t) => t.renderer).map((t) => t.table))].sort()
 
   for (const table of tables) {
     const rows = await load(table)
+    if (STACKED[table]) await stack(table, rows, STACKED[table]!)
     const uses = [...templateByName.values()].filter((t) => t.renderer && t.table === table)
     let drawnDirectly = false
     for (const t of uses) {
@@ -417,11 +449,16 @@ async function main() {
         for (const a of hit) for (const b of hit) if (a < b) overlaps.add(`${a},${b}`)
         for (const m of slots) for (const i of hit) if (m.rules.includes(i)) markers(t, m.slot, i, row)
       }
+      if (STACKED[table]) {
+        const max: Record<string, number> = (facts.levels[t.name] = {})
+        for (const r of rows) max[bucketOf(r.props.layer)] = Math.max(max[bucketOf(r.props.layer)] ?? 0, Number(r.props._level ?? 0))
+      }
       facts.rules[t.name] = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
       if (overlaps.size) facts.overlaps[t.name] = [...overlaps].map((x) => x.split(',').map(Number) as [number, number])
     }
     if (!drawnDirectly) continue
     const columns = compiled.columns.get(table) ?? new Set<string>()
+    if (STACKED[table]) columns.add('_level')
     const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
     const top = FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : []
     for (const row of [...rows, ...top]) {

@@ -30,6 +30,8 @@ export type DataFacts = {
   overlaps: Record<string, [number, number][]>
   /** `table/column` → distinct values of materialised dash patterns. */
   dashes: Record<string, string[]>
+  /** template → bucket → highest `_level` (see `STACKED`). */
+  levels: Record<string, Record<string, number>>
 }
 export const DATA_FACTS = dataFacts as unknown as DataFacts
 
@@ -78,10 +80,10 @@ export type Compiled = {
 /** Symbol layers that become icons at export time. */
 export const isMarkerLayer = (l: QgisSymbolLayer) =>
   l.class === 'SvgMarker' || l.class === 'SimpleMarker' || l.class === 'RasterMarker' || l.class === 'FontMarker' ||
-  l.class === 'MarkerLine' || l.class === 'CentroidFill' || (l.class === 'HashLine' && Number(l.props.hash_angle ?? 0) !== 0)
+  l.class === 'MarkerLine' || l.class === 'CentroidFill'
 
-/** Gradients along the shape: the export cuts them into thin bands. */
-export const isBurstLayer = (l: QgisSymbolLayer) => l.class === 'ShapeburstFill' || l.class === 'GradientFill' || l.class === 'GeometryGenerator'
+/** Shapes the export draws: gradients as thin bands, hashes as single strokes. */
+export const isBurstLayer = (l: QgisSymbolLayer) => l.class === 'HashLine' || l.class === 'ShapeburstFill' || l.class === 'GradientFill' || l.class === 'GeometryGenerator'
 
 /**
  * QGIS finishes one feature (colour, shadow, texture) before it starts the next. MapLibre
@@ -91,6 +93,15 @@ export const isBurstLayer = (l: QgisSymbolLayer) => l.class === 'ShapeburstFill'
  */
 export const FLATTENED = new Set(['landuse'])
 export const topLayer = (table: string) => `${table}_top`
+
+/**
+ * Drop shadows that fall on lower neighbours: the export numbers the features of these tables
+ * (`_level`) so that everything a feature can shade is on a lower level, one layer per level.
+ * `reach` is how far the shadow is visible in map units.
+ */
+export const STACKED: Record<string, { by: string; reach: number; max: number }> = {
+  building_parts_dissolved_height: { by: 'height', reach: 2, max: 7 },
+}
 
 export const markerSourceId = (template: string, slot: number) => `q-${slug(template)}-${slot}`
 
@@ -279,25 +290,6 @@ class Compiler {
         out.push({ rule: ri, type: 'line', when: on, fixed, paint })
         return out
       }
-      case 'HashLine': {
-        // Ticks across the line = a dashed line as wide as the ticks are long.
-        const tick = l.symbol!.layers[0]!
-        const interval = this.dashNumber(table, l, 'interval', 'interval')
-        const stroke = Number(constant(parseExpression(tick.dd?.outlineWidth ?? tick.props.line_width!), VARS) ?? tick.props.line_width)
-        const extra = tick.props.capstyle === 'square' ? stroke : 0
-        const lengthSrc = l.dd?.lineDistance ?? String(Number(l.props.hash_length))
-        const id = this.dashColumn(t, `concat(to_string(${stroke}), ';', to_string((${interval}) - ${stroke}))`, `(${lengthSrc}) + ${extra}`)
-        out.push({
-          rule: ri, type: 'line', when: enabled, fixed: { suffix: 'ticks', layout: layout('butt', 'bevel'), paint: {} },
-          paint: {
-            'line-color': this.colour(table, tick, 'outlineColor', 'line_color'),
-            'line-width': this.length(table, l, 'lineDistance', 'hash_length', 1, extra),
-            'line-opacity': times(alpha, l.symbol!.alpha),
-            'line-dasharray': id,
-          },
-        })
-        return out
-      }
       case 'RasterFill': {
         const file = value(this.parse(table, l.dd?.file ?? `'${l.props.imageFile}'`), 'string', VARS)
         if (typeof file !== 'string') throw new Error(`${t.name}: data-defined texture file`)
@@ -355,15 +347,6 @@ class Compiler {
     throw new Error(`${t.name}: symbol layer ${l.class}`)
   }
 
-  /** Number in map units as a QGIS expression (for materialised dash patterns). */
-  dashNumber(table: string, l: QgisSymbolLayer, key: string, prop: string): string {
-    if (l.dd?.[key]) {
-      this.use(table, parseExpression(l.dd[key]!))
-      return l.dd[key]!
-    }
-    return String(Number(l.props[prop] ?? 0))
-  }
-
   dash(t: QgisTemplate, l: QgisSymbolLayer): Expr | null {
     const width = l.dd?.outlineWidth ?? String(Number(l.props.line_width))
     if (l.dd?.customDash) return this.dashColumn(t, l.dd.customDash, width)
@@ -416,16 +399,44 @@ class Compiler {
     const source = t.table
     const tableFilter = t.filter ? isTrue(this.parse(source, t.filter), VARS) : true
     const bucketFilter: Expr = bucket ? (osmLayerFilter(bucket) as Expr) : true
-    const sort = this.sortKey(t)
-    const rendererShadow = r.effects?.find((x) => x.type === 'dropShadow')
-    const rendererSource = !r.effects?.length || r.effects.some((x) => x.type === 'drawSource')
     const name = slug(t.name)
     let n = 0
+    const first = this.out.layers.length
     const push = (layer: LayerSpecification) => {
       const id = `${name}-${n++}${bucket ? `-${bucket}` : ''}`
       ids.push(id)
       this.out.layers.push({ ...layer, id } as LayerSpecification)
     }
+    const levels = STACKED[source] ? (DATA_FACTS.levels?.[t.name]?.[bucket ?? ''] ?? 0) : 0
+    for (let level = 0; level <= levels; level++) {
+      const here = levels ? all([bucketFilter, e('==', e('coalesce', e('get', '_level'), 0), level)]) : bucketFilter
+      this.symbols(t, live, source, tableFilter, here, push)
+    }
+    this.compose(t, bucket, this.out.layers.slice(first))
+  }
+
+  /** Opacity and blend mode of the QGIS layer: one layer has properties for it, several form a group. */
+  compose(t: QgisTemplate, bucket: Bucket | null, layers: LayerSpecification[]) {
+    if (t.opacity === 1 && t.blend !== 6) return
+    if (layers.length === 1 && layers[0]!.type !== 'background') {
+      const l = layers[0]!
+      const paint = l.paint as Record<string, unknown>
+      const own = paint[`${l.type}-layer-opacity`] as number | undefined
+      if (paint['fill-shadow-opacity'] === undefined && (l.type !== 'symbol' || t.blend !== 6)) {
+        if (t.opacity < 1) paint[`${l.type}-layer-opacity`] = Number(((own ?? 1) * t.opacity).toFixed(4))
+        if (t.blend === 6) paint[`${l.type}-layer-blend`] = 'multiply'
+        return
+      }
+    }
+    const group = { id: `${slug(t.name)}${bucket ? `-${bucket}` : ''}`, opacity: t.opacity, blend: t.blend === 6 ? 'multiply' : 'normal' }
+    for (const l of layers) l.metadata = { 'layer-group': group }
+  }
+
+  symbols(t: QgisTemplate, live: number[], source: string, tableFilter: Expr, bucketFilter: Expr, push: (l: LayerSpecification) => void) {
+    const r = t.renderer!
+    const sort = this.sortKey(t)
+    const rendererShadow = r.effects?.find((x) => x.type === 'dropShadow')
+    const rendererSource = !r.effects?.length || r.effects.some((x) => x.type === 'drawSource')
 
     // Lanes: rules that can match the same feature must not be merged into one `case`.
     for (const { lane, zooms } of this.lanes(t, live)) {
@@ -460,13 +471,11 @@ class Compiler {
           for (const key of Object.keys(g[0]!.paint)) paint[key] = merge(g.map((p) => p.paint[key]!), g.map((p) => this.ruleFilter(t, p.rule)))
           if (paint['fill-pattern'] !== undefined) paint['fill-pattern'] = g[0]!.fixed.suffix === 'texture' ? patternByZoom(paint['fill-pattern'] as Expr) : featureConst(paint['fill-pattern'] as Expr)
           dropDefaults(paint)
-          if (t.opacity < 1) paint[`${type}-layer-opacity`] = t.opacity
-          if (t.blend === 6) paint[`${type}-layer-blend`] = 'multiply'
           // A shadow-only symbol draws its outline into the shadow only.
           if (rendererShadow && !rendererSource && type === 'line') continue
           if (rendererShadow) {
             if (type === 'line') {
-              push(lineShadow({ ...zooms, source: SOURCE_ID, 'source-layer': sourceLayer, ...(filter === true ? {} : { filter }) }, g[0]!.fixed.layout, paint, rendererShadow, t.opacity))
+              push(lineShadow({ ...zooms, source: SOURCE_ID, 'source-layer': sourceLayer, ...(filter === true ? {} : { filter }) }, g[0]!.fixed.layout, paint, rendererShadow))
             } else if (!rendererSource) {
               // Shadow only: overlapping shapes darken each other per feature.
               Object.assign(paint, {
@@ -491,7 +500,7 @@ class Compiler {
 
         if (burstRules.length > 0) {
           this.register(this.out.bursts, { template: t.name, slot })
-          for (const l of burstLayers(markerSourceId(t.name, slot), burstRules, r.rules, slot, bucketFilter, zooms, t.opacity)) push(l)
+          for (const l of burstLayers(markerSourceId(t.name, slot), burstRules, r.rules, slot, bucketFilter, zooms)) push(l)
         }
         if (markerRules.length > 0) {
           this.registerMarkers(t.name, slot, markerRules)
@@ -500,9 +509,8 @@ class Compiler {
             source: SOURCE_ID, 'source-layer': markerSourceId(t.name, slot), ...zooms,
             filter: all([bucketFilter, inLane]) as FilterSpecification,
           }
-          const zoomDependent = markerRules.some((i) => JSON.stringify(r.rules[i]!.symbol).includes('@map_scale'))
-          if (rendererShadow) push(iconLayer(base, t.opacity * Number(rendererShadow.opacity), zoomDependent, rendererShadow))
-          push(iconLayer(base, t.opacity, zoomDependent))
+          if (rendererShadow) push(iconLayer(base, Number(rendererShadow.opacity), rendererShadow))
+          push(iconLayer(base, 1))
         }
       }
     }
@@ -621,20 +629,19 @@ function shadowPaint(x: QgisEffect, alpha: number): Record<string, unknown> {
   }
 }
 
-function lineShadow(base: object, layout: unknown, paint: Record<string, unknown>, x: QgisEffect, layerOpacity: number): LayerSpecification {
+function lineShadow(base: object, layout: unknown, paint: Record<string, unknown>, x: QgisEffect): LayerSpecification {
   return {
     ...base, type: 'line', layout,
     paint: {
       'line-color': x.color, 'line-width': paint['line-width'],
-      'line-layer-opacity': Number(x.opacity) * layerOpacity,
+      'line-layer-opacity': Number(x.opacity),
       'line-translate': metreOffsetTranslate(Number(x.offset_distance), Number(x.offset_angle), 0), 'line-translate-anchor': 'map',
       'line-layer-blur': metresInterpolate(Number(x.blur_level), 1, 0), 'line-layer-blend': 'multiply',
     },
   } as unknown as LayerSpecification
 }
 
-function iconLayer(base: object, opacity: number, zoomDependent: boolean, shadow?: QgisEffect): LayerSpecification {
-  void zoomDependent
+function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpecification {
   const suffix = shadow ? '~' : ''
   const at = (z: number) => e('concat', 'symbols:', e('get', 'i'), `${suffix}/${z}`)
   return {
@@ -655,27 +662,32 @@ function iconLayer(base: object, opacity: number, zoomDependent: boolean, shadow
 
 /** Bands written by the export carry their colour (`c`, `a`); generated lines their width. */
 function burstLayers(
-  sourceLayer: string, rules: number[], all_: QgisRule[], slot: number, bucketFilter: Expr, zooms: object, opacity: number,
+  sourceLayer: string, rules: number[], all_: QgisRule[], slot: number, bucketFilter: Expr, zooms: object,
 ): LayerSpecification[] {
   const out: LayerSpecification[] = []
   for (const i of rules) {
     const l = all_[i]!.symbol.layers[slot]!
     const filter = all([bucketFilter, e('==', e('get', 'g'), i)]) as FilterSpecification
     const base = { source: SOURCE_ID, 'source-layer': sourceLayer, ...zooms, filter }
-    if (l.class === 'GeometryGenerator') {
+    if (l.class === 'HashLine') {
+      out.push({
+        ...base, type: 'line', layout: { 'line-cap': l.symbol!.layers[0]!.props.capstyle === 'square' ? 'square' : 'butt' }, paint: {
+          'line-color': e('get', 'c'), 'line-opacity': e('get', 'a'),
+          'line-width': e('interpolate', e('exponential', 2), e('zoom'), ...[13, 21].flatMap((z) => [z, e('*', e('get', 'w'), pxPerMapUnit(z))])),
+        },
+      } as unknown as LayerSpecification)
+    } else if (l.class === 'GeometryGenerator') {
       const line = l.symbol!.layers[0]!
       const width = asNumber(constant(parseExpression(line.dd?.outlineWidth ?? line.props.line_width!), VARS) as Value) ?? 0
       out.push({
         ...base, type: 'line', paint: {
           'line-color': line.props.line_color, 'line-width': e('interpolate', e('exponential', 2), e('zoom'), ...[13, 21].flatMap((z) => [z, width * pxPerMapUnit(z)])),
-          ...(opacity < 1 ? { 'line-layer-opacity': opacity } : {}),
         },
       } as unknown as LayerSpecification)
     } else {
       out.push({
         ...base, type: 'fill', paint: {
           'fill-color': e('get', 'c'), 'fill-opacity': e('get', 'a'), 'fill-antialias': false,
-          ...(opacity < 1 ? { 'fill-layer-opacity': opacity } : {}),
         },
       } as unknown as LayerSpecification)
     }

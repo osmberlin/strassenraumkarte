@@ -3,7 +3,7 @@
  *
  * Usage: bun run scripts/isolate.ts <location> "<QGIS layer>[,<QGIS layer>…]" [scale] [x,y,w,h]
  * Renders the QGIS side with audit/tile-regression/scripts/qgis_tiles.py (a few tiles, cached
- * in compare-output/isolate/) and writes compare-output/isolate/out.png: QGIS | MapLibre.
+ * in compare-output/isolate/) and writes compare-output/isolate/<location>-<layer>.png: QGIS | MapLibre.
  */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -74,10 +74,11 @@ const shot = await pane.screenshot()
 await browser.close()
 const vector = await sharp(shot).extract({ left: cx, top: cy, width: cw, height: ch }).png().toBuffer()
 
+const file = path.join(OUT, `${id}-${wanted[0]!.replace(/\W+/g, '-')}.png`)
 const k = Number(scale)
 const big = (b: Buffer) => sharp(b).resize(cw * k, ch * k, { kernel: 'nearest' }).png().toBuffer()
 await sharp({ create: { width: 2 * cw * k + 8, height: ch * k, channels: 3, background: '#ff00ff' } })
   .composite([{ input: await big(qgis), left: 0, top: 0 }, { input: await big(vector), left: cw * k + 8, top: 0 }])
-  .png().toFile(path.join(OUT, 'out.png'))
+  .png().toFile(file)
 const stats = async (b: Buffer) => (await sharp(b).removeAlpha().stats()).channels.map((c) => `${c.mean.toFixed(1)}±${c.stdev.toFixed(1)}`).join(' ')
 console.log(`QGIS     ${await stats(qgis)}\nMapLibre ${await stats(vector)}\n${ids.length} layers: ${ids.join(' ')}`)

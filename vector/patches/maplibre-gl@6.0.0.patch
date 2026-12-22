@@ -1,5 +1,5 @@
 diff --git a/dist/maplibre-gl-dev.mjs b/dist/maplibre-gl-dev.mjs
-index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558b8f1623b 100644
+index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..ae0e272ef0a41fc7b51582cd2c24a2fb25749b01 100644
 --- a/dist/maplibre-gl-dev.mjs
 +++ b/dist/maplibre-gl-dev.mjs
 @@ -8282,17 +8282,18 @@ const shaders = {
@@ -250,7 +250,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558
 +	const cosA = Math.cos(angle);
 +	const dx = (translate[0] * cosA - translate[1] * sinA) * painter.pixelRatio;
 +	const dy = (translate[0] * sinA + translate[1] * cosA) * painter.pixelRatio;
-+	const colorMode = painter._showOverdrawInspector ? painter.colorModeForRenderPass() : ColorMode.layerBlend.multiply;
++	const colorMode = painter._showOverdrawInspector || painter.layerGroup ? painter.colorModeForRenderPass() : ColorMode.layerBlend.multiply;
 +	drawLayerBlur(painter, opacity, blur, target, layer, colorMode, "shadow", [dx / width, -dy / height], [
 +		color.r,
 +		color.g,
@@ -261,7 +261,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558
 +function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer, blend, blur, blurMode) {
 +	const context = painter.context;
 +	const gl = context.gl;
-+	const colorMode = !painter._showOverdrawInspector && ColorMode.layerBlend[blend] || painter.colorModeForRenderPass();
++	const colorMode = !painter._showOverdrawInspector && !painter.layerGroup && ColorMode.layerBlend[blend] || painter.colorModeForRenderPass();
 +	if (blur > 0) {
 +		drawLayerBlur(painter, opacity, blur, prepareDrawLayerOpacityResult, layer, colorMode, blurMode);
 +		return;
@@ -295,7 +295,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558
  		return;
  	}
  	drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain);
-@@ -16755,12 +16924,19 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
+@@ -16755,16 +16924,23 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
  	const color = layer.paint.get("fill-color");
  	const opacity = layer.paint.get("fill-opacity");
  	const layerOpacity = layer.paint.get("fill-layer-opacity");
@@ -317,6 +317,11 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558
  		return;
  	}
  	const pattern = layer.paint.get("fill-pattern");
+-	const fillEligibleForOpaque = painter.opaquePassEnabledForLayer() && !pattern.constantOr(1) && color.constantOr(Color.transparent).a === 1 && opacity.constantOr(0) === 1;
++	const fillEligibleForOpaque = !layer.metadata?.["layer-group"] && painter.opaquePassEnabledForLayer() && !pattern.constantOr(1) && color.constantOr(Color.transparent).a === 1 && opacity.constantOr(0) === 1;
+ 	if (fillEligibleForOpaque && painter.renderPass === "opaque") {
+ 		const { isRenderingToTexture } = renderOptions;
+ 		const colorMode = painter.colorModeForRenderPass();
 @@ -16835,12 +17011,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
  		if (!isOutline) {
  			indexBuffer = bucket.indexBuffer;
@@ -332,9 +337,66 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d38ab641abd324aaf8fb27a3af89c558
  		}
  		const stencil = painter.stencilModeForClipping(coord);
  		program.draw(painter.context, drawMode, depthMode, stencil, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, indexBuffer, segments, layer.paint, painter.transform.zoom, programConfiguration);
-@@ -18189,6 +18365,8 @@ var Painter = class Painter {
+@@ -17624,6 +17800,8 @@ var Painter = class Painter {
+ 		this.drawFunctions = webglDrawFunctions;
+ 		this.context = new Context(gl);
+ 		this.transform = transform;
++		this.layerGroupFbo = null;
++		this.layerGroup = null;
+ 		this.layerOpacityFbo = null;
+ 		this._tileTextures = {};
+ 		this._rttObjectRecyclePool = [];
+@@ -17982,9 +18160,11 @@ var Painter = class Painter {
+ 				if (renderOptions.isRenderingGlobe && !this.style.map.terrain) this._renderTilesDepthBuffer();
+ 			}
+ 			const coords = (layer.type === "symbol" ? coordsDescendingSymbol : coordsDescending)[layer.source];
++			if (!this.renderToTexture) this.updateLayerGroup(layer, tileManagers, coords);
+ 			this.renderTileClippingMasks(layer, coordsAscending[layer.source], !!this.renderToTexture);
+ 			this.renderLayer(this, tileManager, layer, coords, renderOptions);
+ 		}
++		this.updateLayerGroup(null, tileManagers, null);
+ 		if (renderOptions.isRenderingGlobe) this.drawFunctions.atmosphere(this, this.style.sky, this.style.light);
+ 		if (this.options.showTileBoundaries) {
+ 			const selectedSource = selectDebugSource(this.style, this.transform.zoom);
+@@ -18019,6 +18199,30 @@ var Painter = class Painter {
+ 		this.terrainFacilitator.coordsDirty = false;
+ 		this.drawFunctions.terrainCoords(this, this.style.map.terrain);
+ 	}
++	// [strassenraumkarte patch] layer groups: open and close the shared offscreen image.
++	updateLayerGroup(layer, tileManagers, coords) {
++		const next = layer && layer.metadata?.["layer-group"];
++		const open = this.layerGroup;
++		if (open && open.id !== next?.id) {
++			this.layerGroup = null;
++			this.withLayerGroupFbo(() => drawLayerOpacity(this, open.opacity ?? 1, open.target, open.layer, open.blend ?? "normal", 0, "normal"));
++		}
++		if (!next || this.layerGroup || layer.isHidden(this.transform.zoom)) return;
++		const tileManager = tileManagers[layer.source];
++		if (!coords?.some((coord) => tileManager.getTile(coord).getBucket(layer))) return;
++		const target = this.withLayerGroupFbo(() => prepareDrawLayerOpacity(this, layer, coords, false));
++		this.layerGroup = { ...next, layer, target };
++	}
++	withLayerGroupFbo(draw) {
++		const own = this.layerOpacityFbo;
++		this.layerOpacityFbo = this.layerGroupFbo;
++		try {
++			return draw();
++		} finally {
++			this.layerGroupFbo = this.layerOpacityFbo;
++			this.layerOpacityFbo = own;
++		}
++	}
+ 	renderLayer(painter, tileManager, layer, coords, renderOptions) {
+ 		if (layer.isHidden(this.transform.zoom)) return;
+ 		if (layer.type !== "background" && layer.type !== "custom" && !(coords || []).length) return;
+@@ -18188,7 +18392,13 @@ var Painter = class Painter {
+ 			this._rttSharedFbo = null;
  		}
  		this.layerOpacityFbo?.destroy();
++		this.layerGroupFbo?.destroy();
++		this.layerGroupFbo = null;
++		this.layerGroupFbo = null;
++		this.layerGroup = null;
  		this.layerOpacityFbo = null;
 +		this.layerBlurFbo?.destroy();
 +		this.layerBlurFbo = null;
