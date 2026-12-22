@@ -52,6 +52,7 @@
 -- on purpose. Do not wrap those lengths in metres().
 
 \i 'processing/sql/helper/metres.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/params/params.sql'
 
 SET work_mem = '256MB';
@@ -547,7 +548,8 @@ FROM (
     JOIN roof_face_attr AS nb
       ON NOT nb.is_outline
      AND nb.face_id <> r.face_id
-     AND ST_Intersects(nb.geom, r.geom)
+     AND nb.geom && r.geom
+     AND geos_safe_pred('intersects', nb.geom, r.geom)
     CROSS JOIN LATERAL (
         SELECT ST_Length(ST_CollectionExtract(ST_Intersection(nb.geom, r.geom), 2)) AS shared
     ) AS e
@@ -687,7 +689,7 @@ BEGIN
         END IF;
         SELECT f.facet_id, f.geom INTO nb
         FROM roof_facet AS f
-        WHERE f.mass_id = p_mass AND f.facet_id <> cur.facet_id AND ST_Intersects(f.geom, cur.geom)
+        WHERE f.mass_id = p_mass AND f.facet_id <> cur.facet_id AND f.geom && cur.geom AND geos_safe_pred('intersects', f.geom, cur.geom)
         ORDER BY ST_Length(ST_Intersection(f.geom, cur.geom)) DESC, ST_AsEWKB(ST_Normalize(f.geom))
         LIMIT 1;
         IF NOT FOUND THEN
@@ -879,7 +881,8 @@ FROM (
         SELECT f2.facet_id
         FROM roof_facet AS f2
         WHERE f2.mass_id = r.mass_id
-          AND ST_Intersects(f2.geom, r.geom)
+          AND f2.geom && r.geom
+          AND geos_safe_pred('intersects', f2.geom, r.geom)
         ORDER BY ST_Length(ST_CollectionExtract(ST_Intersection(ST_Boundary(f2.geom), ST_Boundary(r.geom)), 2)) DESC,
                  ST_Distance(ST_Centroid(f2.geom), ST_Centroid(r.geom)), f2.facet_id
         LIMIT 1
@@ -916,7 +919,8 @@ JOIN roof_mass AS m
 JOIN roof_facet AS b
   ON b.mass_id = a.mass_id
  AND b.facet_id > a.facet_id
- AND ST_Intersects(a.geom, b.geom)
+ AND a.geom && b.geom
+ AND geos_safe_pred('intersects', a.geom, b.geom)
 CROSS JOIN LATERAL ST_Dump(
     ST_LineMerge(ST_CollectionExtract(ST_Intersection(a.geom, b.geom), 2))
 ) AS d
