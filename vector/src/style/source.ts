@@ -9,7 +9,6 @@ import type {
   VectorSourceSpecification,
 } from '@maplibre/maplibre-gl-style-spec'
 
-import { SYMBOL_SPRITE_ID } from './sprite-icons'
 import {
   SOURCE_ID,
   SOURCE_MAXZOOM,
@@ -32,7 +31,10 @@ export const GLYPHS_URL = 'https://demotiles.maplibre.org/font/{fontstack}/{rang
 /** Sprite base path (no extension). MapLibre 6 requires an absolute URL at runtime. */
 export const SPRITE_PATH = '/sprites/strassenraumkarte'
 
-/** Marker icon sheet (`symbols:*` ids, lossless RGBA) — see `sprite-icons.ts`. */
+/** Prefix of the marker icons in the style (`symbols:<id>/<zoom>`). */
+export const SYMBOL_SPRITE_ID = 'symbols'
+
+/** Marker icon sheet, built from the export (`bun run sprite`). */
 export const SYMBOL_SPRITE_PATH = '/sprites/strassenraumkarte-symbols'
 
 /** Resolve sprite to an absolute URL (MapLibre 6 rejects root-relative sprite). */

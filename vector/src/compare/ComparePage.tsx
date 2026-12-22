@@ -26,7 +26,6 @@ import {
   type ComparePanes,
 } from '../../locations'
 import type { MapParam } from '../lib/mapParam'
-import { installMissingStyleImageResolver } from '../lib/missing-style-images'
 import { mapLib, pmtilesSourceUrl } from '../maplibre-setup'
 import { emptyBaseStyle } from '../style/build-style'
 import { SOURCE_ID, spriteSources } from '../style/source'
@@ -160,17 +159,24 @@ export function ComparePage({
     })
   }, [])
 
+  // The screenshot script waits until every map of the page has settled.
+  const watchIdle = useCallback((map: MapLibreEvent['target']) => {
+    map.once('idle', () => {
+      const w = window as unknown as { __compareIdle?: number }
+      w.__compareIdle = (w.__compareIdle ?? 0) + 1
+    })
+  }, [])
+
   const onRasterLoad = useCallback(
     (e: MapLibreEvent) => {
-      installMissingStyleImageResolver(e.target)
       registerMap(e.target)
+      watchIdle(e.target)
     },
-    [registerMap],
+    [registerMap, watchIdle],
   )
 
   const onRustLoad = useCallback(
     (e: MapLibreEvent) => {
-      installMissingStyleImageResolver(e.target)
       registerMap(e.target)
     },
     [registerMap],
@@ -178,11 +184,12 @@ export function ComparePage({
 
   const onVectorLoad = useCallback(
     (e: MapLibreEvent) => {
-      installMissingStyleImageResolver(e.target)
       registerMap(e.target)
       setVectorReady(true)
+      // Layers are added in the next frame; `idle` before that does not count.
+      requestAnimationFrame(() => requestAnimationFrame(() => watchIdle(e.target)))
     },
-    [registerMap],
+    [registerMap, watchIdle],
   )
 
   const shared = useMemo(

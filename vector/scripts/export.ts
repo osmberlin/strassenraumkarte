@@ -1,98 +1,465 @@
 /**
- * PostGIS → GeoJSONSeq (EPSG:4326) via ogr2ogr.
+ * PostGIS → GeoJSONSeq (EPSG:4326) for tippecanoe, driven by the compiled QGIS style.
  *
- * Connection defaults match data/db_config.sh (DB_* env vars).
- * Password: PGPASSWORD, or omit to use ~/.pgpass.
+ * Besides the tables themselves (only the attributes the style reads) it writes
+ *   - one point layer per QGIS marker symbol: every feature with its icon id, size and
+ *     rotation, resolved like QGIS does (`src/qgis/markers.ts`),
+ *   - thin bands for gradients (`ShapeburstFill`, `GradientFill`),
+ *   - `out/icons.json` (icon recipes for `bun run sprite`), `out/layers.json`,
+ *   - `src/qgis/generated/data-facts.json` (which rules occur; prunes the style).
+ *
+ * Connection defaults match data/db_config.sh (DB_* env vars, PGPASSWORD).
  */
-
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 
-import { LAYERS, type LayerDef } from '../layers'
+import { SQL } from 'bun'
+
+import { LABEL_LAYERS } from '../layers'
+import { alphaOf, cssColour } from '../src/qgis/colour'
+import {
+  compileQgisStyle, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, type DataFacts,
+} from '../src/qgis/compile'
+import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
+import { aspectOf } from '../src/qgis/icon-svg'
+import { resolveMarker, unitToMapUnits, type Op } from '../src/qgis/markers'
+import { parseExpression } from '../src/qgis/parse'
+import { templateByName, type QgisRule, type QgisSymbol, type QgisTemplate } from '../src/qgis/style-data'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 const OUT_DIR = path.join(ROOT, 'out')
+const FACTS = path.join(ROOT, 'src', 'qgis', 'generated', 'data-facts.json')
 
-function pgConn(): string {
-  const host = process.env.DB_HOST ?? 'localhost'
-  const port = process.env.DB_PORT ?? '5433'
-  const dbname = process.env.DB_NAME ?? 'strassenraumkarte'
-  const user = process.env.DB_USER ?? 'postgres'
-  const password = process.env.PGPASSWORD ?? process.env.DB_PASSWORD
-  const parts = [`host=${host}`, `port=${port}`, `dbname=${dbname}`, `user=${user}`]
-  if (password) parts.push(`password=${password}`)
-  return `PG:${parts.join(' ')}`
-}
+type Pt = [number, number]
+type Geometry = { type: string; coordinates: unknown }
+type Row = { props: Record<string, unknown>; geom: Geometry }
 
-/** Project data is EPSG:3857; some tables lack SRID metadata. */
-function geomSql(): string {
-  return 'ST_Transform(ST_SetSRID(geom, 3857), 4326) AS geom'
-}
+const sql = new SQL({
+  hostname: process.env.DB_HOST ?? 'localhost',
+  port: Number(process.env.DB_PORT ?? 5433),
+  database: process.env.DB_NAME ?? 'strassenraumkarte',
+  username: process.env.DB_USER ?? 'postgres',
+  password: process.env.PGPASSWORD ?? process.env.DB_PASSWORD,
+  max: 2,
+})
 
-function selectSql(layer: LayerDef): string {
-  const cols = [...layer.columns, geomSql()]
-  const where = layer.filter ? ` WHERE ${layer.filter}` : ''
-  return `SELECT ${cols.join(', ')} FROM ${layer.table}${where}`
-}
+const R = 6378137
+const toLonLat = ([x, y]: Pt): Pt => [
+  Number(((x / R) * (180 / Math.PI)).toFixed(8)),
+  Number(((2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * (180 / Math.PI)).toFixed(8)),
+]
+const project = (c: unknown): unknown => (typeof (c as Pt)[0] === 'number' ? toLonLat(c as Pt) : (c as unknown[]).map(project))
 
-async function exportLayer(layer: LayerDef, conn: string): Promise<void> {
-  const outFile = path.join(OUT_DIR, `${layer.id}.geojsonl`)
-  await rm(outFile, { force: true })
-
-  const args = [
-    '-f',
-    'GeoJSONSeq',
-    outFile,
-    conn,
-    '-sql',
-    selectSql(layer),
-    '-nln',
-    layer.id,
-    '-lco',
-    'COORDINATE_PRECISION=7',
-  ]
-
-  console.log(`[export] ${layer.id} ← ${layer.table}`)
-  const proc = Bun.spawn(['ogr2ogr', ...args], {
-    stdout: 'inherit',
-    stderr: 'inherit',
-    env: process.env,
-  })
-  const code = await proc.exited
-  if (code !== 0) {
-    throw new Error(`ogr2ogr failed for ${layer.id} (exit ${code})`)
+/** Lines, rings or points of a geometry, flattened to coordinate lists. */
+function paths(g: Geometry): Pt[][] {
+  switch (g.type) {
+    case 'Point': return [[g.coordinates as Pt]]
+    case 'MultiPoint': return (g.coordinates as Pt[]).map((p) => [p])
+    case 'LineString': return [g.coordinates as Pt[]]
+    case 'MultiLineString':
+    case 'Polygon': return g.coordinates as Pt[][]
+    case 'MultiPolygon': return (g.coordinates as Pt[][][]).flat()
   }
+  return []
+}
+const polygons = (g: Geometry): Pt[][][] =>
+  g.type === 'Polygon' ? [g.coordinates as Pt[][]] : g.type === 'MultiPolygon' ? (g.coordinates as Pt[][][]) : []
 
-  const info = await stat(outFile)
-  const text = await Bun.file(outFile).text()
-  const features = text.trim() === '' ? 0 : text.trimEnd().split('\n').length
-  console.log(
-    `[export] ${layer.id}: ${features} features, ${(info.size / 1024 / 1024).toFixed(2)} MiB`,
-  )
+const ringArea = (r: Pt[]) => {
+  let a = 0
+  for (let i = 0; i + 1 < r.length; i++) a += r[i]![0] * r[i + 1]![1] - r[i + 1]![0] * r[i]![1]
+  return a / 2
+}
+/** Ground m² / m, like QGIS `$area` / `$length` with the project ellipsoid (good to ~0.3 %). */
+const area = (g: Geometry) => polygons(g).reduce((s, p) => s + Math.abs(ringArea(p[0]!)) - p.slice(1).reduce((h, r) => h + Math.abs(ringArea(r)), 0), 0) / MERCATOR_SCALE ** 2
+const length = (g: Geometry) =>
+  g.type.includes('Line') ? paths(g).reduce((s, l) => s + l.reduce((t, p, i) => (i ? t + Math.hypot(p[0] - l[i - 1]![0], p[1] - l[i - 1]![1]) : 0), 0), 0) / MERCATOR_SCALE : 0
+
+function centroid(rings: Pt[][]): Pt {
+  const [ox, oy] = rings[0]![0]!
+  let a = 0
+  let cx = 0
+  let cy = 0
+  for (const r of rings) {
+    const sign = r === rings[0] ? Math.sign(ringArea(r)) : -Math.sign(ringArea(r)) * -1 * -1
+    for (let i = 0; i + 1 < r.length; i++) {
+      const [x0, y0] = [r[i]![0] - ox, r[i]![1] - oy]
+      const [x1, y1] = [r[i + 1]![0] - ox, r[i + 1]![1] - oy]
+      const f = (x0 * y1 - x1 * y0) * (r === rings[0] ? sign : sign)
+      a += f
+      cx += (x0 + x1) * f
+      cy += (y0 + y1) * f
+    }
+  }
+  return a === 0 ? [ox, oy] : [ox + cx / (3 * a), oy + cy / (3 * a)]
+}
+
+async function load(table: string): Promise<Row[]> {
+  const rows = (await sql.unsafe(
+    `SELECT to_jsonb(t) - 'geom' AS props, ST_AsGeoJSON(t.geom, 3)::jsonb AS geom FROM "${table}" t WHERE t.geom IS NOT NULL AND NOT ST_IsEmpty(t.geom)`,
+  )) as Row[]
+  const parsed = rows.map((r) => ({
+    props: typeof r.props === 'string' ? JSON.parse(r.props) : r.props,
+    geom: typeof r.geom === 'string' ? JSON.parse(r.geom) : r.geom,
+  })) as Row[]
+  // `tid` is the project-wide stable drawing order.
+  if (parsed[0] && 'tid' in parsed[0].props) parsed.sort((a, b) => Number(a.props.tid) - Number(b.props.tid))
+  return parsed
+}
+
+function envOf(row: Row, zoom = 18): Env {
+  const vars: Record<string, Value> = {
+    '@mercator_scale': MERCATOR_SCALE, '@project_folder': '', '@map_scale': scaleAtZoom(zoom),
+  }
+  const lazy = <T extends Value>(key: string, f: () => T) => Object.defineProperty(vars, key, { get: f, enumerable: true })
+  lazy('$area', () => area(row.geom))
+  lazy('$length', () => length(row.geom))
+  if (row.geom.type === 'Point') {
+    vars.$x = (row.geom.coordinates as Pt)[0]
+    vars.$y = (row.geom.coordinates as Pt)[1]
+  }
+  return { props: row.props, vars }
+}
+
+const bucketOf = (layer: unknown) => {
+  const n = Number(layer ?? 0) || 0
+  return n >= 3 ? 'l3p' : n <= -2 ? 'lm2' : n < 0 ? 'lm1' : `l${Math.trunc(n)}`
+}
+
+function matchingRules(t: QgisTemplate, env: Env): number[] {
+  const { rules, attr } = t.renderer!
+  if (attr !== undefined) {
+    const v = evaluate(parseExpression(attr), env)
+    const hit = rules.findIndex((r) => r.value !== '' && v !== null && asText(v) === r.value)
+    const other = rules.findIndex((r) => r.value === '')
+    return hit >= 0 ? [hit] : other >= 0 ? [other] : []
+  }
+  const hit = rules.flatMap((r, i) => (!r.else && (!r.filter || isTrue(evaluate(parseExpression(r.filter), env))) ? [i] : []))
+  return hit.length > 0 ? hit : rules.flatMap((r, i) => (r.else && (!r.filter || isTrue(evaluate(parseExpression(r.filter), env))) ? [i] : []))
+}
+
+const writers = new Map<string, string[]>()
+function write(id: string, properties: Record<string, unknown>, geometry: Geometry) {
+  let w = writers.get(id)
+  if (!w) writers.set(id, (w = []))
+  w.push(JSON.stringify({ type: 'Feature', properties, geometry: { type: geometry.type, coordinates: project(geometry.coordinates) } }))
+}
+
+// ---------------------------------------------------------------- icons
+
+/** id → recipe; `lods` holds one op stack per tile zoom when the symbol depends on the scale. */
+type Icon = { radius: number; ops?: Op[]; lods?: Record<number, Op[]>; zooms: [number, number]; shadow?: { blurMU: number; colour: string } }
+const icons = new Map<string, Icon>()
+
+function iconFor(symbol: QgisSymbol, row: Row, lineAngle: number, alpha: number, t: QgisTemplate, rule: QgisRule, detach = false) {
+  const base = resolveMarker(symbol, envOf(row, 18), aspectOf, lineAngle, alpha, detach)
+  const perZoom = JSON.stringify([symbol, rule.symbol.dd ?? {}]).includes('@map_scale')
+  const min = Math.min(t.minDetailScale ?? Infinity, rule.minDetailScale ?? Infinity)
+  const max = Math.max(t.maxDetailScale ?? 0, rule.maxDetailScale ?? 0)
+  const zoomOf = (s: number) => Math.log2(591_657_528 / s) - 1
+  const lo = Number.isFinite(min) ? Math.max(ICON_LODS[0]!, Math.floor(zoomOf(min))) : ICON_LODS[0]!
+  const hi = max > 0 ? Math.max(lo, Math.ceil(zoomOf(max)) - 1) : ICON_LODS.at(-1)!
+  let marker = base
+  let lods: Record<number, Op[]> | undefined
+  if (perZoom) {
+    const at = ICON_LODS.map((z) => [z, resolveMarker(symbol, envOf(row, z), aspectOf, lineAngle, alpha, detach)] as const).filter(([, m]) => m)
+    if (at.length === 0) return null
+    marker = at.reduce((a, b) => (b[1]!.radius > a[1]!.radius ? b : a))[1]!
+    lods = {}
+    for (const [z, m] of at) {
+      const k = m!.radius / marker.radius
+      lods[z] = m!.ops.map((o) => ({
+        ...o, x: +(o.x * k).toFixed(3), y: +(o.y * k).toFixed(3), w: +(o.w * k).toFixed(3),
+        ...(o.h !== undefined ? { h: +(o.h * k).toFixed(3) } : {}), ...(o.strokeWidth ? { strokeWidth: +(o.strokeWidth * k).toFixed(3) } : {}),
+      }))
+    }
+  }
+  if (!marker) return null
+  const effect = t.renderer!.effects?.find((x) => x.type === 'dropShadow')
+  const shadow = effect ? { blurMU: Number(effect.blur_level), colour: effect.color! } : undefined
+  const key = JSON.stringify([lods ?? marker.ops, shadow])
+  const id = Bun.hash(key).toString(36).slice(0, 7)
+  const icon = icons.get(id)
+  if (icon) {
+    icon.radius = Math.max(icon.radius, marker.radius)
+    icon.zooms = [Math.min(icon.zooms[0], lo), Math.max(icon.zooms[1], hi)]
+  } else icons.set(id, { radius: marker.radius, zooms: [lo, hi], ...(lods ? { lods } : { ops: marker.ops }), ...(shadow ? { shadow } : {}) })
+  return { shift: marker.shift, attrs: { i: id, s: +marker.radius.toFixed(3), r: +marker.rotate.toFixed(1) } }
+}
+
+/** Points along lines and rings, as QGIS places them (`offset_along_line`, then every `interval`). */
+function alongLine(line: Pt[], interval: number, start: number, averageMU: number): { at: Pt; angle: number }[] {
+  const at: { at: Pt; angle: number }[] = []
+  const cum = [0]
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1]! + Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]))
+  const total = cum.at(-1)!
+  const pos = (d: number): Pt => {
+    const x = Math.min(Math.max(d, 0), total)
+    let i = 1
+    while (i < cum.length - 1 && cum[i]! < x) i++
+    const seg = cum[i]! - cum[i - 1]!
+    const f = seg > 0 ? (x - cum[i - 1]!) / seg : 0
+    return [line[i - 1]![0] + f * (line[i]![0] - line[i - 1]![0]), line[i - 1]![1] + f * (line[i]![1] - line[i - 1]![1])]
+  }
+  for (let d = start; d <= total + 1e-6; d += interval) {
+    const a = pos(d - averageMU / 2)
+    const b = pos(d + averageMU / 2)
+    at.push({ at: pos(d), angle: (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI })
+  }
+  return at
+}
+
+function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
+  const rule = t.renderer!.rules[ri]!
+  const layer = (row.props.layer as number | null) ?? undefined
+  const id = markerSourceId(t.name, slot)
+  const env = envOf(row)
+  const emit = (symbol: QgisSymbol, at: Pt, angle: number, alpha: number) => {
+    // Stacked photos (tree shadow + crown) become one point each: same drawing order, and
+    // the images do not multiply with every shadow offset.
+    const split = symbol.layers.length > 1 && symbol.layers.every((l) => l.class === 'RasterMarker')
+    for (const part of split ? symbol.layers.map((l) => ({ ...symbol, layers: [l] })) : [symbol]) {
+      const icon = iconFor(part, row, angle, alpha, t, rule, split)
+      if (!icon) continue
+      const [dx, dy] = icon.shift ?? [0, 0]
+      write(id, { ...icon.attrs, g: ri, ...(layer ? { layer: Number(layer) } : {}) }, { type: 'Point', coordinates: [at[0] + dx, at[1] - dy] })
+    }
+  }
+  if (rule.symbol.type === 'marker') {
+    for (const [p] of paths(row.geom)) emit(rule.symbol, p!, 0, 1)
+    return
+  }
+  const l = rule.symbol.layers[slot]!
+  if (l.dd?.enabled && !isTrue(evaluate(parseExpression(l.dd.enabled), env))) return
+  const outer = asNumber(rule.symbol.dd?.alpha ? evaluate(parseExpression(rule.symbol.dd.alpha), env) : null)
+  const alpha = outer === null ? rule.symbol.alpha : outer / 100
+  if (l.class === 'CentroidFill') {
+    for (const p of polygons(row.geom)) emit(l.symbol!, centroid(p), 0, alpha)
+    return
+  }
+  const num = (key: string, prop: string) =>
+    (asNumber(l.dd?.[key] ? evaluate(parseExpression(l.dd[key]!), env) : null) ?? Number(l.props[prop] ?? 0)) * unitToMapUnits(l.props[`${prop}_unit`], env)
+  // Hashes are short lines across (plus `hash_angle`).
+  const symbol: QgisSymbol = l.class === 'HashLine' ? hashSymbol(l.symbol!, num('lineDistance', 'hash_length'), Number(l.props.hash_angle ?? 0)) : l.symbol!
+  const side = num('offset', 'offset')
+  for (const line of paths(row.geom)) {
+    const places = l.props.placements === 'Interval'
+      ? alongLine(line, Math.max(num('interval', 'interval'), 0.05), num('offsetAlongLine', 'offset_along_line'), unitToMapUnits('MM', env) * Number(l.props.average_angle_length ?? 0))
+      : [alongLine(line, Infinity, 0, 0.1)[0]!, alongLine([...line].reverse(), Infinity, 0, 0.1)[0]!]
+    for (const p of places) {
+      const rad = (p.angle * Math.PI) / 180
+      // Screen frame: the line runs along `angle` (clockwise); its right side is +90°.
+      const at: Pt = side ? [p.at[0] - side * Math.sin(rad), p.at[1] - side * Math.cos(rad)] : p.at
+      emit(symbol, at, l.props.rotate === '0' ? 0 : p.angle, alpha)
+    }
+  }
+}
+
+function hashSymbol(line: QgisSymbol, size: number, angle: number): QgisSymbol {
+  const p = line.layers[0]!
+  return {
+    type: 'marker', alpha: line.alpha,
+    layers: [{
+      class: 'SimpleMarker', pass: 0,
+      props: {
+        name: 'line', size: String(size), size_unit: 'MapUnit', angle: String(angle), outline_style: 'solid',
+        outline_color: p.props.line_color!, outline_width: p.props.line_width!, outline_width_unit: p.props.line_width_unit ?? 'MM',
+        cap_style: p.props.capstyle ?? 'square',
+      },
+      dd: { ...(p.dd?.outlineWidth ? { outlineWidth: p.dd.outlineWidth } : {}), ...(p.dd?.outlineColor ? { outlineColor: p.dd.outlineColor } : {}) },
+    }],
+  }
+}
+
+// ---------------------------------------------------------------- gradients
+
+const BANDS = 24
+
+function mix(a: string, b: string, f: number) {
+  const n = (c: string) => /^rgba\((.*)\)$/.exec(cssColour(c)!)![1]!.split(',').map(Number)
+  const [x, y] = [n(a), n(b)]
+  const alpha = x[3]! + (y[3]! - x[3]!) * f
+  // Interpolate premultiplied, or a transparent end colour would tint the ramp.
+  const ch = (i: number) => (alpha > 0 ? Math.round((x[i]! * x[3]! * (1 - f) + y[i]! * y[3]! * f) / alpha) : 0)
+  return { c: `rgb(${ch(0)},${ch(1)},${ch(2)})`, a: +alpha.toFixed(4) }
+}
+
+async function bursts(t: QgisTemplate, slot: number) {
+  const id = markerSourceId(t.name, slot)
+  for (const [ri, rule] of t.renderer!.rules.entries()) {
+    const l = rule.symbol.layers[slot]
+    if (!l || !isBurstLayer(l)) continue
+    const p = l.props
+    const rows = (await load(t.table)).filter((r) => matchingRules(t, envOf(r)).includes(ri) && passesTable(t, r))
+    for (const row of rows) {
+      const env = envOf(row)
+      const num = (key: string, fallback: string | undefined) => asNumber(l.dd?.[key] ? evaluate(parseExpression(l.dd[key]!), env) : null) ?? Number(fallback ?? 0)
+      const layer = row.props.layer ? { layer: Number(row.props.layer) } : {}
+      const wkt = JSON.stringify(row.geom)
+      const put = (geom: Geometry | null, f: number) => {
+        const { c, a } = mix(p.color!, p.gradient_color2!, f)
+        if (geom && a > 0.002) write(id, { g: ri, c, a, ...layer }, geom)
+      }
+      if (l.class === 'GeometryGenerator') {
+        // tunnel_entrance: the two side walls and the portal edge, extended by 0.15 m.
+        if (!/collect_geometries/.test(p.geometryModifier ?? '')) throw new Error(`${t.name}: unknown geometry generator`)
+        const r = polygons(row.geom)[0]![0]!
+        const [a, b] = [r[3]!, r[4]!]
+        const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+        const [ux, uy] = [((b[0] - a[0]) / d) * 0.15 * MERCATOR_SCALE, ((b[1] - a[1]) / d) * 0.15 * MERCATOR_SCALE]
+        write(id, { g: ri, ...layer }, { type: 'MultiLineString', coordinates: [[r[0]!, r[1]!], [r[2]!, r[3]!], [[a[0] - ux, a[1] - uy], [b[0] + ux, b[1] + uy]]] })
+        continue
+      }
+      if (l.class === 'ShapeburstFill') {
+        const whole = p.use_whole_shape === '1'
+        const max = whole ? 'ST_MaximumInscribedCircle(g)' : 'NULL'
+        const dist = num('shapeburstMaxDist', p.max_distance)
+        const res = (await sql.unsafe(
+          `WITH s AS (SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 3857)) AS g), d AS (SELECT g, ${whole ? `(${max}).radius` : dist} AS d FROM s)
+           SELECT i, ST_AsGeoJSON(ST_CollectionExtract(ST_Difference(ST_Buffer(g, -d * i / ${BANDS}, 'quad_segs=4'),
+             CASE WHEN i < ${BANDS - 1} THEN ST_Buffer(g, -d * (i + 1) / ${BANDS}, 'quad_segs=4') ELSE ${whole ? 'ST_GeomFromText(\'POLYGON EMPTY\', 3857)' : `ST_Buffer(g, -d, 'quad_segs=4')`} END), 3), 2) AS geom
+           FROM d, generate_series(0, ${BANDS - 1}) i`, [wkt],
+        )) as { i: number; geom: string }[]
+        for (const b of res) {
+          const g = JSON.parse(b.geom) as Geometry
+          put((g.coordinates as unknown[]).length ? g : null, (b.i + 0.5) / BANDS)
+        }
+        if (!whole && alphaOf(cssColour(p.gradient_color2!)!) > 0) throw new Error(`${t.name}: opaque shapeburst core`)
+        continue
+      }
+      // GradientFill: reference points in the unit square of the bounding box (y down).
+      const all = paths(row.geom).flat()
+      const [x0, x1] = [Math.min(...all.map((q) => q[0])), Math.max(...all.map((q) => q[0]))]
+      const [y0, y1] = [Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[1]))]
+      const [w, h] = [x1 - x0, y1 - y0]
+      const [p1, p2] = [p.reference_point1!.split(',').map(Number), p.reference_point2!.split(',').map(Number)]
+      const a = [num('gradientRef1X', String(p1[0])), num('gradientRef1Y', String(p1[1]))] as Pt
+      const b = [num('gradientRef2X', String(p2[0])), num('gradientRef2Y', String(p2[1]))] as Pt
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+      const shape = (from: number, to: number): string => {
+        const unit = (u: number, v: number): Pt => [x0 + u * w, y1 - v * h]
+        if (p.type === '1') {
+          const ring = (r: number) => Array.from({ length: 49 }, (_, k) => unit(a[0] + r * len * Math.cos((k * Math.PI) / 24), a[1] + r * len * Math.sin((k * Math.PI) / 24)))
+          return JSON.stringify({ type: 'Polygon', coordinates: from > 0 ? [ring(to), ring(from)] : [ring(to)] })
+        }
+        const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len] as Pt
+        const at = (s: number, side: number) => unit(a[0] + d[0] * s * len - d[1] * side, a[1] + d[1] * s * len + d[0] * side)
+        const ring = [at(from, -3), at(to, -3), at(to, 3), at(from, 3)]
+        return JSON.stringify({ type: 'Polygon', coordinates: [[...ring, ring[0]]] })
+      }
+      for (let i = 0; i < BANDS; i++) {
+        // The first and last colour continue outside the reference points.
+        const from = i === 0 && p.type !== '1' ? -3 : i / BANDS
+        const to = i === BANDS - 1 ? 3 : (i + 1) / BANDS
+        const [res] = (await sql.unsafe(
+          'SELECT ST_AsGeoJSON(ST_CollectionExtract(ST_Intersection(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 3857)), ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($2), 3857))), 3), 3) AS geom', [wkt, shape(from, to)],
+        )) as { geom: string }[]
+        const g = JSON.parse(res!.geom) as Geometry
+        put((g.coordinates as unknown[]).length ? g : null, (i + 0.5) / BANDS)
+      }
+    }
+  }
+}
+
+const passesTable = (t: QgisTemplate, row: Row) => !t.filter || isTrue(evaluate(parseExpression(t.filter), envOf(row)))
+
+// ---------------------------------------------------------------- main
+
+function orderRows(t: QgisTemplate, rows: Row[]): Row[] {
+  const by = t.renderer!.orderBy.filter((o) => !/distance\(/.test(o.expr))
+  if (by.length === 0) return rows
+  const key = new Map(rows.map((r) => [r, by.map((o) => evaluate(parseExpression(o.expr), envOf(r)))]))
+  return [...rows].sort((a, b) => {
+    for (const [i, o] of by.entries()) {
+      const [x, y] = [key.get(a)![i]!, key.get(b)![i]!]
+      if (x === y) continue
+      // NULLs first when ascending (QGIS "nullsFirst" is off for descending).
+      if (x === null || y === null) return (x === null ? -1 : 1) * (o.asc ? 1 : -1)
+      const d = typeof x === 'number' && typeof y === 'number' ? x - y : asText(x) < asText(y) ? -1 : 1
+      if (d) return o.asc ? d : -d
+    }
+    return 0
+  })
 }
 
 async function main() {
-  const only = process.argv.slice(2).filter((a) => !a.startsWith('-'))
-  const layers = only.length
-    ? LAYERS.filter((l) => only.includes(l.id) || only.includes(l.table))
-    : LAYERS
-
-  if (layers.length === 0) {
-    throw new Error(`No layers matched: ${only.join(', ')}`)
-  }
-
   await mkdir(OUT_DIR, { recursive: true })
-  const conn = pgConn()
-  console.log(`[export] ${layers.length} layer(s) → ${OUT_DIR}`)
+  for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
 
-  for (const layer of layers) {
-    await exportLayer(layer, conn)
+  // Compile without facts: the full style tells which attributes and icons are needed.
+  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {} })}\n`)
+  const compiled = compileQgisStyle()
+  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {} }
+  const tables = [...new Set([...templateByName.values()].filter((t) => t.renderer).map((t) => t.table))].sort()
+
+  for (const table of tables) {
+    const rows = await load(table)
+    const uses = [...templateByName.values()].filter((t) => t.renderer && t.table === table)
+    let drawnDirectly = false
+    for (const t of uses) {
+      const buckets: Record<string, Set<number>> = {}
+      const overlaps = new Set<string>()
+      const slots = compiled.markers.filter((m) => m.template === t.name)
+      if (t.renderer!.rules.some((r) => r.symbol.type !== 'marker' && r.symbol.layers.some((l) => !isMarkerLayer(l)))) drawnDirectly = true
+      for (const row of orderRows(t, rows)) {
+        if (!passesTable(t, row)) continue
+        const hit = matchingRules(t, envOf(row))
+        const bucket = t.buckets.length ? bucketOf(row.props.layer) : ''
+        for (const i of hit) (buckets[bucket] ??= new Set()).add(i)
+        for (const a of hit) for (const b of hit) if (a < b) overlaps.add(`${a},${b}`)
+        for (const m of slots) for (const i of hit) if (m.rules.includes(i)) markers(t, m.slot, i, row)
+      }
+      facts.rules[t.name] = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
+      if (overlaps.size) facts.overlaps[t.name] = [...overlaps].map((x) => x.split(',').map(Number) as [number, number])
+    }
+    if (!drawnDirectly) continue
+    const columns = compiled.columns.get(table) ?? new Set<string>()
+    const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
+    for (const row of rows) {
+      const env = envOf(row)
+      const props: Record<string, unknown> = {}
+      for (const c of columns) {
+        const v = c === '_area' ? +area(row.geom).toFixed(1) : c === '_length' ? +length(row.geom).toFixed(2) : row.props[c]
+        if (v !== null && v !== undefined && !(c === 'layer' && Number(v) === 0)) props[c] = typeof v === 'number' && !Number.isInteger(v) ? +v.toFixed(4) : v
+      }
+      for (const d of dashes) {
+        // MapLibre counts dashes in line widths.
+        const width = asNumber(evaluate(parseExpression(String(d.width)), env))
+        const list = asText(evaluate(parseExpression(d.dash), env)).split(';').map(Number)
+        if (!width || list.some((n) => !Number.isFinite(n)) || list.length < 2 || !(list[1]! > 0)) continue
+        const v = list.map((n) => +(n / width).toFixed(2)).join(',')
+        props[d.column] = v
+        const seen = (facts.dashes[`${table}/${d.column}`] ??= [])
+        if (!seen.includes(v)) seen.push(v)
+      }
+      if (props.osm_id === undefined && row.props.osm_id != null) props.osm_id = row.props.osm_id
+      write(table, props, row.geom)
+    }
   }
 
-  console.log('[export] done')
+  for (const b of compiled.bursts) await bursts(templateByName.get(b.template)!, b.slot)
+
+  for (const l of LABEL_LAYERS) {
+    const rows = (await sql.unsafe(
+      `SELECT to_jsonb(t) - 'geom' AS props, ST_AsGeoJSON(t.geom, 3)::jsonb AS geom FROM (SELECT ${[...l.columns, 'geom'].join(', ')} FROM ${l.table}${l.filter ? ` WHERE ${l.filter}` : ''}) t`,
+    )) as Row[]
+    for (const r of rows) {
+      const props = typeof r.props === 'string' ? JSON.parse(r.props) : r.props
+      write(l.id, Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null)), typeof r.geom === 'string' ? JSON.parse(r.geom) : r.geom)
+    }
+  }
+
+  const layers: Record<string, number> = {}
+  for (const [id, lines] of [...writers].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    await Bun.write(path.join(OUT_DIR, `${id}.geojsonl`), `${lines.join('\n')}\n`)
+    layers[id] = lines.length
+  }
+  for (const d of Object.values(facts.dashes)) d.sort()
+  await Bun.write(path.join(OUT_DIR, 'layers.json'), JSON.stringify(layers, null, 1))
+  await Bun.write(path.join(OUT_DIR, 'icons.json'), JSON.stringify(Object.fromEntries([...icons].sort(([a], [b]) => (a < b ? -1 : 1)))))
+  await Bun.write(FACTS, `${JSON.stringify(facts, null, 1)}\n`)
+  console.log(`[export] ${Object.keys(layers).length} layers, ${Object.values(layers).reduce((a, b) => a + b, 0)} features, ${icons.size} icons`)
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+await main()
+await sql.end()

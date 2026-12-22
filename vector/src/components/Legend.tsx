@@ -79,7 +79,7 @@ export function Legend({
                       title={
                         belowMin
                           ? `Visible from z${entry.minzoom}`
-                          : `z${entry.minzoom}–${entry.maxzoom}`
+                          : `z${entry.minzoom}+`
                       }
                     >
                       <input

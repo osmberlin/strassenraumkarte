@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[3]
 RENDER_DIR = ROOT / "render"
 sys.path.insert(0, str(RENDER_DIR))
 
-import xyz_tiles  # noqa: E402  (installs the Qt6 enum aliases via qt_compat)
+import xyz_tiles  # noqa: E402  (project renderer, used as a library)
 from qgis.PyQt.QtGui import QFontDatabase  # noqa: E402
 
 DEFAULT_FONTS_DIR = RENDER_DIR / "fonts"

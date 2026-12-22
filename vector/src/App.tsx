@@ -11,7 +11,7 @@ import {
 } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
-import { LAYERS, MAP_MAX_ZOOM, MAP_MIN_ZOOM, SOURCE_MAXZOOM, SOURCE_MINZOOM } from '../layers'
+import { MAP_MAX_ZOOM, MAP_MIN_ZOOM, SOURCE_MAXZOOM, SOURCE_MINZOOM } from '../layers'
 import {
   findLocation,
   modeById,
@@ -29,15 +29,13 @@ import {
   serializeMapParam,
   type MapParam,
 } from './lib/mapParam'
-import { installMissingStyleImageResolver } from './lib/missing-style-images'
 import { mapLib, pmtilesSourceUrl } from './maplibre-setup'
 import { emptyBaseStyle } from './style/build-style'
-import { basicLayerSpecs } from './style/basic'
+import { basicLayerSpecs, debugLegendEntries } from './style/basic'
 import { SOURCE_ID, spriteSources } from './style/source'
 import {
   legendEntries,
   layerMatchesLegend,
-  PREP_COLORS,
   type LegendEntry,
 } from './style/legend'
 import { qgisLayerSpecs } from './style/qgis'
@@ -65,25 +63,6 @@ type RouteState = {
 
 function styleModeFromParam(raw: string | null): StyleMode {
   return raw === 'debug' || raw === 'basic' || raw === 'prep' ? 'debug' : 'qgis'
-}
-
-/** One legend row per tippecanoe source-layer (debug / prep paints). */
-function debugLegendEntries(): LegendEntry[] {
-  return LAYERS.map((def) => ({
-    id: def.id,
-    label: def.id,
-    group: def.group,
-    kind: def.paint,
-    color:
-      def.paint === 'fill'
-        ? PREP_COLORS.fill
-        : def.paint === 'line'
-          ? PREP_COLORS.line
-          : PREP_COLORS.circle,
-    minzoom: def.minzoom,
-    maxzoom: def.maxzoom,
-    layerIds: [`${def.id}-${def.paint}`],
-  }))
 }
 
 const debugLegend = debugLegendEntries()
@@ -162,7 +141,6 @@ function MapCanvas({
     (event: MapLibreEvent) => {
       const mapInst = event.target
       exposeMainMapForDebugging(mapInst)
-      installMissingStyleImageResolver(mapInst)
       setLayersReady(true)
       onZoom(mapInst.getZoom())
       onStatus(styleMode === 'debug' ? 'Map loaded (debug tile style)' : 'Map loaded')
@@ -210,18 +188,11 @@ function MapCanvas({
       const hiddenBy = [...hidden].some((legendId) => {
         const entry = legend.find((e) => e.id === legendId)
         if (!entry) return false
-        if (styleMode === 'debug') {
-          return (
-            layer.id === `${entry.id}-fill` ||
-            layer.id === `${entry.id}-line` ||
-            layer.id === `${entry.id}-circle`
-          )
-        }
         return layerMatchesLegend(layer.id, entry)
       })
       return !hiddenBy
     })
-  }, [hidden, layers, legend, styleMode])
+  }, [hidden, layers, legend])
 
   return (
     <Map

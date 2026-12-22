@@ -1,32 +1,5 @@
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-11496f4535ee857e b/.bun-tag-11496f4535ee857e
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-20ea4fc8bf769a4d b/.bun-tag-20ea4fc8bf769a4d
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-7141870515484e56 b/.bun-tag-7141870515484e56
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-75bcce83d8d87b38 b/.bun-tag-75bcce83d8d87b38
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-a7da24cba4556759 b/.bun-tag-a7da24cba4556759
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/@maplibre/maplibre-gl-style-spec/.bun-tag-b518cfd1b6f78624 b/.bun-tag-b518cfd1b6f78624
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/dist/gl-style-format.mjs b/dist/gl-style-format.mjs
-old mode 100644
-new mode 100755
-diff --git a/dist/gl-style-migrate.mjs b/dist/gl-style-migrate.mjs
-old mode 100644
-new mode 100755
-diff --git a/dist/gl-style-validate.mjs b/dist/gl-style-validate.mjs
-old mode 100644
-new mode 100755
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..3b46213f6bb1c209051fcf0bfaa462f6d2abcb3c 100644
+index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a5b811eec 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -1451,7 +1451,101 @@
@@ -132,11 +105,22 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..3b46213f6bb1c209051fcf0bfaa462f6
  				"type": "number",
  				"default": 1,
  				"minimum": 0,
-@@ -1653,7 +1747,39 @@
+@@ -1653,7 +1747,50 @@
  				},
  				"property-type": "data-driven"
  			},
 -			"line-layer-opacity": {
++			"line-cross-fade": {
++				"type": "number",
++				"default": 0,
++				"minimum": -1,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom"]
++				},
++				"property-type": "data-constant"
++			},
 +			"line-layer-blend": {
 +			"type": "enum",
 +			"values": {
@@ -173,7 +157,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..3b46213f6bb1c209051fcf0bfaa462f6
  				"type": "number",
  				"default": 1,
  				"minimum": 0,
-@@ -2054,6 +2180,17 @@
+@@ -2054,6 +2191,17 @@
  			}
  		},
  		paint_symbol: {
@@ -192,7 +176,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..3b46213f6bb1c209051fcf0bfaa462f6
  				"type": "number",
  				"default": 1,
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191a821ae6d 100644
+index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8ac9ff913 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -8946,6 +8946,23 @@ type FillLayerSpecification = {
@@ -219,7 +203,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
      "fill-layer-opacity-transition"?: TransitionSpecification;
      /**
       * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -9102,6 +9119,12 @@ type LineLayerSpecification = {
+@@ -9102,6 +9119,14 @@ type LineLayerSpecification = {
       * ```
       */
      "line-layer-opacity"?: PropertyValueSpecification<number>;
@@ -228,11 +212,13 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
 +    /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
 +    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
 +    /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
++    /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
++    "line-cross-fade"?: PropertyValueSpecification<number>;
 +    "line-layer-blend"?: "normal" | "multiply" | "screen" | "plus";
      "line-layer-opacity-transition"?: TransitionSpecification;
      /**
       * The color with which the line will be drawn.
-@@ -9554,6 +9577,8 @@ type SymbolLayerSpecification = {
+@@ -9554,6 +9579,8 @@ type SymbolLayerSpecification = {
       * 1
       * ```
       */
@@ -241,7 +227,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
      "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
      "icon-opacity-transition"?: TransitionSpecification;
      /**
-@@ -10525,6 +10550,21 @@ type AllPaintProperties = {
+@@ -10525,6 +10552,21 @@ type AllPaintProperties = {
     * ```
     */
    "fill-layer-opacity"?: PropertyValueSpecification<number>;
@@ -263,7 +249,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
    "fill-layer-opacity-transition"?: TransitionSpecification;
    /**
     * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -10586,6 +10626,12 @@ type AllPaintProperties = {
+@@ -10586,6 +10628,14 @@ type AllPaintProperties = {
     * ```
     */
    "line-layer-opacity"?: PropertyValueSpecification<number>;
@@ -272,11 +258,13 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
 +  /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
 +  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
 +  /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
++  /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
++  "line-cross-fade"?: PropertyValueSpecification<number>;
 +  "line-layer-blend"?: "normal" | "multiply" | "screen" | "plus";
    "line-layer-opacity-transition"?: TransitionSpecification;
    /**
     * The color with which the line will be drawn.
-@@ -10663,6 +10709,8 @@ type AllPaintProperties = {
+@@ -10663,6 +10713,8 @@ type AllPaintProperties = {
     * 1
     * ```
     */
@@ -286,7 +274,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..7d95e4df51645894b0ad07558a224191
    "icon-opacity-transition"?: TransitionSpecification;
    /**
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 1f8cb92016301a415b6ff3474af9d123c654427c..b3a7bfd6fa660b09f861ccb7dc414d3b07bbd5db 100644
+index 1f8cb92016301a415b6ff3474af9d123c654427c..464c67f4102f480908a39f57f765fd8e2bb257e0 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1447,6 +1447,100 @@ var v8_default = {
@@ -390,10 +378,21 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..b3a7bfd6fa660b09f861ccb7dc414d3b
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -1649,6 +1743,38 @@ var v8_default = {
+@@ -1649,6 +1743,49 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
++		"line-cross-fade": {
++			"type": "number",
++			"default": 0,
++			"minimum": -1,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
 +		"line-layer-blend": {
 +			"type": "enum",
 +			"values": {
@@ -429,7 +428,7 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..b3a7bfd6fa660b09f861ccb7dc414d3b
  		"line-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -2050,6 +2176,17 @@ var v8_default = {
+@@ -2050,6 +2187,17 @@ var v8_default = {
  		}
  	},
  	paint_symbol: {

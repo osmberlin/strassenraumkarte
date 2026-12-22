@@ -1,6 +1,6 @@
 {
   // Soft-aligned to total-typescript bundler/no-dom (no extends).
-  "include": ["scripts/**/*.ts", "layers.ts", "src/style/**/*.ts"],
+  "include": ["scripts/**/*.ts", "layers.ts", "src/style/**/*.ts", "src/qgis/**/*.ts"],
   "exclude": [
     "node_modules",
     "scripts/verify-preview.ts",
