@@ -18,7 +18,7 @@ import { SQL } from 'bun'
 import { LABEL_LAYERS } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts,
+  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts, type OriginColumn,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
@@ -421,6 +421,41 @@ async function stack(table: string, rows: Row[], { by, reach, max }: { by: strin
   }
 }
 
+/** Web-Mercator position → its place inside the zoom-14 tile, for `fill-pattern-origin-*`. */
+const inBlock = (v: number) => +((((v + Math.PI * R) / (2 * Math.PI * R)) * 2 ** 14) % 1).toFixed(8)
+
+/** `_ox<n>`, `_oy<n>` of one polygon (`rings` as the feature is drawn by QGIS). */
+function originAttributes(rings: Pt[][], origins: OriginColumn[], env: Env): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const o of origins) {
+    const rad = o.rotated ? ((asNumber(evaluate(parseExpression(o.angle), env)) ?? 0) * Math.PI) / 180 : 0
+    const [c, s] = [Math.cos(rad), Math.sin(rad)]
+    let [left, top] = [Infinity, Infinity]
+    // Frame of the pattern: y down, rotated clockwise. Relative numbers keep the precision.
+    const [x0, y0] = rings[0]![0]!
+    for (const [px, py] of rings[0]!) {
+      const [x, y] = [px - x0, y0 - py]
+      left = Math.min(left, c * x + s * y)
+      top = Math.min(top, -s * x + c * y)
+    }
+    top += o.shift
+    out[`_ox${o.n}`] = inBlock(x0 + c * left - s * top)
+    out[`_oy${o.n}`] = inBlock(-(y0 - (s * left + c * top)))
+  }
+  return out
+}
+
+/** The polygon of `whole` that `part` was cut from. */
+function sourcePolygon(whole: Geometry, part: Pt[][]): Pt[][] {
+  const all = polygons(whole)
+  const [x, y] = part[0]![0]!
+  return all.length === 1 ? all[0]! : (all.find((p) => {
+    const xs = p[0]!.map((q) => q[0])
+    const ys = p[0]!.map((q) => q[1])
+    return x >= Math.min(...xs) - 0.01 && x <= Math.max(...xs) + 0.01 && y >= Math.min(...ys) - 0.01 && y <= Math.max(...ys) + 0.01
+  }) ?? part)
+}
+
 async function main() {
   await mkdir(OUT_DIR, { recursive: true })
   for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
@@ -460,7 +495,9 @@ async function main() {
     const columns = compiled.columns.get(table) ?? new Set<string>()
     if (STACKED[table]) columns.add('_level')
     const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
-    const top = FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : []
+    const top = new Set(FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : [])
+    const byId = new Map(rows.map((r) => [r.props.tid, r]))
+    const origins = [...compiled.origins.values()].filter((o) => o.table === table)
     for (const row of [...rows, ...top]) {
       const env = envOf(row)
       const props: Record<string, unknown> = {}
@@ -479,7 +516,18 @@ async function main() {
         if (!seen.includes(v)) seen.push(v)
       }
       if (props.osm_id === undefined && row.props.osm_id != null) props.osm_id = row.props.osm_id
-      write(top.includes(row) ? topLayer(table) : table, props, row.geom)
+      const isTop = top.has(row)
+      const target = isTop ? topLayer(table) : table
+      // Below the plain colours of a flattened table nothing needs an origin.
+      if (origins.length === 0 || (FLATTENED.has(table) && !isTop)) {
+        write(target, props, row.geom)
+        continue
+      }
+      const whole = isTop ? byId.get(row.props.tid)!.geom : row.geom
+      for (const p of polygons(row.geom)) {
+        write(target, { ...props, ...originAttributes(sourcePolygon(whole, p), origins, env) }, { type: 'Polygon', coordinates: p })
+      }
+      if (polygons(row.geom).length === 0) write(target, props, row.geom)
     }
   }
 

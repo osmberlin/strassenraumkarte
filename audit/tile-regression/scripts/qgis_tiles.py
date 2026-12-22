@@ -22,9 +22,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -96,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tiles", action="append", required=True, metavar="Z/X/Y")
     p.add_argument("--layers", default=None, help="Comma-separated layer names (default: all visible)")
     p.add_argument("--skip-layers", default=None, help="Comma-separated layer names to leave out")
+    p.add_argument("--each-layer", action="store_true", help="One tile set per layer, in OUT/<layer name with dashes>/")
     p.add_argument("--out", required=True)
     p.add_argument("--format", default="png", choices=["png", "jpg", "jpeg", "webp"])
     p.add_argument("--quality", type=int, default=95)
@@ -156,15 +159,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         g = args.gutter
         timings = []
         start = time.time()
-        for z, x, y in tiles:
+        sets = [(args.out, layers)]
+        if args.each_layer:
+            by_name: dict = {}
+            for layer in layers:
+                by_name.setdefault(layer.name(), []).append(layer)
+            sets = [(os.path.join(args.out, re.sub(r"\W+", "-", n)), group) for n, group in by_name.items()]
+        for (out, layers), (z, x, y) in itertools.product(sets, tiles):
             mt = xyz_tiles.MetaTile(z, x, x, y, y, x - g, x + g, y - g, y + g)
             t0 = time.time()
             xyz_tiles.render_metatile(
-                ctx.base_settings, layers, mt, args.out, fmt, args.quality, ctx.crs_3857, ctx.background
+                ctx.base_settings, layers, mt, out, fmt, args.quality, ctx.crs_3857, ctx.background
             )
             ms = round((time.time() - t0) * 1000)
             timings.append({"tile": f"{z}/{x}/{y}", "ms": ms})
-            xyz_tiles.log("INFO", f"{z}/{x}/{y} → {ms} ms")
+            if not args.each_layer:
+                xyz_tiles.log("INFO", f"{z}/{x}/{y} → {ms} ms")
         wall_ms = round((time.time() - start) * 1000)
         Path(args.out, "timing.json").write_text(
             json.dumps(

@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a5b811eec 100644
+index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..63bd87617c9550f3add72c95343b340501a31a25 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1451,7 +1451,101 @@
+@@ -1451,7 +1451,119 @@
  				},
  				"property-type": "data-driven"
  			},
@@ -82,6 +82,24 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a
 +			},
 +			"property-type": "data-constant"
 +		},
++		"fill-pattern-origin-x": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
++		"fill-pattern-origin-y": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
 +		"fill-pattern-rotate": {
 +			"type": "number",
 +			"default": 0,
@@ -105,7 +123,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a
  				"type": "number",
  				"default": 1,
  				"minimum": 0,
-@@ -1653,7 +1747,50 @@
+@@ -1653,7 +1765,50 @@
  				},
  				"property-type": "data-driven"
  			},
@@ -157,7 +175,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a
  				"type": "number",
  				"default": 1,
  				"minimum": 0,
-@@ -2054,6 +2191,17 @@
+@@ -2054,6 +2209,17 @@
  			}
  		},
  		paint_symbol: {
@@ -176,10 +194,10 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..1a3775d1d384c242c98045688ab2c14a
  				"type": "number",
  				"default": 1,
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8ac9ff913 100644
+index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..d2fc45a0da7ea3e717d3b002ef069146d33c6fbd 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -8946,6 +8946,23 @@ type FillLayerSpecification = {
+@@ -8946,6 +8946,27 @@ type FillLayerSpecification = {
       * ```
       */
      "fill-layer-opacity"?: PropertyValueSpecification<number>;
@@ -188,6 +206,10 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
 +    /** [strassenraumkarte patch] Keep `fill-pattern` at the ground size it has at this zoom (-1 = pixel-sized). */
 +    "fill-pattern-reference-zoom"?: PropertyValueSpecification<number>;
 +    /** [strassenraumkarte patch] Rotate `fill-pattern` clockwise, degrees; needs `fill-pattern-reference-zoom`. */
++    /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++    "fill-pattern-origin-x"?: DataDrivenPropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++    "fill-pattern-origin-y"?: DataDrivenPropertyValueSpecification<number>;
 +    "fill-pattern-rotate"?: DataDrivenPropertyValueSpecification<number>;
 +    /** [strassenraumkarte patch] Drop shadow cast by the layer: colour, opacity (0 = off), blur radius and map-anchored offset in px; multiplied onto the map. */
 +    "fill-shadow-color"?: PropertyValueSpecification<ColorSpecification>;
@@ -203,7 +225,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
      "fill-layer-opacity-transition"?: TransitionSpecification;
      /**
       * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -9102,6 +9119,14 @@ type LineLayerSpecification = {
+@@ -9102,6 +9123,14 @@ type LineLayerSpecification = {
       * ```
       */
      "line-layer-opacity"?: PropertyValueSpecification<number>;
@@ -218,7 +240,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
      "line-layer-opacity-transition"?: TransitionSpecification;
      /**
       * The color with which the line will be drawn.
-@@ -9554,6 +9579,8 @@ type SymbolLayerSpecification = {
+@@ -9554,6 +9583,8 @@ type SymbolLayerSpecification = {
       * 1
       * ```
       */
@@ -227,7 +249,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
      "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
      "icon-opacity-transition"?: TransitionSpecification;
      /**
-@@ -10525,6 +10552,21 @@ type AllPaintProperties = {
+@@ -10525,6 +10556,25 @@ type AllPaintProperties = {
     * ```
     */
    "fill-layer-opacity"?: PropertyValueSpecification<number>;
@@ -236,6 +258,10 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
 +  /** [strassenraumkarte patch] Keep `fill-pattern` at the ground size it has at this zoom (-1 = pixel-sized). */
 +  "fill-pattern-reference-zoom"?: PropertyValueSpecification<number>;
 +  /** [strassenraumkarte patch] Rotate `fill-pattern` clockwise, degrees; needs `fill-pattern-reference-zoom`. */
++  /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++  "fill-pattern-origin-x"?: DataDrivenPropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++  "fill-pattern-origin-y"?: DataDrivenPropertyValueSpecification<number>;
 +  "fill-pattern-rotate"?: DataDrivenPropertyValueSpecification<number>;
 +  /** [strassenraumkarte patch] Drop shadow cast by the layer: colour, opacity (0 = off), blur radius and map-anchored offset in px; multiplied onto the map. */
 +  "fill-shadow-color"?: PropertyValueSpecification<ColorSpecification>;
@@ -249,7 +275,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
    "fill-layer-opacity-transition"?: TransitionSpecification;
    /**
     * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -10586,6 +10628,14 @@ type AllPaintProperties = {
+@@ -10586,6 +10636,14 @@ type AllPaintProperties = {
     * ```
     */
    "line-layer-opacity"?: PropertyValueSpecification<number>;
@@ -264,7 +290,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
    "line-layer-opacity-transition"?: TransitionSpecification;
    /**
     * The color with which the line will be drawn.
-@@ -10663,6 +10713,8 @@ type AllPaintProperties = {
+@@ -10663,6 +10721,8 @@ type AllPaintProperties = {
     * 1
     * ```
     */
@@ -274,10 +300,10 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..89c2b9877df6e44f89e449547abe72e8
    "icon-opacity-transition"?: TransitionSpecification;
    /**
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 1f8cb92016301a415b6ff3474af9d123c654427c..464c67f4102f480908a39f57f765fd8e2bb257e0 100644
+index 1f8cb92016301a415b6ff3474af9d123c654427c..90ca948b5c278f259ecd5b6d8de8b45a132865eb 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -1447,6 +1447,100 @@ var v8_default = {
+@@ -1447,6 +1447,118 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
@@ -356,6 +382,24 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..464c67f4102f480908a39f57f765fd8e
 +			},
 +			"property-type": "data-constant"
 +		},
++		"fill-pattern-origin-x": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
++		"fill-pattern-origin-y": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
 +		"fill-pattern-rotate": {
 +			"type": "number",
 +			"default": 0,
@@ -378,7 +422,7 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..464c67f4102f480908a39f57f765fd8e
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -1649,6 +1743,49 @@ var v8_default = {
+@@ -1649,6 +1761,49 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
@@ -428,7 +472,7 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..464c67f4102f480908a39f57f765fd8e
  		"line-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -2050,6 +2187,17 @@ var v8_default = {
+@@ -2050,6 +2205,17 @@ var v8_default = {
  		}
  	},
  	paint_symbol: {

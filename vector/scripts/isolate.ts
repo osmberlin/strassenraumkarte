@@ -35,7 +35,7 @@ const tiles: { x: number; y: number }[] = []
 for (let x = Math.floor((left + cx) / 256); x <= Math.floor((left + cx + cw - 1) / 256); x++) {
   for (let y = Math.floor((top + cy) / 256); y <= Math.floor((top + cy + ch - 1) / 256); y++) tiles.push({ x, y })
 }
-const dir = path.join(OUT, Bun.hash(names).toString(36))
+const dir = path.join(OUT, 'qgis', wanted.map((n) => n.replace(/\W+/g, '-')).join('+'))
 const missing = tiles.filter((t) => !existsSync(path.join(dir, `${z}/${t.x}/${t.y}.png`)))
 if (missing.length > 0) {
   const cmd = `source render/qgis_env.sh; "$PYTHON" audit/tile-regression/scripts/qgis_tiles.py --project style/strassenraumkarte.qgz --tiles ${missing.map((t) => `${z}/${t.x}/${t.y}`).join(',')} --layers "$LAYERS" --out "$OUT"`
@@ -86,4 +86,15 @@ await sharp({ create: { width: 2 * cw * k + 8, height: ch * k, channels: 3, back
   .composite([{ input: await big(qgis), left: 0, top: 0 }, { input: await big(vector), left: cw * k + 8, top: 0 }])
   .png().toFile(file)
 const stats = async (b: Buffer) => (await sharp(b).removeAlpha().stats()).channels.map((c) => `${c.mean.toFixed(1)}±${c.stdev.toFixed(1)}`).join(' ')
+// Mean absolute difference per channel, and the share of clearly different pixels.
+const raw = (b: Buffer) => sharp(b).removeAlpha().raw().toBuffer()
+const [qa, va] = [await raw(qgis), await raw(vector)]
+let sum = 0
+let far = 0
+for (let i = 0; i < qa.length; i += 3) {
+  const d = [0, 1, 2].map((c) => Math.abs(qa[i + c]! - va[i + c]!))
+  sum += d[0]! + d[1]! + d[2]!
+  if (Math.max(...d) > 24) far++
+}
+console.log(`DIFF ${(sum / qa.length).toFixed(3)} far ${((far / qa.length) * 300).toFixed(2)}% ${id} ${names}`)
 console.log(`QGIS     ${await stats(qgis)}\nMapLibre ${await stats(vector)}\n${ids.length} layers: ${ids.join(' ')}`)

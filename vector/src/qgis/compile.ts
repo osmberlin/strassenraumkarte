@@ -63,6 +63,12 @@ export type PatternRecipe =
 /** Extra source-layers and attributes the export has to produce. */
 export type MarkerSource = { template: string; slot: number; rules: number[] }
 export type DashColumn = { table: string; column: string; dash: string; width: string | number; widthUnit: number }
+/**
+ * Where a pattern starts on each feature: attributes `_ox<n>`, `_oy<n>` for `fill-pattern-origin-*`.
+ * Textures start at the top left of the bounding box; hatches and point grids at the top left of
+ * the box in the rotated frame, `shift` map units further down.
+ */
+export type OriginColumn = { table: string; n: number; rotated: boolean; angle: string; shift: number }
 export type BurstSource = { template: string; slot: number }
 
 export type Compiled = {
@@ -72,6 +78,7 @@ export type Compiled = {
   columns: Map<string, Set<string>>
   markers: MarkerSource[]
   dashes: Map<string, DashColumn>
+  origins: Map<string, OriginColumn>
   bursts: BurstSource[]
   /** QGIS layer name → MapLibre layer ids, for docs and the legend. */
   byTemplate: Map<string, string[]>
@@ -119,7 +126,7 @@ type Piece = {
 
 class Compiler {
   out: Compiled = {
-    layers: [], patterns: new Map(), columns: new Map(), markers: [], dashes: new Map(), bursts: [], byTemplate: new Map(),
+    layers: [], patterns: new Map(), columns: new Map(), markers: [], dashes: new Map(), origins: new Map(), bursts: [], byTemplate: new Map(),
   }
 
   use(table: string, ast: Ast) {
@@ -294,7 +301,7 @@ class Compiler {
         const file = value(this.parse(table, l.dd?.file ?? `'${l.props.imageFile}'`), 'string', VARS)
         if (typeof file !== 'string') throw new Error(`${t.name}: data-defined texture file`)
         const mapUnit = l.props.width_unit === 'MapUnit'
-        const paint: Record<string, Expr> = { 'fill-opacity': times(alpha, Number(l.props.alpha ?? 1)) }
+        const paint: Record<string, Expr> = { 'fill-opacity': times(alpha, Number(l.props.alpha ?? 1)), ...this.origin(table, l) }
         if (!mapUnit) {
           this.out.patterns.set(`pixel:${file}`, { kind: 'pixel', file })
           paint['fill-pattern'] = `pixel:${file}`
@@ -323,7 +330,10 @@ class Compiler {
         const angle = l.dd?.lineAngle ? value(this.parse(table, l.dd.lineAngle), 'number', VARS) : Number(l.props.angle ?? 0)
         out.push({
           rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture', paint: { 'fill-pattern-reference-zoom': LOD_ZOOM } },
-          paint: { 'fill-pattern': id, 'fill-pattern-rotate': times(angle, -1), 'fill-opacity': times(alpha, l.symbol!.alpha) },
+          paint: {
+            'fill-pattern': id, 'fill-pattern-rotate': times(angle, -1), 'fill-opacity': times(alpha, l.symbol!.alpha),
+            ...this.origin(table, l, true, `-1 * (${l.dd?.lineAngle ?? Number(l.props.angle ?? 0)})`, HATCH_SHIFT * distance),
+          },
         })
         return out
       }
@@ -339,12 +349,26 @@ class Compiler {
         const angle = l.dd?.angle ? value(this.parse(table, l.dd.angle), 'number', VARS) : 0
         out.push({
           rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture', paint: { 'fill-pattern-reference-zoom': LOD_ZOOM } },
-          paint: { 'fill-pattern': id, 'fill-pattern-rotate': angle, 'fill-opacity': alpha },
+          paint: { 'fill-pattern': id, 'fill-pattern-rotate': angle, 'fill-opacity': alpha, ...this.origin(table, l, true, l.dd?.angle ?? '0') },
         })
         return out
       }
     }
     throw new Error(`${t.name}: symbol layer ${l.class}`)
+  }
+
+  /** `angle`: pattern rotation as a QGIS expression, clockwise. */
+  origin(table: string, l: QgisSymbolLayer, rotated = false, angle = '0', shift = 0): Record<string, Expr> {
+    // Relative to the viewport there is no fixed start.
+    if (l.props.coordinate_mode === '1' || l.props.coordinate_reference === 'viewport') return {}
+    const key = JSON.stringify([table, rotated, angle, shift])
+    let o = this.out.origins.get(key)
+    if (!o) {
+      const n = [...this.out.origins.values()].filter((x) => x.table === table).length
+      this.out.origins.set(key, (o = { table, n, rotated, angle, shift }))
+    }
+    const at = (a: string) => e('coalesce', e('get', `_o${a}${o.n}`), -1)
+    return { 'fill-pattern-origin-x': at('x'), 'fill-pattern-origin-y': at('y') }
   }
 
   dash(t: QgisTemplate, l: QgisSymbolLayer): Expr | null {
@@ -554,6 +578,9 @@ class Compiler {
     return out
   }
 }
+
+/** The hatch image has its stroke in the middle, QGIS draws the first one at the edge of the box. */
+const HATCH_SHIFT = -0.5
 
 /** +1/-1: how a QGIS offset on a polygon ring maps to `line-offset` on a tile ring. */
 const RING_OFFSET_SIGN = 1
