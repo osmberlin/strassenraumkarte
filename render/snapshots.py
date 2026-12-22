@@ -233,12 +233,12 @@ class QgisRenderer:
         extent = QgsRectangle(x0 - pad, y0 - pad, x1 + pad, y1 + pad)
         w, h = s["width"] + 2 * margin, s["height"] + 2 * margin
         size = QSize(w, h)
-        image = QImage(size, QImage.Format_ARGB32_Premultiplied)
+        image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
         if image.isNull():
             raise RuntimeError(f"{s['id']}: cannot allocate {w}×{h} px render buffer")
         image.fill(ctx.background)
         painter = QPainter(image)
-        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         transparent = QColor(0, 0, 0, 0)
         try:
             passes = xt.render_passes(ctx.layers, self.layer_group, True)
@@ -260,14 +260,14 @@ class QgisRenderer:
         finally:
             painter.end()
         cropped = image.copy(margin, margin, s["width"], s["height"])
-        opaque = QImage(cropped.size(), QImage.Format_RGB888)
+        opaque = QImage(cropped.size(), QImage.Format.Format_RGB888)
         opaque.fill(ctx.background.rgb())
         p = QPainter(opaque)
         p.drawImage(0, 0, cropped)
         p.end()
         data = QByteArray()
         buf = QBuffer(data)
-        buf.open(QIODevice.WriteOnly)
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
         opaque.save(buf, "PNG")
         buf.close()
         return Image.open(io.BytesIO(bytes(data))).convert("RGB")
