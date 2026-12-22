@@ -228,12 +228,14 @@ class Compiler {
         const shadow = effect('dropShadow')
         const glow = effect('outerGlow')
         if (glow && fillOn !== false) {
-          // Spread + soft edge around the shape, in the glow colour, below the fill.
-          const spread = Number(glow.spread) + Number(glow.blur_level) / 2
+          // QGIS: full inside, linear to zero at `spread`, then blurred (`layer-group` with the blur).
+          const paint = { colour: glow.single_color!, opacity: times(alpha, Number(glow.opacity)) }
+          const suffix = `glow:${glow.blur_level}`
+          out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix, paint: { 'fill-antialias': false } }, paint: { 'fill-color': paint.colour, 'fill-opacity': paint.opacity } })
           out.push({
             rule: ri, type: 'line', when: fillOn,
-            fixed: { suffix: 'glow', layout: layout('round', 'round'), paint: { 'line-blur': metresInterpolate(Number(glow.blur_level), 1, 0) } },
-            paint: { 'line-color': glow.single_color!, 'line-width': this.mapUnits(() => 2 * spread), 'line-opacity': times(alpha, Number(glow.opacity)) },
+            fixed: { suffix, layout: layout('round', 'round'), paint: { 'line-blur': metresInterpolate(Number(glow.spread), 1, 0) } },
+            paint: { 'line-color': paint.colour, 'line-width': this.mapUnits(() => 2 * Number(glow.spread)), 'line-opacity': paint.opacity },
           })
         }
         if (fillOn !== false && (drawsSource || shadow) && !(typeof colour === 'string' && alphaOf(colour) === 0)) {
@@ -486,6 +488,7 @@ class Compiler {
       const slots = Math.max(...lane.map((i) => r.rules[i]!.symbol.layers.length))
       const pureMarkers = r.rules[lane[0]!]!.symbol.type === 'marker'
       for (let slot = 0; slot < (pureMarkers ? 1 : slots); slot++) {
+        const glowId = `${slug(t.name)}-glow-${this.out.layers.length}`
         const here = lane.filter((i) => r.rules[i]!.symbol.layers[slot])
         const markerRules = here.filter((i) => pureMarkers || isMarkerLayer(r.rules[i]!.symbol.layers[slot]!))
         const burstRules = here.filter((i) => isBurstLayer(r.rules[i]!.symbol.layers[slot]!))
@@ -501,14 +504,16 @@ class Compiler {
         }
         const order = ['shadow', 'glow', 'cover', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
         const flat = FLATTENED.has(source)
+        const kind = (g: Piece[]) => g[0]!.fixed.suffix.split(':')[0]!
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
-        const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(g[0]!.fixed.suffix))
+        const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(kind(g)))
         // Rules that cannot share a layer: those drawn earlier on average go first.
         const place = (g: Piece[]) => g.reduce((sum, p) => sum + (DATA_FACTS.places?.[t.name]?.[p.rule] ?? 0), 0) / g.length
-        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || place(a) - place(b))
-        const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
+        // A flattened table starts with the colours of most rules, the others lie on top without their covered parts.
+        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === -1 ? b.length - a.length : place(a) - place(b)))
+        const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(kind(g)) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
-          const spreads = ['glow', 'cover'].includes(g[0]!.fixed.suffix) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
+          const spreads = ['glow', 'cover'].includes(kind(g)) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
           const sourceLayer = g[0]!.fixed.source ?? (flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source)
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
@@ -543,6 +548,7 @@ class Compiler {
             type, source: SOURCE_ID, 'source-layer': sourceLayer, ...zooms,
             ...(filter === true ? {} : { filter: filter as FilterSpecification }),
             ...(Object.keys(layout).length ? { layout } : {}), paint,
+            ...(kind(g) === 'glow' ? { metadata: { 'layer-group': { id: glowId, blur: Number(g[0]!.fixed.suffix.split(':')[1]) * pxPerMapUnit(20) } } } : {}),
           } as unknown as LayerSpecification)
           if (flat && slot === 0 && gi === lastFill) {
             const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill' || p.fixed.suffix === 'cover')
@@ -737,6 +743,16 @@ function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpe
   } as unknown as LayerSpecification
 }
 
+/**
+ * `blur_radius` of a shapeburst, for ramps that start transparent (others would lose colour at the
+ * edge). Above 17 px QGIS' filter has a standard deviation of 22 px, here radius / 3.
+ */
+function burstBlur(l: QgisSymbolLayer) {
+  const px = Number(l.props.blur_radius ?? 0)
+  if (l.class !== 'ShapeburstFill' || px === 0 || alphaOf(l.props.color!) > 0) return {}
+  return { 'fill-layer-blur': px > 17 ? 66 : px, 'fill-layer-blur-mode': 'inside' }
+}
+
 /** Bands written by the export carry their colour (`c`, `a`); generated lines their width. */
 function burstLayers(
   sourceLayer: string, rules: number[], all_: QgisRule[], slot: number, bucketFilter: Expr, zooms: object,
@@ -764,7 +780,7 @@ function burstLayers(
     } else {
       out.push({
         ...base, type: 'fill', paint: {
-          'fill-color': e('get', 'c'), 'fill-opacity': e('get', 'a'), 'fill-antialias': false,
+          'fill-color': e('get', 'c'), 'fill-opacity': e('get', 'a'), 'fill-antialias': false, ...burstBlur(l),
         },
       } as unknown as LayerSpecification)
     }

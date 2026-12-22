@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..680dd36365f75cd15a4596f06fb8b9ee16357778 100644
+index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..8f334f5acf71ee8120ece559d15389a42addae2c 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -1451,7 +1451,130 @@
@@ -34,7 +34,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..680dd36365f75cd15a4596f06fb8b9ee
 +			"values": {
 +				"normal": {},
 +				"inner-edge": {},
-+				"inner-core": {}
++				"inside": {}
 +			},
 +			"default": "normal",
 +			"property-type": "data-constant"
@@ -177,7 +177,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..680dd36365f75cd15a4596f06fb8b9ee
 +			"values": {
 +				"normal": {},
 +				"inner-edge": {},
-+				"inner-core": {}
++				"inside": {}
 +			},
 +			"default": "normal",
 +			"property-type": "data-constant"
@@ -205,7 +205,7 @@ index 4fd5a0897723ae5af1b1264fdbc1e6d33b08d2a8..680dd36365f75cd15a4596f06fb8b9ee
  				"type": "number",
  				"default": 1,
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb52740a5d72b 100644
+index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..4275bd9b6cabbd25fc4e884c42b1027632000ada 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -8946,6 +8946,29 @@ type FillLayerSpecification = {
@@ -230,9 +230,9 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb527
 +    "fill-shadow-blur"?: PropertyValueSpecification<number>;
 +    "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
 +    /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
-+    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
++    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
 +    /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
-+    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
++    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
 +    /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
 +    "fill-layer-blend"?: "normal" | "multiply" | "screen" | "plus";
      "fill-layer-opacity-transition"?: TransitionSpecification;
@@ -245,7 +245,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb527
 +    /** [strassenraumkarte patch] Gaussian blur radius (px) applied to the whole layer. */
 +    "line-layer-blur"?: PropertyValueSpecification<number>;
 +    /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
-+    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
++    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
 +    /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
 +    /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
 +    "line-cross-fade"?: PropertyValueSpecification<number>;
@@ -284,7 +284,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb527
 +  "fill-shadow-blur"?: PropertyValueSpecification<number>;
 +  "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
 +  /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
-+  "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
++  "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
 +  /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
 +  "fill-layer-blend"?: "normal" | "multiply" | "screen" | "plus";
    "fill-layer-opacity-transition"?: TransitionSpecification;
@@ -297,7 +297,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb527
 +  /** [strassenraumkarte patch] Gaussian blur radius (px) applied to the whole layer. */
 +  "line-layer-blur"?: PropertyValueSpecification<number>;
 +  /** [strassenraumkarte patch] How the blurred layer is combined with the unblurred one. */
-+  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inner-core";
++  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
 +  /** [strassenraumkarte patch] Layer compositing mode, see maplibre-style-spec#1661. */
 +  /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
 +  "line-cross-fade"?: PropertyValueSpecification<number>;
@@ -315,7 +315,7 @@ index ab4425f6be05adb0b331af6f8fe15455bbbd4a62..5400ea8822015acd007cbd01c30fb527
    "icon-opacity-transition"?: TransitionSpecification;
    /**
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 1f8cb92016301a415b6ff3474af9d123c654427c..9f71fa513ff66f1b2b1dc5221f66c0c641400fec 100644
+index 1f8cb92016301a415b6ff3474af9d123c654427c..e9648e3884cf7028df84f3e38e676147b22607f2 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1447,6 +1447,129 @@ var v8_default = {
@@ -349,7 +349,7 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..9f71fa513ff66f1b2b1dc5221f66c0c6
 +			"values": {
 +				"normal": {},
 +				"inner-edge": {},
-+				"inner-core": {}
++				"inside": {}
 +			},
 +			"default": "normal",
 +			"property-type": "data-constant"
@@ -490,7 +490,7 @@ index 1f8cb92016301a415b6ff3474af9d123c654427c..9f71fa513ff66f1b2b1dc5221f66c0c6
 +			"values": {
 +				"normal": {},
 +				"inner-edge": {},
-+				"inner-core": {}
++				"inside": {}
 +			},
 +			"default": "normal",
 +			"property-type": "data-constant"

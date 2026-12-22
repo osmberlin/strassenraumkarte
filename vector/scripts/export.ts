@@ -94,12 +94,25 @@ function centroid(rings: Pt[][]): Pt {
   return a === 0 ? [ox, oy] : [ox + cx / (3 * a), oy + cy / (3 * a)]
 }
 
+/** Values of `attr` whose areas hide what lies below; a hatch or a class without a symbol does not. */
+function opaqueValues(table: string): string {
+  const values = new Set<string>()
+  for (const t of templateByName.values()) {
+    if (t.table !== table) continue
+    for (const r of t.renderer?.rules ?? []) {
+      const l = r.symbol.layers[0]
+      if (r.value && l?.class === 'SimpleFill' && l.props.style === 'solid' && r.symbol.alpha === 1 && alphaOf(l.props.color!) === 1) values.add(r.value)
+    }
+  }
+  return [...values].map((v) => `'${v.replaceAll("'", "''")}'`).join(',')
+}
+
 /** Every area minus the areas drawn after it (largest first, see `FLATTENED`). */
 const uncovered = (table: string) => `(
   SELECT a.*, ST_CollectionExtract(ST_Difference(a.geom, coalesce(u.g, ST_GeomFromText('POLYGON EMPTY', 3857))), 3) AS rest
   FROM "${table}" a LEFT JOIN LATERAL (
     SELECT ST_Union(b.geom) AS g FROM "${table}" b
-    WHERE b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
+    WHERE b.class IN (${opaqueValues(table)}) AND b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
   ) u ON true)`
 
 /** How far shadows and glows reach at most (map units). */
