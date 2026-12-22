@@ -48,7 +48,7 @@ struct Look {
     text_op: f32,
     halo: (u8, u8, u8),
     halo_op: f32,
-    /// Buffer (halo) radius in pt, as in QGIS `bufferSize`.
+    /// QGIS `bufferSize` in pt: the width of the buffer pen, so the halo reaches half of it.
     halo_pt: f32,
 }
 
@@ -427,29 +427,37 @@ const WATER: Look = Look {
     halo_op: 0.75,
     halo_pt: 2.0,
 };
-/// Place names. The project says text 215,216,197 on halo 168,168,167, but the reference tiles
-/// read as grey glyphs on a grey halo (box MAE 16.4 vs 17.5 for the project colours), so the
-/// measured colours are used.
-const PLACE: Look = Look {
-    face: Face::Condensed,
-    size_pt: 10.0,
-    text: (168, 168, 167),
-    text_op: 1.0,
-    halo: (168, 168, 167),
-    halo_op: 0.75,
-    halo_pt: 2.0,
+/// Squares; the other places use `PLACE_LARGE`.
+const PLACE: Look = Look { ..HW };
+const PLACE_LARGE: Look = Look {
+    size_pt: 10.8,
+    text: (238, 238, 238),
+    halo_pt: 2.5,
+    ..HW
 };
+/// Refs of lamps, cabinets and trees at the closest zoom.
+const REF: Look = Look {
+    face: Face::Plain,
+    size_pt: 7.5,
+    text: (128, 128, 128),
+    text_op: 1.0,
+    halo: (237, 237, 237),
+    halo_op: 0.75,
+    halo_pt: 2.5,
+};
+const TREE_REF: Look = Look { size_pt: 7.0, text: (80, 45, 22), text_op: 0.75, halo: (189, 219, 189), ..REF };
 const HOUSENUMBER: Look = Look {
     face: Face::Plain,
     size_pt: 7.5,
     text: (183, 183, 183),
     text_op: 1.0,
-    halo: (216, 213, 213),
+    halo: (255, 251, 251),
     halo_op: 0.75,
     halo_pt: 2.5,
 };
 
-const PLACE_A: &[&str] = &["city_block", "farm", "isolated_dwelling", "square"];
+const PLACE_SQUARE: &[&str] = &["square"];
+const PLACE_A: &[&str] = &["city_block", "farm", "isolated_dwelling"];
 const PLACE_B: &[&str] = &["allotments", "hamlet", "islet", "neighbourhood", "quarter"];
 const PLACE_C: &[&str] = &["island", "suburb", "village"];
 const PLACE_D: &[&str] = &["borough", "town"];
@@ -461,15 +469,16 @@ fn sql_in(list: &[&str]) -> String {
     list.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ")
 }
 
-/// Place rules of the QGIS project: (classes, scale min, scale max, polygon must fit the box,
-/// rule has the `$area / @map_scale > 0.75` filter).
-fn place_rules() -> [(&'static [&'static str], f64, f64, bool, bool); 5] {
+/// Place rules of the QGIS project: (classes, look, scale min, scale max, polygon must fit the
+/// box, rule has the `$area / @map_scale > 0.75` filter).
+fn place_rules() -> [(&'static [&'static str], Look, f64, f64, bool, bool); 6] {
     [
-        (PLACE_A, 1000.0, 8000.0, false, true),
-        (PLACE_B, 4000.0, 16000.0, true, false),
-        (PLACE_C, 16000.0, 64000.0, true, false),
-        (PLACE_D, 32000.0, 64000.0, true, false),
-        (PLACE_E, 64000.0, 128000.0, true, false),
+        (PLACE_SQUARE, PLACE, 1000.0, 8000.0, false, true),
+        (PLACE_A, PLACE_LARGE, 1000.0, 8000.0, false, true),
+        (PLACE_B, PLACE_LARGE, 4000.0, 16000.0, true, false),
+        (PLACE_C, PLACE_LARGE, 16000.0, 64000.0, true, false),
+        (PLACE_D, PLACE_LARGE, 64000.0, 128000.0, true, false),
+        (PLACE_E, PLACE_LARGE, 128000.0, 256000.0, true, false),
     ]
 }
 
@@ -491,8 +500,8 @@ pub fn paint(
 
     let params: [&(dyn postgres::types::ToSql + Sync); 4] = [&bounds[0], &bounds[1], &bounds[2], &bounds[3]];
 
-    // street names: label_highway (zoom class 'low' 1:4000–8000, 'high' 1:1000–4000)
-    for (zoom, min, max) in [("low", 4000.0, 8000.0), ("high", 1000.0, 4000.0)] {
+    // street names: label_highway (zoom class 'low' 1:4000–16000, 'high' 1:1000–4000)
+    for (zoom, min, max) in [("low", 4000.0, 16000.0), ("high", 1000.0, 4000.0)] {
         if !in_gate(scale, min, max) {
             continue;
         }
@@ -514,8 +523,8 @@ pub fn paint(
         }
     }
 
-    // waterway names (curved, 1:2000–16000; hidden for short / minor ways at large scales)
-    if in_gate(scale, 2000.0, 16000.0) {
+    // waterway names (curved, 1:2000–32000; hidden for short / minor ways at large scales)
+    if in_gate(scale, 2000.0, 32000.0) {
         let sql = format!(
             "SELECT name, waterway, ST_AsBinary(geom) AS wkb FROM label_waterway WHERE name IS NOT NULL AND geom && {env}"
         );
@@ -580,12 +589,13 @@ pub fn paint(
         }
     }
 
-    // water body names
+    // water body names (above 1:12000 only the large ones)
     if in_gate(scale, 2000.0, 60000.0) {
+        let min_area = if scale > 12000.0 { 300_000 } else { 0 };
         let sql = format!(
             "SELECT name, ST_Area(geom) AS area, ST_AsBinary(geom) AS wkb, \
              ST_AsBinary(CASE WHEN ST_IsValid(geom) AND ST_Contains(geom, ST_Centroid(geom)) THEN ST_Centroid(geom) ELSE ST_PointOnSurface(geom) END) AS anchor \
-             FROM water_body WHERE name IS NOT NULL AND geom && {env}"
+             FROM water_body WHERE name IS NOT NULL AND ST_Area(geom) > {min_area} AND geom && {env}"
         );
         let rows = query_prep(client, prep_cache, timers, &sql, &params)?;
         for row in &rows {
@@ -602,7 +612,7 @@ pub fn paint(
     }
 
     // place names: polygons (squares, quarters …) and nodes, per-rule scale windows
-    for (classes, min, max, fit, area_rule) in place_rules() {
+    for (classes, base, min, max, fit, area_rule) in place_rules() {
         if !in_gate(scale, min, max) {
             continue;
         }
@@ -616,7 +626,7 @@ pub fn paint(
             let Some(wkb) = wkb_of(row, "wkb") else { continue };
             let Ok(geom) = decode_wkb(&wkb) else { continue };
             for p in geometry_points(geom) {
-                let look = if scale < 2000.0 { Look { halo_op: 0.4, ..PLACE } } else { PLACE };
+                let look = if scale < 2000.0 { Look { halo_op: 0.4, text_op: 0.5, ..base } } else { base };
                 c.point(&name, look, 7, (p.x(), p.y()), None);
                 break;
             }
@@ -638,9 +648,9 @@ pub fn paint(
             let Some(anchor) = anchor_of(row, "anchor") else { continue };
             let Ok(geom) = decode_wkb(&wkb) else { continue };
             let look = if scale < 2000.0 {
-                Look { halo_op: 0.4, text_op: 0.5, ..PLACE }
+                Look { halo_op: 0.4, text_op: 0.5, ..base }
             } else {
-                PLACE
+                base
             };
             let fit_poly = if fit {
                 geometry_polygons(geom).into_iter().next().map(|p| PxPoly::from_polygon(extent, &p))
@@ -668,6 +678,54 @@ pub fn paint(
         }
     }
 
+    // refs and hydrant diameters, right of the marker, and bicycle parking capacities, below it: 1:750 and closer
+    if scale <= 750.0 {
+        let sql = format!(
+            "SELECT concat('⌀ ', diameter, E'\\n', ref) AS label, 'hydrant' AS kind, ST_AsBinary(geom) AS wkb \
+             FROM feature_node WHERE class = 'fire_hydrant' AND diameter IS NOT NULL AND geom && {env} \
+             UNION ALL SELECT ref AS label, 'ref' AS kind, ST_AsBinary(geom) AS wkb FROM feature_node \
+             WHERE class IN ('street_cabinet', 'street_lamp', 'water_well') AND ref IS NOT NULL AND geom && {env} \
+             UNION ALL SELECT ref, 'tree', ST_AsBinary(geom) FROM tree \
+             WHERE source = 'osm_feature' AND ref IS NOT NULL AND geom && {env} \
+             UNION ALL SELECT capacity::text || 'x', 'capacity', ST_AsBinary(geom) FROM feature_node \
+             WHERE class IN ('bicycle_parking', 'bicycle_rental', 'small_electric_vehicle_parking') \
+               AND capacity IS NOT NULL AND geom && {env}"
+        );
+        let capacity = Look {
+            size_pt: 8.0,
+            text: (0, 0, 0),
+            halo: (191, 190, 207),
+            halo_pt: (0.3 * s / extent.metres_per_px()) as f32 / PX_PER_PT,
+            ..REF
+        };
+        for row in &query_prep(client, prep_cache, timers, &sql, &params)? {
+            let text: String = row.get("label");
+            let kind: String = row.get("kind");
+            let Some(geom) = wkb_of(row, "wkb").and_then(|w| decode_wkb(&w).ok()) else { continue };
+            let look = match kind.as_str() {
+                "capacity" => capacity,
+                "tree" => TREE_REF,
+                "hydrant" => Look { text: (255, 0, 0), ..REF },
+                _ => REF,
+            };
+            let mpp = extent.metres_per_px();
+            for p in geometry_points(geom) {
+                if kind == "capacity" {
+                    let at = (p.x(), p.y() - f64::from(look.size_px()) * 0.6 * mpp);
+                    c.point(&text, look, 5, at, None);
+                    continue;
+                }
+                let lines: Vec<&str> = text.lines().collect();
+                for (i, line) in lines.iter().enumerate() {
+                    let half = f64::from(advance_px(look.face, line, look.size_px())) / 2.0;
+                    let up = (lines.len() as f64 - 1.0) / 2.0 - i as f64;
+                    let line_height = 1.164 * f64::from(look.size_px()) * mpp;
+                    c.point(line, look, 5, (p.x() + 0.5 * s + half * mpp, p.y() + up * line_height), None);
+                }
+            }
+        }
+    }
+
     if cands.is_empty() {
         return Ok(());
     }
@@ -689,15 +747,17 @@ fn resolve_conflicts(mut cands: Vec<Cand>) -> Vec<Cand> {
     kept
 }
 
+/// The halo goes over the glyphs: that is how the QGIS tiles look (text dimmed to about a
+/// quarter of its contrast).
 fn draw(pixmap: &mut Pixmap, extent: RenderExtent, cands: &[Cand]) {
     let mut defs = String::new();
     let mut texts = String::new();
     for (i, c) in cands.iter().enumerate() {
         let fam = family(c.look.face);
         let size = c.look.size_px();
-        let halo_w = 2.0 * c.look.halo_pt * PX_PER_PT;
+        let halo_w = c.look.halo_pt * PX_PER_PT;
         let style = format!(
-            "font-family=\"{fam}\" font-size=\"{size:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{halo_w:.2}\" stroke-linejoin=\"round\" paint-order=\"stroke\" dominant-baseline=\"central\"",
+            "font-family=\"{fam}\" font-size=\"{size:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{halo_w:.2}\" stroke-linejoin=\"round\" dominant-baseline=\"central\"",
             hex(c.look.text),
             c.look.text_op,
             hex(c.look.halo),
@@ -707,7 +767,7 @@ fn draw(pixmap: &mut Pixmap, extent: RenderExtent, cands: &[Cand]) {
             Shape::Path { d, start } => {
                 defs.push_str(&format!("<path id=\"l{i}\" d=\"{d}\"/>"));
                 texts.push_str(&format!(
-                    "<text {style}><textPath href=\"#l{i}\" startOffset=\"{start:.2}\">{}</textPath></text>",
+                    "<text dy=\"-1.2\" {style}><textPath href=\"#l{i}\" startOffset=\"{start:.2}\">{}</textPath></text>",
                     xml_escape(&c.text)
                 ));
             }
@@ -779,9 +839,9 @@ mod tests {
 
     #[test]
     fn scale_gates_follow_zoom() {
-        // street names: 'low' rule 1:4000–8000 (z17), 'high' 1:1000–4000 (z18, z19)
-        assert!(in_gate(scale_denom(17), 4000.0, 8000.0));
-        assert!(!in_gate(scale_denom(16), 4000.0, 8000.0));
+        // street names: 'low' rule 1:4000–16000 (z16, z17), 'high' 1:1000–4000 (z18, z19)
+        assert!(in_gate(scale_denom(17), 4000.0, 16000.0));
+        assert!(!in_gate(scale_denom(15), 4000.0, 16000.0));
         assert!(in_gate(scale_denom(18), 1000.0, 4000.0));
         assert!(!in_gate(scale_denom(20), 1000.0, 4000.0));
         // house numbers: 1:0–1000 (z20 only)

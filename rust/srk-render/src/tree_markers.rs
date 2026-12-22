@@ -1,110 +1,146 @@
-//! QGIS RasterMarker tree crown images (`style/symbols/trees/*.png`).
+//! QGIS RasterMarker tree crown images (`style/symbols/trees/`, `trees_shadow/`) and other raster markers.
 //!
 //! The catalog keeps a mip chain per leaf type (2×2 box halving) so that a
 //! crown of any on-screen size is sampled from a source at most ~2× larger than
 //! the target. That avoids the speckled, aliased crowns a single 600+ px PNG
 //! produces when stamped down to 6–40 px.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Context, Result};
-use tiny_skia::Pixmap;
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Crown {
+    Broadleaved,
+    Needleleaved,
+    Shrub,
+}
+
+const CROWNS: [(Crown, &str); 3] =
+    [(Crown::Broadleaved, "broadleaved"), (Crown::Needleleaved, "needleleaved"), (Crown::Shrub, "shrub")];
 
 #[derive(Debug)]
 pub struct TreeMarkerCatalog {
-    /// One mip chain per image variant (`broadleaved01.png` … `broadleaved19.png`).
-    broadleaved: Vec<Vec<Pixmap>>,
-    needleleaved: Vec<Vec<Pixmap>>,
-    shrub: Vec<Vec<Pixmap>>,
+    /// Per `Crown`: one mip chain per image variant (`broadleaved01.png` … `broadleaved19.png`).
+    crowns: Vec<Vec<Vec<Pixmap>>>,
+    /// The same variants from `trees_shadow/`.
+    shadows: Vec<Vec<Vec<Pixmap>>>,
 }
 
 impl TreeMarkerCatalog {
     pub fn load() -> Result<Self> {
-        let repo_root = find_repo_root();
-        let broadleaved = load_variants(&repo_root, "broadleaved")?;
-        let needleleaved = load_variants(&repo_root, "needleleaved").unwrap_or_else(|_| broadleaved.clone());
-        let shrub = load_variants(&repo_root, "shrub").unwrap_or_else(|_| broadleaved.clone());
-
-        eprintln!(
-            "tree markers: loaded from {} ({} broadleaved, {} needleleaved, {} shrub variants)",
-            repo_root.display(),
-            broadleaved.len(),
-            needleleaved.len(),
-            shrub.len(),
-        );
-
-        Ok(Self {
-            broadleaved: broadleaved.into_iter().map(mip_chain).collect(),
-            needleleaved: needleleaved.into_iter().map(mip_chain).collect(),
-            shrub: shrub.into_iter().map(mip_chain).collect(),
-        })
+        let root = find_repo_root().join("style/symbols");
+        let load = |dir: &str| -> Result<Vec<Vec<Vec<Pixmap>>>> {
+            CROWNS
+                .iter()
+                .map(|(_, name)| Ok(load_variants(&root.join(dir), name)?.into_iter().map(mip_chain).collect()))
+                .collect()
+        };
+        let out = Self { crowns: load("trees")?, shadows: load("trees_shadow")? };
+        let counts: Vec<usize> = out.crowns.iter().map(Vec::len).collect();
+        eprintln!("tree markers: loaded from {} ({counts:?} variants)", root.display());
+        Ok(out)
     }
 
     /// Procedural stand-in when PNGs are missing (should not happen in normal dev).
     pub fn fallback() -> Self {
         eprintln!("tree markers: procedural fallback (style/symbols/trees/*.png missing)");
-        Self {
-            broadleaved: vec![mip_chain(procedural_crown_marker())],
-            needleleaved: vec![mip_chain(procedural_crown_marker())],
-            shrub: vec![mip_chain(procedural_crown_marker())],
-        }
+        let one = vec![vec![mip_chain(procedural_crown_marker())]; 3];
+        Self { crowns: one.clone(), shadows: one }
     }
 
-    /// Smallest mip whose larger side is at least `min_side_px`, so the final
-    /// draw is a downscale of at most 2× (bilinear stays clean).
-    ///
-    /// QGIS picks the image per feature with `rand(1, N, "tid")`
-    /// (`broadleaved01`–`19`, `needleleaved01`–`06`, `shrub01`–`06`); `variant` is a
-    /// stable per-feature key that stands in for that seeded draw.
-    pub fn sprite_for(
+    pub fn variants(&self, crown: Crown) -> usize {
+        self.crowns[crown as usize].len()
+    }
+
+    /// Draw one crown (or its shadow raster) `size_px` wide, centred at `at` plus `offset`;
+    /// like QGIS, `angle_deg` also turns the offset.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
         &self,
-        leaf_type: Option<&str>,
-        is_shrub: bool,
-        variant: u64,
-        min_side_px: f32,
-    ) -> &Pixmap {
-        let variants = if is_shrub {
-            &self.shrub
-        } else {
-            match leaf_type {
-                Some("needleleaved") => &self.needleleaved,
-                _ => &self.broadleaved,
-            }
-        };
-        let chain = &variants[(variant % variants.len() as u64) as usize];
-        chain
-            .iter()
-            .rev()
-            .find(|pm| pm.width().max(pm.height()) as f32 >= min_side_px)
-            .unwrap_or(&chain[0])
+        pm: &mut Pixmap,
+        crown: Crown,
+        shadow: bool,
+        variant: usize,
+        at: (f32, f32),
+        offset: (f32, f32),
+        size_px: f32,
+        angle_deg: f32,
+        opacity: f32,
+    ) {
+        let set = if shadow { &self.shadows } else { &self.crowns };
+        let variants = &set[crown as usize];
+        draw_raster(pm, &variants[variant % variants.len()], at, offset, size_px, None, angle_deg, opacity);
     }
 }
 
-/// `name01.png`, `name02.png`, … (style since main 05991fe); falls back to the
-/// single `name.png` of older styles.
-fn load_variants(root: &Path, name: &str) -> Result<Vec<Pixmap>> {
+/// QGIS RasterMarker from a mip chain; `height_px` `None` keeps the aspect ratio. Picks the
+/// smallest mip that is at least as large as the target, so bilinear sampling stays clean.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_raster(
+    pm: &mut Pixmap,
+    chain: &[Pixmap],
+    at: (f32, f32),
+    offset: (f32, f32),
+    width_px: f32,
+    height_px: Option<f32>,
+    angle_deg: f32,
+    opacity: f32,
+) {
+    // QGIS scales the image to whole pixels, rounding down.
+    let width_px = width_px.floor();
+    if width_px < 1.0 {
+        return;
+    }
+    let img = chain.iter().rev().find(|p| p.width() as f32 >= width_px).unwrap_or(&chain[0]);
+    let (iw, ih) = (img.width() as f32, img.height() as f32);
+    let height_px = height_px.unwrap_or(width_px * ih / iw);
+    let paint = PixmapPaint { opacity, quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
+    let t = Transform::from_translate(-iw / 2.0, -ih / 2.0)
+        .post_scale(width_px / iw, height_px / ih)
+        .post_translate(offset.0, offset.1)
+        .post_rotate(angle_deg)
+        .post_translate(at.0, at.1);
+    pm.draw_pixmap(0, 0, img.as_ref(), &paint, t, None);
+}
+
+/// `style/symbols/<rel>` as a mip chain, loaded once.
+pub fn style_raster(rel: &'static str) -> Option<Arc<Vec<Pixmap>>> {
+    static CACHE: OnceLock<Mutex<HashMap<&'static str, Option<Arc<Vec<Pixmap>>>>>> = OnceLock::new();
+    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
+    cache
+        .entry(rel)
+        .or_insert_with(|| {
+            let path = find_repo_root().join("style/symbols").join(rel);
+            Pixmap::load_png(path).ok().map(|p| Arc::new(mip_chain(p)))
+        })
+        .clone()
+}
+
+/// `name01.png`, `name02.png`, …
+fn load_variants(dir: &Path, name: &str) -> Result<Vec<Pixmap>> {
     let mut out = Vec::new();
     for i in 1..=99 {
-        let path = marker_path(root, &format!("{name}{i:02}"));
+        let path = dir.join(format!("{name}{i:02}.png"));
         if !path.is_file() {
             break;
         }
         out.push(Pixmap::load_png(&path).with_context(|| format!("load {}", path.display()))?);
     }
-    if out.is_empty() {
-        let path = marker_path(root, name);
-        out.push(Pixmap::load_png(&path).with_context(|| format!("load {}", path.display()))?);
-    }
+    anyhow::ensure!(!out.is_empty(), "no {name}*.png in {}", dir.display());
     Ok(out)
 }
 
 /// Level 0 is the source PNG; each next level halves both sides (2×2 box).
-/// Stops once the larger side is below 16 px.
+/// Stops at 2–3 px.
 fn mip_chain(base: Pixmap) -> Vec<Pixmap> {
     let mut levels = vec![base];
     loop {
         let last = levels.last().expect("non-empty");
-        if last.width().max(last.height()) < 32 {
+        if last.width().max(last.height()) < 4 {
             break;
         }
         let next = halve(last);
@@ -158,10 +194,6 @@ fn find_repo_root() -> PathBuf {
         }
     }
     PathBuf::from(".")
-}
-
-fn marker_path(root: &Path, name: &str) -> PathBuf {
-    root.join("style/symbols/trees").join(format!("{name}.png"))
 }
 
 /// Soft radial disk when PNGs are unavailable.

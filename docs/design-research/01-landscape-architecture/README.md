@@ -43,7 +43,7 @@ Tree legend: [`steps/20-legend-water-names/legend.jpg`](steps/20-legend-water-na
 | Play | sandpits with timber edge, water basins/channels, slides (white chute, ladder rungs), swing frames with seats, seesaws, springers, rotators, white structures with outline (plan cross on playhouses/platforms) |
 | Labels | street names (Avenir Next Medium, spaced caps, z17+), area names (Avenir Next Demi Bold, spaced caps), water names (Avenir Next italic, bank colour, z17+) |
 | Parked cars (variant) | `SRK_CARS=on` (default off), from `street_parking_point` (TILDA parking), z17+ ([step 24](steps/24-parked-cars/), [with/without](steps/24-parked-cars/cars-compare.jpg)): CAD-style plan blocks 4.4 × 1.85 m (vans 4.9 m, bus 11.5 m) rotated by `angle`, near-white fill with a faint tint of the mapped `colour` (desaturated 70 %, mixed 22–28 %), thin outline in the building ink, soft SE shadow; cabin and glass bands from z19; under the tree crowns. Off by default: the plan's subject is the open space, and 13 000 blocks on every kerb compete with it |
-| Roofs | from `roof_shape.sql` (z17+): faint facet tones by NW light, ridge hairlines (`SRK_ROOFS=off` to disable) |
+| Roofs | from `design_roofs.sql` (z17+): faint facet tones by NW light, ridge hairlines (`SRK_ROOFS=off` to disable) |
 
 Variants:
 - `SRK_LA_PALETTE=vivid` — saturated greens of modern competition plans for lawns, beds and crowns (see [step 11](steps/11-vivid-palette-variant/)).

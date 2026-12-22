@@ -111,7 +111,7 @@ impl PitchMarkingCatalog {
         stamp.data_mut().copy_from_slice(rstamp.data());
 
         let mut paint = PixmapPaint::default();
-        paint.opacity = 0.95;
+        paint.opacity = 0.5; // layer opacity
         // QGIS/MapLibre: rotate by direction+90°, stamp centred on the point.
         let t = Transform::from_translate(-(w_px as f32) * 0.5, -(h_px as f32) * 0.5)
             .post_rotate(direction_deg + 90.0)

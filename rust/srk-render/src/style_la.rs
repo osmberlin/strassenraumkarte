@@ -333,7 +333,7 @@ pub fn render(client: &mut Client, prep: &mut PreparedCache, extent: RenderExten
         fill(&mut pm, &path, &paint(hex(col)), None);
         line(&mut pm, &path, &paint(hex(BUILDING_LINE)), &stroke(ctx.m(0.22).clamp(0.7, 1.6)), None);
     }
-    // roof planes from roof_shape.sql (z17+, SRK_ROOFS=off disables): a faint tone per facet,
+    // roof planes from design_roofs.sql (z17+, SRK_ROOFS=off disables): a faint tone per facet,
     // darker on the side facing away from the NW light, and a ridge hairline. Building parts
     // are skipped where a roof mass already shows the planes.
     let roofs = if z >= 17 && !crate::roof_shapes::switched_off() {
@@ -378,8 +378,17 @@ pub fn render(client: &mut Client, prep: &mut PreparedCache, extent: RenderExten
     {
         let mut t: Option<&mut crate::profile::StageTimers> = None;
         let mut layer = Pixmap::new(ctx.extent.width_px, ctx.extent.height_px).expect("pixmap");
-        crate::layers::paint_road_marking_polygon(ctx.client, ctx.prep, &mut layer, ctx.extent, ctx.z, &mut t)?;
-        crate::layers::paint_road_marking_way(ctx.client, ctx.prep, &mut layer, ctx.extent, ctx.z, &mut t)?;
+        let mut cx = crate::qgis::Cx {
+            client: &mut *ctx.client,
+            prep: &mut *ctx.prep,
+            timers: &mut t,
+            extent: ctx.extent,
+            z: ctx.z,
+            present: None,
+            bucket: None,
+        };
+        crate::full_street::road_marking_polygon(&mut cx, &mut layer)?;
+        crate::full_street::road_marking_way(&mut cx, &mut layer)?;
         draw_desaturated(&mut pm, &mut layer, 0.8, 0.85);
     }
 

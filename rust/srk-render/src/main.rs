@@ -8,14 +8,17 @@
 //! `--format png` only for regression harness pixelmatch. Tile math matches
 //! `render/xyz_tiles.py` (ORIGIN_SHIFT, 256 px, EPSG:3857, background `#ededed`).
 
-mod furniture_a;
-mod furniture_batch_b;
+mod full_features;
+mod full_ground;
+mod full_street;
+mod full_top;
 mod labels_full;
 mod layers;
 mod paint;
 mod palette;
 mod pitch_markings;
 mod profile;
+mod qgis;
 mod roof_shapes;
 mod sql_cache;
 mod style_cars;
@@ -24,7 +27,6 @@ mod style_bold_facade;
 mod style_ink;
 mod style_ink_extra;
 mod style_kit;
-mod street_detail;
 mod style_la;
 #[cfg(test)] mod style_tests;
 mod svg_stamps;
@@ -45,7 +47,8 @@ use clap::Parser;
 use postgres::{Client, Config, NoTls};
 use serde::Serialize;
 
-use layers::{render_full_approx, render_highway_area, render_style, LayerPreset, TableCache};
+use layers::{render_full_approx, render_highway_area, render_style, LayerPreset};
+use qgis::TableCache;
 use pitch_markings::PitchMarkingCatalog;
 use profile::{StageProfile, StageTimers};
 use sql_cache::PreparedCache;
@@ -103,7 +106,7 @@ struct Cli {
     #[arg(long)]
     timing_json: bool,
 
-    /// Per-stage timing breakdown (sql/paint/shapeburst/shadow/encode) in timing.json + stderr.
+    /// Per-stage timing breakdown (sql/paint/encode) in timing.json + stderr.
     #[arg(long)]
     profile: bool,
 
@@ -667,8 +670,8 @@ fn main() -> Result<()> {
     );
     if let Some(ref s) = stages {
         eprintln!(
-            "stages: sql_ms={} paint_ms={} shapeburst_ms={} shadow_ms={} encode_ms={}",
-            s.sql_ms, s.paint_ms, s.shapeburst_ms, s.shadow_ms, s.encode_ms
+            "stages: sql_ms={} paint_ms={} encode_ms={}",
+            s.sql_ms, s.paint_ms, s.encode_ms
         );
     }
 

@@ -1,4 +1,4 @@
-//! Design research: roof shapes from `data/processing/sql/roof_shape.sql`.
+//! Design research: roof shapes from `data/processing/sql/design_roofs.sql`.
 //!
 //! Reads three tables (see that file for the sanitising rules):
 //! - `roof_mass`       one roof per connected group of similar buildings (courtyards are holes)

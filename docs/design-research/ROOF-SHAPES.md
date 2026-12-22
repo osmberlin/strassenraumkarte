@@ -4,7 +4,7 @@ Branch `claude/design-roof-shapes-5961f4`. Scope: research, a data probe, and a 
 
 ## 1. Summary
 
-- **Built:** `data/processing/sql/roof_shape.sql` creates three tables from building outlines: `roof_mass` (one roof per group of touching buildings), `roof_facet` (planes with compass aspect) and `roof_shape_line` (ridge, hip, parapet). Hooked into `data_preparation.sh` right after `building.sql`.
+- **Built:** `data/processing/sql/design_roofs.sql` creates three tables from building outlines: `roof_mass` (one roof per group of touching buildings), `roof_facet` (planes with compass aspect) and `roof_shape_line` (ridge, hip, parapet). Hooked into `data_preparation.sh` right after `building.sql`.
 - **Method:** touching outlines of the same roof kind are merged into one mass, the mass is closed and simplified, and hipped roofs come from the **straight skeleton** (SFCGAL `CG_StraightSkeleton`). Gabled roofs are a **centreline split** of the oriented envelope. Flat roofs get a parapet line.
 - **Works:** courtyard blocks (holes) and Gründerzeit rows read as roofs in plan: hips at corners, ridges along the wings, slopes into the courtyard. Tagged pyramids and gables read correctly. No skeleton failures on the Schillerkiez bbox.
 - **Does not (yet):** L-shaped gables are replaced by hips rather than gabled properly; skillions are treated as flat because `roof:direction` is not imported.
@@ -32,7 +32,7 @@ Branch `claude/design-roof-shapes-5961f4`. Scope: research, a data probe, and a 
 
 A straight skeleton of one house in a row gives hip ends on both party walls. Each house gets its own ridge stub, and the ridge stops at every party wall. In a real Berlin row the roof is one continuous mass: the ridge runs along the whole street front, and the party walls are invisible.
 
-The connection step in `roof_shape.sql`:
+The connection step in `design_roofs.sql`:
 
 1. Group outlines by resolved roof kind (section 5). Touching outlines of the same kind form one cluster (`ST_ClusterDBSCAN(geom, 0.01, 1)` as a window function).
 2. `ST_Union` each cluster. Interior party walls disappear; courtyards stay as holes.
@@ -102,7 +102,7 @@ Rendered with `docs/design-research/tools/render_scenes.sh roofs /tmp/roofs`; sc
 
 **Status:** integrated in both styles — ink step 22 (`02-fantasy-ink-map/steps/22-roof-shapes`), LA step 22 (`01-landscape-architecture/steps/22-roof-planes`). Implementation: `load_roofs`, `hatch_in_polygon`, `bearing_to_screen_deg` in `style_kit.rs`; `draw_roof_facets` in `style_ink.rs`; facet tones + ridge hairlines in `style_la.rs`. From z17, `SRK_ROOFS=off` disables, automatic fallback when the tables are missing. Seam checks stay < 0.1 %. Preview of the result: `roof-shapes/integrated-ink-la-schillerpromenade.jpg` (ink without roofs · ink with roofs · LA with roofs).
 
-**Merge note (PR #2):** the roofs branch had built a second, parallel integration of the same data in `roof_shapes.rs`. The merge kept the integration above, so roofs are drawn once, and the unused parallel functions were removed afterwards (they are in git history, commit `f6a8ae6`). From the roofs branch come the newer SQL (sliver merge, L-gable fallback, `valley` class), the pipeline switch `ROOF_SHAPES` and the `--layers roofs` preview. `roof_shapes.rs` now holds only the shared light (`LIGHT_AZIMUTH_DEG`, `lit_factor`, `shadow_dir_px`), the switch `switched_off` and the preview.
+**Merge note (PR #2):** the roofs branch had built a second, parallel integration of the same data in `roof_shapes.rs`. The merge kept the integration above, so roofs are drawn once, and the unused parallel functions were removed afterwards (they are in git history, commit `f6a8ae6`). From the roofs branch come the newer SQL (sliver merge, L-gable fallback, `valley` class), the pipeline switch `DESIGN_ROOFS` and the `--layers roofs` preview. `roof_shapes.rs` now holds only the shared light (`LIGHT_AZIMUTH_DEG`, `lit_factor`, `shadow_dir_px`), the switch `switched_off` and the preview.
 
 Switches:
 
@@ -110,9 +110,9 @@ Switches:
 | --- | --- | --- |
 | Render (`srk-render`, both styles and the preview) | `SRK_ROOFS=off` (or `0`, `false`) | Off: the styles draw exactly as before (ink: per-building hatch and ridge; LA: plain white volume). |
 | Render | (automatic) | Off when the roof tables are missing. |
-| Pipeline (`data/data_preparation.sh`) | `ROOF_SHAPES=false` | Skips `roof_shape.sql`. Default `true`. |
+| Pipeline (`data/data_preparation.sh`) | `DESIGN_ROOFS=false` | Skips `design_roofs.sql`. Default `true`. |
 
-### Edge classes (`roof_shape.sql`, `roof_edge_class`)
+### Edge classes (`design_roofs.sql`, `roof_edge_class`)
 
 - `ridge`: the two facets face ≥ 150° apart.
 - `valley`: both facets drain towards the other's centroid (a concave crease, e.g. the inner corners of a courtyard block).
@@ -127,7 +127,7 @@ Switches:
 
 ```bash
 # DB: the dev container must be running (localhost:5433)
-docker exec -i strassenraumkarte-db-1 psql -U postgres -d strassenraumkarte -X -v ON_ERROR_STOP=1 < data/processing/sql/roof_shape.sql
+docker exec -i strassenraumkarte-db-1 psql -U postgres -d strassenraumkarte -X -v ON_ERROR_STOP=1 < data/processing/sql/design_roofs.sql
 cd rust/srk-render && cargo build --release
 cd ../.. && docs/design-research/tools/render_scenes.sh roofs /tmp/roofs
 ```

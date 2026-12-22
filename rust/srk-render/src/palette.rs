@@ -2,8 +2,6 @@
 //!
 //! Flat SimpleFill / SimpleLine base colours; RasterFill overlays via `textures` + `paint`.
 //! SVG, labels, and full QGIS effect stacks remain deferred.
-//! Landuse colours mirror `vector/src/style/colors.ts` (QGIS categorized). Buildings alone
-//! use `#ffe9e9`; urban fabric classes stay neutral greys.
 
 use tiny_skia::Color;
 
@@ -13,52 +11,40 @@ fn hex(h: &str) -> Color {
     parse_hex_color(h).expect("static palette hex")
 }
 
-/// Neutral greys for urban fabric / unknown landuse — never building pink.
-const LANDUSE_GREY: &str = "#d8dacf";
-const LANDUSE_GREY_COOL: &str = "#dbdde1";
-
-/// Landuse class → fill. Unknown / residential-like → neutral grey (never `#ffe9e9`).
-pub fn fill_for_landuse(class: Option<&str>) -> Color {
-    let Some(c) = class else {
-        return hex(LANDUSE_GREY);
-    };
-    let h = match c {
-        // Greens / parks
-        "park" | "allotments" | "cemetery" => "#dfefce",
-        "grass" | "recreation_ground" | "village_green" | "flowerbed" | "tree_pit"
-        | "greenery" | "dog_park" | "biergarten" | "bbq" => "#d4e3c4",
-        "forest" | "wood" | "trees" | "scrub" | "shrub" | "shrubbery" => "#c4d8af",
-        "meadow" | "heath" | "orchard" | "grassland" | "vineyard" | "plant_nursery"
-        | "greenhouse_horticulture" => "#cedcbf",
-        "playground" | "fitness_station" | "miniature_golf" | "traffic_park" => "#dce6cb",
-        "garden" => "#e3d3b2",
-        "woodchips" => "#e0e4d2",
-        "tundra" => "#a8c399",
-        "mud" => "#dfcfbb",
-
-        // Institutions (warm beige — not building pink)
-        "school" | "college" | "kindergarten" | "community_centre" | "social_facility" => {
-            "#ede6e0"
-        }
-
-        // Urban fabric / paved — greys only (NEVER #ffe9e9)
-        "residential" | "commercial" | "retail" | "industrial" | "garages" | "warehouse"
-        | "construction" | "brownfield" | "farmland" | "farmyard" | "religious" | "hospital"
-        | "clinic" | "government" | "institutional" | "education" | "mixed" | "military"
-        | "railway" | "depot" | "port" | "quarry" | "landfill" | "bare_ground" | "ground"
-        | "basin" | "salt_pond" => LANDUSE_GREY,
-        "parking" | "car_rental" | "fire_station" | "fuel" | "garages_area" => LANDUSE_GREY_COOL,
-        "outdoor_seating" => LANDUSE_GREY, // MapLibre placeholder blue; keep grey here
-
-        // Rock / sand / water-ish
-        "gravel" | "scree" | "shingle" | "bare_rock" | "rock" | "blockfield" => "#dddddd",
-        "sand" | "beach" | "dune" | "shoal" => "#e3e6c0",
-        "swimming_pool" | "reef" => "#cac7ed",
+/// QGIS `landuse` category → fill; `None` for classes without a category (`commercial`,
+/// `industrial`, `construction`, …). `scrub` has its own layers.
+pub fn fill_for_landuse(class: &str) -> Option<Color> {
+    Some(hex(match class {
+        "allotments" | "cemetery" | "park" => "#dfefce",
+        "bare_ground" | "brownfield" | "farmland" | "ground" => "#d8dacf",
+        "bare_rock" | "rock" => "#cecece",
+        "basin" | "salt_pond" => "#e6e6e6",
+        "bbq" | "biergarten" | "dog_park" | "flowerbed" | "grass" | "greenery"
+        | "recreation_ground" | "tree_pit" | "village_green" => "#d4e3c4",
+        "beach" | "dune" | "sand" => "#e3e6c0",
+        "blockfield" => "#dbdbdb",
+        "car_rental" | "fire_station" | "fuel" => "#e8e8e8",
+        "college" | "community_centre" | "kindergarten" | "school" | "social_facility" => "#ede6e0",
+        "fitness_station" | "miniature_golf" | "playground" | "traffic_park" => "#dce6cb",
+        "forest" | "scrub" | "shrub" | "shrubbery" | "trees" | "wood" => "#c4d8af",
+        "garden" => "#cddcbb",
         "glacier" => "#e5e3ed",
-
-        _ => LANDUSE_GREY,
-    };
-    hex(h)
+        "grassland" | "greenhouse_horticulture" | "heath" | "meadow" | "orchard"
+        | "plant_nursery" | "vineyard" => "#cedcbf",
+        "gravel" | "landfill" | "quarry" | "railway" | "scree" | "shingle" => "#dddddd",
+        "mud" => "#dfcfbb",
+        "parking" => "#dbdde1",
+        "reef" | "swimming_pool" => "#cac7ed",
+        "schoolyard" => "#e1e3bd",
+        "shoal" => {
+            let mut c = hex("#e3e6c0");
+            c.set_alpha(0.502);
+            return Some(c);
+        }
+        "tundra" => "#a8c399",
+        "woodchips" => "#e0e4d2",
+        _ => return None,
+    }))
 }
 
 pub fn fill_pitch() -> Color {
@@ -152,225 +138,129 @@ pub fn pitch_marking_svg_stem(sport: Option<&str>, hoops: Option<&str>, dist_lon
     None
 }
 
-pub fn fill_water() -> Color {
-    hex("#cac7ed")
-}
-
 pub fn fill_sandpit() -> Color {
     hex("#e3e6c0")
 }
 
-/// Playground equipment fills (`vector/.../furniture.ts`).
-pub fn fill_playground() -> Color {
-    hex("#d2c8a0")
-}
-
-pub fn stroke_playground() -> Color {
-    hex("#b7916e")
-}
-
-pub fn fill_playground_climbingframe() -> Color {
-    hex("#e77148")
-}
-
-pub fn stroke_playground_climbingframe() -> Color {
-    hex("#232323")
-}
-
-pub fn fill_furniture_pad() -> Color {
-    hex("#bfbecf")
-}
-
-pub fn stroke_fire_hydrant() -> Color {
-    hex("#ff0000")
-}
-
-pub fn stroke_jelbi_ring() -> Color {
-    hex("#f0d722")
-}
-
-pub fn stroke_barrier_fence() -> Color {
-    hex("#505050")
-}
-
-pub fn stroke_barrier_hedge() -> Color {
-    hex("#a7cd9d")
-}
-
-pub fn stroke_barrier_kerb() -> Color {
-    hex("#7e7e7e")
-}
-
-pub fn stroke_barrier_palisade() -> Color {
-    hex("#656565")
-}
-
-pub fn fill_barrier_polygon_hedge() -> Color {
-    hex("#c7d6b8")
-}
-
-pub fn fill_barrier_polygon_planter() -> Color {
-    hex("#c7d6b8")
-}
-
-pub fn fill_barrier_polygon_wall() -> Color {
-    hex("#c0c0c0")
-}
-
-pub fn gate_access_fill(foot: Option<&str>) -> Color {
-    match foot.unwrap_or("").trim() {
-        "no" | "private" => hex("#ff0000"),
-        "yes" => hex("#90ee90"),
-        "permissive" | "destination" | "customers" => hex("#ffff00"),
-        _ => hex("#ffffff"),
-    }
-}
-
-pub fn fill_entrance_parking() -> Color {
-    hex("#20ecdb")
-}
-
-pub fn stroke_entrance_parking() -> Color {
-    let mut c = Color::from_rgba8(35, 0, 119, 128);
-    c.set_alpha(0.5);
-    c
-}
-
-pub fn fill_entrance_generic() -> Color {
-    hex("#dad1d1")
-}
-
-pub fn stroke_waterway() -> Color {
-    hex("#b2abe0")
-}
-
 pub fn fill_building() -> Color {
-    // QGIS building_parts_dissolved_height SimpleFill `#ffe9e9` (no shapeburst).
-    hex("#ffe9e9")
+    hex("#f4e7e5")
 }
 
 /// Road marking line colour (CSS names from PostGIS).
 pub fn road_marking_colour(name: Option<&str>) -> Color {
-    let n = name.unwrap_or("white").trim().to_ascii_lowercase();
-    let h = match n.as_str() {
-        "yellow" => "#ffd52b",
-        "red" => "#e31a1c",
-        "blue" => "#1f78b4",
-        "orange" => "#ff7f00",
-        "black" => "#232323",
-        "green" => "#00c503",
-        _ => "#ffffff", // white / default
-    };
-    hex(h)
+    css_colour(name).unwrap_or(Color::WHITE)
 }
 
-/// CSS / QGIS named colours for `road_marking_polygon.colour` (surface_colour / crossing).
-/// Green special-cased like QGIS (`#00c503`); others follow CSS names.
-pub fn surface_colour(name: Option<&str>) -> Option<Color> {
+/// CSS colour names as Qt knows them (the ones in use), or `#rrggbb`.
+fn css_colour(name: Option<&str>) -> Option<Color> {
     let n = name?.trim().to_ascii_lowercase();
-    if n.is_empty() || n == "no" || n == "none" {
-        return None;
-    }
-    let h = match n.as_str() {
-        "green" => "#00c503",
-        "red" => "#ff0000",
-        "yellow" => "#ffd52b",
-        "blue" => "#1f78b4",
-        "orange" => "#ff7f00",
-        "white" => "#ffffff",
+    Some(hex(match n.as_str() {
         "black" => "#000000",
-        _ if n.starts_with('#') && n.len() == 7 => return parse_hex_color(&n).ok(),
-        _ => return None,
-    };
-    Some(hex(h))
+        "blue" => "#0000ff",
+        "green" => "#008000",
+        "grey" | "gray" => "#808080",
+        "orange" => "#ffa500",
+        "red" => "#ff0000",
+        "white" => "#ffffff",
+        "yellow" => "#ffff00",
+        _ => return parse_hex_color(&n).ok(),
+    }))
 }
 
-#[allow(dead_code)] // QGIS shade fill unused while drawSource is off (shadow-only).
-pub fn fill_building_shade() -> Color {
-    hex("#232323")
-}
-
-pub fn fill_tree_crown() -> Color {
-    // Soft light canopy green (QGIS RasterMarker averages to this when downscaled).
-    hex("#a4c47a")
+/// `road_marking_polygon` surface colours: CSS names, except for the cycleway green.
+pub fn surface_colour(name: Option<&str>) -> Option<Color> {
+    match name {
+        Some("green") => Some(hex("#00c503")),
+        _ => css_colour(name),
+    }
 }
 
 pub fn fill_tree_trunk() -> Color {
     hex("#8d8a63")
 }
 
-pub fn stroke_service() -> Color {
-    hex("#cccccc")
-}
+/// Surface columns of the `highway_area` colour tables; the last entry is the ELSE colour.
+type SurfaceColours = [&'static str; 10];
 
-pub fn stroke_landscape() -> Color {
-    hex("#965220")
-}
+const ROAD: SurfaceColours = [
+    "#d0d0d0", "#a8be96", "#d6c692", "#bea476", "#c4b8a4", "#b7c4ae", "#cdb89a", "#c5c8cc", "#bebeb8", "#a8a8a7",
+];
+const ROAD_CALMED: SurfaceColours = [
+    "#dddddd", "#c1cfb5", "#ded4b3", "#cfbea1", "#d3cbbe", "#cbd3c5", "#d9cbb8", "#d4d5d8", "#cfcfcb", "#c1c1c1",
+];
+const SERVICE: SurfaceColours = [
+    "#e0e0e0", "#c6d3bc", "#e0d7ba", "#d3c4aa", "#d6cfc4", "#cfd6ca", "#dbcfbf", "#d7d8db", "#d3d3cf", "#c6c6c6",
+];
+const CYCLEWAY: SurfaceColours = [
+    "#e3e3e3", "#c6d4c9", "#dcd8c7", "#d0c8ba", "#d3d2d0", "#cdd7d5", "#d8d2cb", "#d4d9e3", "#d0d4da", "#c6cad1",
+];
+/// Rule `footway`: sidewalks, links and crossings.
+const FOOTWAY_LINK: SurfaceColours = [
+    "#f3f3ec", "#e6e9dd", "#edebdc", "#e9e6d8", "#eae9df", "#e8eae0", "#ece9dd", "#eaebe4", "#e9e9e2", "#e6e6df",
+];
+/// Rule `sidewalk`: all other footways and paths.
+const FOOTWAY: SurfaceColours = [
+    "#efefe8", "#dfe5d4", "#eae7d3", "#e5decc", "#e6e3d7", "#e3e6da", "#e8e3d5", "#e6e7e1", "#e5e5dc", "#dfdfd8",
+];
 
-pub fn stroke_tactile() -> Color {
-    hex("#d3d3d3")
-}
-
-/// Path casing: sidewalk/sidepath `#d3d3d3`, footway/informal `#979c90`.
-pub fn stroke_path_casing(class: Option<&str>) -> Color {
-    if matches!(class, Some("sidewalk" | "crossing" | "link")) {
-        hex("#d3d3d3")
-    } else {
-        hex("#979c90")
-    }
-}
-
-pub fn stroke_path(highway: Option<&str>, class: Option<&str>) -> Color {
-    let class = class.unwrap_or("");
-    // QGIS sidewalk / crossing / link → slightly lighter beige.
-    if matches!(class, "sidewalk" | "crossing" | "link") {
-        return hex("#ebedd6");
-    }
-    let h = match highway.unwrap_or("") {
-        "cycleway" => "#d2d1d2",
-        "steps" => "#979c90",
-        "footway" | "path" | "bridleway" => "#e1e3bd",
-        "pedestrian" => "#d7d8c5",
-        _ => "#e1e3bd",
+fn by_surface(table: &SurfaceColours, surface: Option<&str>) -> Color {
+    let i = match surface.unwrap_or("") {
+        "compacted" | "gravel" | "fine_gravel" | "pebblestone" => 0,
+        "grass" => 1,
+        "sand" => 2,
+        "woodchips" => 3,
+        "ground" | "dirt" | "earth" | "unpaved" => 4,
+        "grass_paver" => 5,
+        "wood" => 6,
+        "metal" => 7,
+        "stone" => 8,
+        _ => 9,
     };
-    hex(h)
+    hex(table[i])
 }
 
-/// QGIS rule-based class fills for `highway_area` (SimpleFill base under RasterFill overlay).
-///
-/// Values mirror `audit/tile-regression/HIGHWAY_AREA_RULES.md`. Classes outside
-/// this set are not painted (no ELSE rule in QGIS).
-pub fn fill_for_area_highway(area: Option<&str>) -> Option<Color> {
-    let hex_s = match area? {
-        "footway" | "path" | "steps" | "bridleway" => "#e1e3bd",
-        "pedestrian" => "#d7d8c5",
-        "cycleway" | "service" => "#cccccc",
-        "living_street" => "#bbbbb2",
-        "parking" => "#a8a8a7",
+/// QGIS `highway_area colour` (and `building_passage`): group rule by `area:highway`, colour by
+/// `surface`. A feature can match both footway rules; the later one ends on top.
+pub fn fill_for_area_highway(
+    area: Option<&str>,
+    class: Option<&str>,
+    role: Option<&str>,
+    surface: Option<&str>,
+) -> Option<Color> {
+    let table = match area? {
         "motorway" | "trunk" | "motorway_link" | "trunk_link" | "primary" | "primary_link"
         | "secondary" | "secondary_link" | "tertiary" | "tertiary_link" | "residential"
         | "unclassified" | "road" | "bus_guideway" | "bus_bay" | "turning_circle"
-        | "turning_loop" => "#a8a8a7",
+        | "turning_loop" | "parking" => &ROAD,
+        "living_street" | "pedestrian" => &ROAD_CALMED,
+        "service" | "busway" | "escape" | "raceway" | "shoulder" | "track" => &SERVICE,
+        "cycleway" => &CYCLEWAY,
+        "footway" | "path" | "steps" => {
+            let link = matches!(class, Some("sidewalk" | "link" | "crossing"));
+            if link && role == Some("crossing") {
+                &FOOTWAY_LINK
+            } else {
+                &FOOTWAY
+            }
+        }
+        "bridleway" | "corridor" | "via_ferrata" => &FOOTWAY,
         _ => return None,
     };
-    Some(hex(hex_s))
+    Some(by_surface(table, surface))
 }
 
-/// Union of QGIS class-fill `area:highway` filters (SQL `IN` list).
-pub const AREA_HIGHWAY_PAINTED: &str = "(\
-  'footway','path','steps','bridleway',\
-  'pedestrian','cycleway','service','parking','living_street',\
-  'primary','primary_link','secondary','secondary_link',\
-  'tertiary','tertiary_link','residential','unclassified','road',\
-  'bus_guideway','bus_bay','turning_circle','turning_loop',\
-  'motorway','trunk','motorway_link','trunk_link'\
-)";
+/// Colour of the soft edge around unpaved tracks and paths (`highway_area lineburst`).
+pub fn fill_for_soft_edge(surface: Option<&str>) -> Color {
+    by_surface(&SERVICE, surface)
+}
 
 /// How QGIS evaluates a RasterFill `angle` data-defined property.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureAngle {
     /// Fixed 0° (or `rand(0, 360)` in the project: not reproducible per feature, drawn unrotated).
     Zero,
+    /// Fixed angle in degrees.
+    Fixed(i32),
     /// `"direction"` attribute; NULL falls back to the RasterFill default (0°).
     Direction,
     /// `"direction" + 45` (paving stones); NULL falls back to 0°.
@@ -387,9 +277,10 @@ pub struct TextureRule {
     pub alpha: f32,
     /// Ground metres per texture repeat (`MapUnit × @mercator_scale`); `None` → native texture pixels.
     pub width_m: Option<f64>,
+    /// `width_m` is in Web Mercator map units (no `@mercator_scale`).
+    pub map_units: bool,
     pub angle: TextureAngle,
-    /// Multiply composite (`highway_area` drawSource blend 13; `landuse surface` / `pitch surface`
-    /// layer blend 6). Class overlays on `landuse` are Normal.
+    /// Multiply composite (`landuse surface` / `pitch surface`, layer blend 6); else Normal.
     pub multiply: bool,
 }
 
@@ -398,74 +289,65 @@ impl TextureRule {
     pub fn angle_deg(self, direction: Option<f64>) -> f64 {
         match self.angle {
             TextureAngle::Zero => 0.0,
+            TextureAngle::Fixed(a) => f64::from(a),
             TextureAngle::Direction => direction.unwrap_or(0.0),
             TextureAngle::DirectionPlus45 => direction.map(|d| d + 45.0).unwrap_or(0.0),
         }
     }
 }
 
-/// `"sett:length"` → ground width of the sett texture (QGIS `CASE` expression).
-pub fn sett_width_m(sett_length: Option<&str>) -> f64 {
-    match sett_length {
-        Some("5 cm") => 6.0,
-        Some("10 cm") => 8.5,
-        _ => 11.0,
-    }
+/// `highway_area texture` overlays (Normal blend, rotated by `direction`).
+pub fn highway_surface_rule(surface: &str, sett_length_m: Option<f64>) -> Option<TextureRule> {
+    let (id, alpha, width_m, map_units) = match surface {
+        "asphalt" => ("asphalt", 0.04, Some(5.0), false),
+        "paved" => ("asphalt", 0.03, Some(6.0), false),
+        "sett" | "cobblestone" | "unhewn_cobblestone" => {
+            let near = |v: f64| sett_length_m.is_some_and(|l| (l - v).abs() < 1e-4);
+            let w = if near(0.05) { 6.0 } else if near(0.1) { 8.5 } else { 11.0 };
+            ("sett", 0.08, Some(w), false)
+        }
+        "paving_stones" | "brick" => ("paving_stones", 0.10, Some(2.0), false),
+        "concrete" | "concrete:lanes" | "concrete:plates" | "stone" => ("concrete", 0.18, Some(3.0), false),
+        "woodchips" => ("woodchips", 0.12, Some(8.0), false),
+        "compacted" | "fine_gravel" => ("gravel", 0.12, Some(8.0), true),
+        "gravel" | "pebblestone" => ("gravel", 0.12, Some(16.0), true),
+        "grass" => ("grass", 0.10, None, false),
+        "sand" => ("sand", 0.10, None, false),
+        "ground" | "dirt" | "earth" | "unpaved" => ("sand", 0.08, None, false),
+        "grass_paver" => ("concrete", 0.12, None, false),
+        _ => return None,
+    };
+    Some(TextureRule { id, alpha, width_m, map_units, angle: TextureAngle::Direction, multiply: false })
 }
 
-/// `highway_area` surface overlays (Multiply, drawSource blend 13).
-pub fn highway_surface_rule(surface: &str, sett_length: Option<&str>) -> Option<TextureRule> {
-    Some(match surface {
-        "concrete" | "concrete:plates" => TextureRule {
-            id: "surface/concrete",
-            alpha: 0.35,
-            width_m: Some(3.0),
-            angle: TextureAngle::Zero,
-            multiply: true,
-        },
-        "paving_stones" => TextureRule {
-            id: "surface/paving_stones",
-            alpha: 0.10,
-            width_m: Some(4.5),
-            angle: TextureAngle::DirectionPlus45,
-            multiply: true,
-        },
-        "sett" => TextureRule {
-            id: "surface/sett",
-            alpha: 0.12,
-            width_m: Some(sett_width_m(sett_length)),
-            angle: TextureAngle::Direction,
-            multiply: true,
-        },
-        "asphalt" => TextureRule {
-            id: "surface/asphalt",
-            alpha: 0.06,
-            width_m: Some(6.0),
-            angle: TextureAngle::Zero,
-            multiply: true,
-        },
-        _ => return None,
-    })
+/// `platform texture`: the highway table with a stronger asphalt.
+pub fn platform_surface_rule(surface: &str) -> Option<TextureRule> {
+    let mut rule = highway_surface_rule(surface, None)?;
+    rule.angle = TextureAngle::Zero;
+    if surface == "asphalt" {
+        (rule.alpha, rule.width_m) = (0.06, Some(6.0));
+    }
+    Some(rule)
 }
 
 /// `landuse surface` (layer blend Multiply). `pitch surface` shares this table.
-pub fn landuse_surface_rule(surface: &str, sett_length: Option<&str>) -> Option<TextureRule> {
+pub fn landuse_surface_rule(surface: &str) -> Option<TextureRule> {
     let (id, alpha, width_m, angle) = match surface {
         "artificial_turf" | "asphalt" | "rubber" | "rubbercrumb" | "tartan" => {
-            ("surface/asphalt", 0.06, Some(6.0), TextureAngle::Zero)
+            ("asphalt", 0.06, Some(6.0), TextureAngle::Zero)
         }
         "clay" | "compacted" | "dirt" | "earth" | "fine_gravel" | "ground" | "gravel" | "sand" => {
             ("sand", 0.08, None, TextureAngle::Zero)
         }
-        "concrete" | "concrete:plates" => ("surface/concrete", 0.15, Some(3.0), TextureAngle::Zero),
+        "concrete" | "concrete:plates" => ("concrete", 0.15, Some(3.0), TextureAngle::Zero),
         "grass" => ("grass", 0.06, None, TextureAngle::Zero),
         "paving_stones" => (
-            "surface/paving_stones",
+            "paving_stones",
             0.07,
             Some(4.5),
             TextureAngle::DirectionPlus45,
         ),
-        "sett" => ("surface/sett", 0.12, Some(sett_width_m(sett_length)), TextureAngle::Zero),
+        "sett" => ("sett", 0.12, Some(11.0), TextureAngle::Zero),
         "woodchips" => ("woodchips", 0.10, Some(8.0), TextureAngle::Zero),
         _ => return None,
     };
@@ -473,14 +355,15 @@ pub fn landuse_surface_rule(surface: &str, sett_length: Option<&str>) -> Option<
         id,
         alpha,
         width_m,
+        map_units: false,
         angle,
         multiply: true,
     })
 }
 
 /// `pitch surface` uses the same surface table as `landuse surface`.
-pub fn pitch_surface_rule(surface: &str, sett_length: Option<&str>) -> Option<TextureRule> {
-    landuse_surface_rule(surface, sett_length)
+pub fn pitch_surface_rule(surface: &str) -> Option<TextureRule> {
+    landuse_surface_rule(surface)
 }
 
 const fn class_overlay(id: &'static str, alpha: f32, width_m: Option<f64>) -> TextureRule {
@@ -488,6 +371,7 @@ const fn class_overlay(id: &'static str, alpha: f32, width_m: Option<f64>) -> Te
         id,
         alpha,
         width_m,
+        map_units: false,
         angle: TextureAngle::Zero,
         multiply: false,
     }
@@ -499,6 +383,7 @@ const CLASS_GRAVEL_008: TextureRule = class_overlay("gravel", 0.08, None);
 const CLASS_GRAVEL_008_W65: TextureRule = class_overlay("gravel", 0.08, Some(65.0));
 const CLASS_SAND_008: TextureRule = class_overlay("sand", 0.08, None);
 const CLASS_WOODCHIPS_010: TextureRule = class_overlay("woodchips", 0.10, Some(8.0));
+const CLASS_GARDEN_080: TextureRule = class_overlay("garden", 0.80, Some(20.0));
 const CLASS_FLOWERBED_025: TextureRule = class_overlay("flowerbed", 0.25, Some(10.0));
 const CLASS_WATER_020: TextureRule = class_overlay("water", 0.20, Some(30.0));
 const CLASS_WETLAND_015: TextureRule = class_overlay("wetland", 0.15, Some(30.0));
@@ -506,14 +391,15 @@ const CLASS_WETLAND_015: TextureRule = class_overlay("wetland", 0.15, Some(30.0)
 /// `landuse` class RasterFill overlays (Normal blend), drawn above the class SimpleFill.
 pub fn landuse_class_rules(class: &str) -> &'static [TextureRule] {
     match class {
-        "allotments" | "bbq" | "biergarten" | "cemetery" | "dog_park" | "garden" | "grass"
+        "allotments" | "bbq" | "biergarten" | "cemetery" | "dog_park" | "grass"
         | "greenery" | "park" | "recreation_ground" | "tree_pit" | "village_green" => {
             &[CLASS_GRASS_006]
         }
+        "garden" => &[CLASS_GARDEN_080],
         "flowerbed" => &[CLASS_GRASS_006, CLASS_FLOWERBED_025],
         "forest" | "grassland" | "heath" | "meadow" | "orchard" | "plant_nursery" | "scrub"
         | "shrub" | "shrubbery" | "trees" | "tundra" | "vineyard" | "wood" => &[CLASS_GRASS_009],
-        "bare_rock" | "landfill" | "quarry" | "railway" | "rock" | "scree" => &[CLASS_GRAVEL_008],
+        "bare_rock" | "gravel" | "landfill" | "quarry" | "railway" | "rock" | "scree" => &[CLASS_GRAVEL_008],
         "blockfield" | "shingle" => &[CLASS_GRAVEL_008_W65],
         "basin" | "beach" | "dune" | "sand" | "salt_pond" => &[CLASS_SAND_008],
         "woodchips" => &[CLASS_WOODCHIPS_010],

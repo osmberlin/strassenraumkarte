@@ -6,7 +6,7 @@ Rust XYZ tile renderer for the Straßenraumkarte evaluation.
 
 | Preset | Purpose |
 | --- | --- |
-| `full-approx` (**default**) | Paint stack: landuse → pitch → water → waterway → path/service → highway_area → buildings (SE drop-shadow) → trees (soft crowns). No labels, SVG, or full QGIS effect stacks. |
+| `full-approx` (**default**) | Port of `style/strassenraumkarte.qgz`: every QGIS layer, stacked per OSM `layer` bucket in the project order, with textures, SVG markers, shadows and labels. |
 | `highway_area` | Isolate: SimpleFill class rules only (parity smoke vs QGIS `--layers highway_area`). |
 | `la` | Design research: landscape-architecture plan ([`style_la.rs`](src/style_la.rs)). Env: `SRK_LA_PALETTE=vivid`. |
 | `ink` | Design research: fantasy-book ink map ([`style_ink.rs`](src/style_ink.rs)). Env: `SRK_ACCENT=playground\|bench\|tree\|none`, `SRK_INK_OBLIQUE=freestanding`, `SRK_INK_PAPER=white`. |

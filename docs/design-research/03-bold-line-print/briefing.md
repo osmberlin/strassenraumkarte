@@ -114,7 +114,7 @@ Table names as used by the 01/02 renderers.
 | `building` outlines | heavy outline `1.5 W` around the mass; party walls as `F` ticks (a) or full-height `F` lines on the facade (b) |
 | `building:part` (in `building`, `building_parts`) | (a) inner `F` lines; (b) height steps in the eave line |
 | `building:levels`, `height` (93 % coverage on outlines) | (b) number of storeys = rows of windows; fallback `height / 3.2`, then 5 |
-| `roof_mass`, `roof_facet`, `roof_shape_line` (`roof_shape.sql`) | (a) facet stripes by aspect, ridge in `W`, hips/valleys in `W`; (b) facet polygons are the clip regions of the folded facades, the mitre lines are the hip/valley edges |
+| `roof_mass`, `roof_facet`, `roof_shape_line` (`design_roofs.sql`) | (a) facet stripes by aspect, ridge in `W`, hips/valleys in `W`; (b) facet polygons are the clip regions of the folded facades, the mitre lines are the hip/valley edges |
 | landmarks (`amenity=place_of_worship`, `building=church\|school\|townhall`) | upright elevation icon: spire, bell turret, clock; one per building |
 | `highway_area` carriageways | two kerb lines in `W`, paper inside; centre line broken in `F` |
 | sidewalks / footways | paper between kerb and building line; joint ticks in `F` at z19+ |

@@ -3,27 +3,15 @@
 //!
 //! v1 limits (documented in `audit/tile-regression/STYLE_ITERATE_GAPS.md`):
 //! - MapUnit widths scale with zoom; sprite PNGs are baked @ z18 ground width.
-//! - No per-feature rotation (`direction` / sett:length).
 //! - Map-anchored repeat (Web Mercator phase); QGIS viewport phase may differ on metatile refs.
 //! - Class/surface overlays only; no effect stacks on textures.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use tiny_skia::{IntRect, Pixmap};
-
-/// QGIS RasterFill MapUnit widths (`vector/scripts/build-sprite.ts`).
-const TEXTURE_WIDTH_M: &[(&str, f64)] = &[
-    ("surface/sett", 11.0),
-    ("surface/paving_stones", 4.5),
-    ("surface/concrete", 3.0),
-    ("surface/asphalt", 6.0),
-    ("wetland", 30.0),
-    ("water", 35.0),
-    ("woodchips", 8.0),
-    ("flowerbed", 10.0),
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureSource {
@@ -36,9 +24,59 @@ pub enum TextureSource {
 pub struct Texture {
     pub id: &'static str,
     pub pixmap: Pixmap,
-    /// `Some` → ground width in metres (scale with zoom); `None` → native pixel tile.
-    pub width_m: Option<f64>,
     pub source: TextureSource,
+    /// Downscaled copies by pixel width.
+    scaled: Mutex<HashMap<u32, Arc<Pixmap>>>,
+}
+
+impl Texture {
+    /// The image `width` pixels wide (area average, as QGIS caches it); never enlarged.
+    pub fn scaled_to(&self, width: u32) -> Arc<Pixmap> {
+        let width = width.clamp(1, self.pixmap.width());
+        let mut cache = self.scaled.lock().unwrap_or_else(|e| e.into_inner());
+        cache.entry(width).or_insert_with(|| Arc::new(downscale(&self.pixmap, width))).clone()
+    }
+}
+
+/// Area-average resize of premultiplied pixels, keeping the aspect ratio.
+fn downscale(src: &Pixmap, width: u32) -> Pixmap {
+    let (sw, sh) = (src.width() as usize, src.height() as usize);
+    let w = width as usize;
+    let h = ((sh * w) as f64 / sw as f64).round().max(1.0) as usize;
+    if w == sw {
+        return src.clone();
+    }
+    // Per target pixel: source range with fractional weights at both ends.
+    let spans = |n: usize, m: usize| -> Vec<Vec<(usize, f32)>> {
+        let k = n as f64 / m as f64;
+        (0..m)
+            .map(|i| {
+                let (a, b) = (i as f64 * k, (i + 1) as f64 * k);
+                (a.floor() as usize..(b.ceil() as usize).min(n))
+                    .map(|j| (j, ((b.min((j + 1) as f64) - a.max(j as f64)) / k) as f32))
+                    .collect()
+            })
+            .collect()
+    };
+    let (xs, ys) = (spans(sw, w), spans(sh, h));
+    let mut rows = vec![0f32; sh * w * 4];
+    for y in 0..sh {
+        for (x, span) in xs.iter().enumerate() {
+            for (j, f) in span {
+                for c in 0..4 {
+                    rows[(y * w + x) * 4 + c] += f32::from(src.data()[(y * sw + j) * 4 + c]) * f;
+                }
+            }
+        }
+    }
+    let mut out = Pixmap::new(w as u32, h as u32).expect("texture alloc");
+    for (y, span) in ys.iter().enumerate() {
+        for x in 0..w * 4 {
+            let v: f32 = span.iter().map(|(j, f)| rows[j * w * 4 + x] * f).sum();
+            out.data_mut()[y * w * 4 + x] = v.round() as u8;
+        }
+    }
+    out
 }
 
 #[derive(Debug)]
@@ -100,46 +138,39 @@ impl TextureCatalog {
         id: &str,
         sprite: Option<&(Pixmap, SpriteLayout)>,
     ) -> Result<Texture> {
-        let width_m = TEXTURE_WIDTH_M
-            .iter()
-            .find(|(k, _)| *k == id)
-            .map(|(_, w)| *w);
-
-        if let Some(mut pm) = load_from_file(&self.repo_root, id) {
-            soften_texture(&mut pm, id);
+        if let Some(pm) = load_from_file(&self.repo_root, id) {
             return Ok(Texture {
                 id: leak_str(id),
                 pixmap: pm,
-                width_m,
                 source: TextureSource::File,
+                scaled: Default::default(),
             });
         }
         if let Some((sheet, layout)) = sprite {
-            if let Some(mut pm) = crop_sprite(sheet, layout, id) {
-                soften_texture(&mut pm, id);
-                return Ok(Texture {
+            if let Some(pm) = crop_sprite(sheet, layout, id) {
+                    return Ok(Texture {
                     id: leak_str(id),
                     pixmap: pm,
-                    width_m,
                     source: TextureSource::Sprite,
+                    scaled: Default::default(),
                 });
             }
         }
         Ok(Texture {
             id: leak_str(id),
             pixmap: procedural_texture(id),
-            width_m,
             source: TextureSource::Procedural,
+            scaled: Default::default(),
         })
     }
 }
 
 /// Textures needed for highway_area + landuse surface/class overlays (v1).
 const TEXTURE_IDS: &[&str] = &[
-    "surface/asphalt",
-    "surface/concrete",
-    "surface/paving_stones",
-    "surface/sett",
+    "asphalt",
+    "concrete",
+    "paving_stones",
+    "sett",
     "grass",
     "gravel",
     "sand",
@@ -147,6 +178,7 @@ const TEXTURE_IDS: &[&str] = &[
     "water",
     "wetland",
     "flowerbed",
+    "garden",
 ];
 
 fn leak_str(s: &str) -> &'static str {
@@ -170,80 +202,12 @@ fn find_repo_root() -> PathBuf {
 }
 
 fn texture_file_path(root: &Path, id: &str) -> PathBuf {
-    if id.contains('/') {
-        root.join("style/textures").join(format!("{id}.png"))
-    } else {
-        root.join("style/textures").join(format!("{id}.png"))
-    }
+    root.join("style/textures").join(format!("{id}.png"))
 }
 
 fn load_from_file(root: &Path, id: &str) -> Option<Pixmap> {
     let path = texture_file_path(root, id);
     Pixmap::load_png(&path).ok()
-}
-
-/// Light blur on high-contrast textures so MapUnit downscale matches Qt softness
-/// and Bicubic/Bilinear edge ringing ("Blitzer") stays low.
-fn soften_texture(pm: &mut Pixmap, id: &str) {
-    let (radius, passes) = match id {
-        // Asphalt is ~39% dark texels — needs stronger pre-blur than sett.
-        "surface/asphalt" => (3u32, 3u32),
-        "surface/sett" => (2u32, 2u32),
-        "surface/paving_stones" | "gravel" | "grass" => (1u32, 2u32),
-        _ => return,
-    };
-    let w = pm.width() as usize;
-    let h = pm.height() as usize;
-    let mut buf = pm.data().to_vec();
-    let mut tmp = vec![0u8; buf.len()];
-    for _ in 0..passes {
-        box_blur_h_tex(&buf, &mut tmp, w, h, radius);
-        box_blur_v_tex(&tmp, &mut buf, w, h, radius);
-    }
-    pm.data_mut().copy_from_slice(&buf);
-}
-
-fn box_blur_h_tex(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: u32) {
-    let r = radius as i32;
-    let diam = 2 * r + 1;
-    for y in 0..h {
-        let row = y * w;
-        for c in 0..4 {
-            let mut sum: i32 = 0;
-            for kx in -r..=r {
-                let x = kx.clamp(0, w as i32 - 1) as usize;
-                sum += i32::from(src[(row + x) * 4 + c]);
-            }
-            for x in 0..w {
-                dst[(row + x) * 4 + c] = ((sum + diam / 2) / diam) as u8;
-                let leave = (x as i32 - r).clamp(0, w as i32 - 1) as usize;
-                let enter = (x as i32 + r + 1).clamp(0, w as i32 - 1) as usize;
-                sum += i32::from(src[(row + enter) * 4 + c]);
-                sum -= i32::from(src[(row + leave) * 4 + c]);
-            }
-        }
-    }
-}
-
-fn box_blur_v_tex(src: &[u8], dst: &mut [u8], w: usize, h: usize, radius: u32) {
-    let r = radius as i32;
-    let diam = 2 * r + 1;
-    for x in 0..w {
-        for c in 0..4 {
-            let mut sum: i32 = 0;
-            for ky in -r..=r {
-                let y = ky.clamp(0, h as i32 - 1) as usize;
-                sum += i32::from(src[(y * w + x) * 4 + c]);
-            }
-            for y in 0..h {
-                dst[(y * w + x) * 4 + c] = ((sum + diam / 2) / diam) as u8;
-                let leave = (y as i32 - r).clamp(0, h as i32 - 1) as usize;
-                let enter = (y as i32 + r + 1).clamp(0, h as i32 - 1) as usize;
-                sum += i32::from(src[(enter * w + x) * 4 + c]);
-                sum -= i32::from(src[(leave * w + x) * 4 + c]);
-            }
-        }
-    }
 }
 
 type SpriteLayout = HashMap<String, SpriteRect>;
@@ -299,16 +263,16 @@ fn procedural_pixel(id: &str, x: u32, y: u32, _w: u32, _h: u32) -> (u8, u8, u8, 
         v ^ (v >> 16)
     };
     match id {
-        "surface/asphalt" => {
+        "asphalt" => {
             let n = hash(x, y) % 28;
             let g = 155u8.saturating_add(n as u8);
             (g, g, g.saturating_sub(2), 220)
         }
-        "surface/concrete" => {
+        "concrete" => {
             let g = 178u8.saturating_add((hash(x / 2, y / 2) % 12) as u8);
             (g, g, g, 200)
         }
-        "surface/paving_stones" => {
+        "paving_stones" => {
             let cell = 12u32;
             let cx = x / cell;
             let cy = y / cell;
@@ -320,7 +284,7 @@ fn procedural_pixel(id: &str, x: u32, y: u32, _w: u32, _h: u32) -> (u8, u8, u8, 
                 (v, v, v.saturating_sub(3), 200)
             }
         }
-        "surface/sett" => {
+        "sett" => {
             let cell = 10u32;
             let cx = x / cell;
             let cy = y / cell;

@@ -8,8 +8,6 @@ use std::time::{Duration, Instant};
 pub struct StageTimers {
     pub sql_ms: u64,
     pub paint_ms: u64,
-    pub shapeburst_ms: u64,
-    pub shadow_ms: u64,
     pub encode_ms: u64,
 }
 
@@ -17,8 +15,6 @@ impl StageTimers {
     pub fn merge(&mut self, other: &StageTimers) {
         self.sql_ms += other.sql_ms;
         self.paint_ms += other.paint_ms;
-        self.shapeburst_ms += other.shapeburst_ms;
-        self.shadow_ms += other.shadow_ms;
         self.encode_ms += other.encode_ms;
     }
 
@@ -40,8 +36,6 @@ where
             match slot {
                 StageSlot::Sql => t.sql_ms += ms,
                 StageSlot::Paint => t.paint_ms += ms,
-                StageSlot::Shapeburst => t.shapeburst_ms += ms,
-                StageSlot::Shadow => t.shadow_ms += ms,
                 StageSlot::Encode => t.encode_ms += ms,
             }
             out
@@ -54,8 +48,6 @@ where
 pub enum StageSlot {
     Sql,
     Paint,
-    Shapeburst,
-    Shadow,
     Encode,
 }
 
@@ -64,8 +56,6 @@ pub enum StageSlot {
 pub struct StageProfile {
     pub sql_ms: u64,
     pub paint_ms: u64,
-    pub shapeburst_ms: u64,
-    pub shadow_ms: u64,
     pub encode_ms: u64,
 }
 
@@ -74,8 +64,6 @@ impl From<StageTimers> for StageProfile {
         Self {
             sql_ms: t.sql_ms,
             paint_ms: t.paint_ms,
-            shapeburst_ms: t.shapeburst_ms,
-            shadow_ms: t.shadow_ms,
             encode_ms: t.encode_ms,
         }
     }

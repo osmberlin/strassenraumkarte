@@ -985,7 +985,7 @@ pub fn hatch_in_polygon(ctx: &Ctx, rings: &[Vec<(f32, f32)>], spacing_px: f32, a
     pb.finish()
 }
 
-/// Roof data from `roof_shape.sql` for the current extent (empty when the tables don't exist).
+/// Roof data from `design_roofs.sql` for the current extent (empty when the tables don't exist).
 pub struct RoofData {
     /// (rings in px, aspect bearing, member osm ids)
     pub facets: Vec<(Vec<Vec<(f32, f32)>>, f64, Vec<i64>)>,
