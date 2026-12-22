@@ -103,6 +103,15 @@ export const FLATTENED = new Set(['landuse'])
 export const topLayer = (table: string) => `${table}_top`
 /** Source layer with the parts of areas that cover the shadow or glow of an area drawn before them. */
 export const overLayer = (table: string) => `${table}_over`
+/**
+ * MapLibre draws the hairlines of a layer after all its fills, so the outline of a covered area
+ * would show on top of the area that hides it. Areas with hairlines come from `<table>_shown`:
+ * every area without the parts that later areas cover (`order` = drawing order, first drawn is largest).
+ */
+export const HAIRLINED: Record<string, { order: string }> = {
+  highway_area: { order: 'coalesce(#.hierarchy, 1e9), -#.tid' },
+}
+export const shownLayer = (table: string) => `${table}_shown`
 /** Rules of a flattened table that paint outside their area. */
 export const spreadingRules = (t: QgisTemplate) =>
   t.renderer!.rules.filter((r) => r.symbol.layers.some((l) => l.effects?.some((x) => x.type === 'dropShadow' || x.type === 'outerGlow')))
@@ -514,7 +523,8 @@ class Compiler {
         const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(kind(g)) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
           const spreads = ['glow', 'cover'].includes(kind(g)) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
-          const sourceLayer = g[0]!.fixed.source ?? (flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source)
+          const cut = HAIRLINED[source] && g[0]!.fixed.paint?.['fill-antialias'] === true ? shownLayer(source) : undefined
+          const sourceLayer = g[0]!.fixed.source ?? cut ?? (flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source)
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
           const filter = all([bucketFilter, tableFilter, any(when)])

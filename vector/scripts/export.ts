@@ -18,7 +18,7 @@ import { SQL } from 'bun'
 import { LABEL_LAYERS } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, overLayer, spreadingRules, topLayer, type DataFacts, type OriginColumn,
+  compileQgisStyle, FLATTENED, HAIRLINED, shownLayer, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, overLayer, spreadingRules, topLayer, type DataFacts, type OriginColumn,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
@@ -114,6 +114,18 @@ const uncovered = (table: string) => `(
     SELECT ST_Union(b.geom) AS g FROM "${table}" b
     WHERE b.class IN (${opaqueValues(table)}) AND b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
   ) u ON true)`
+
+/** See `HAIRLINED`; areas on different `layer`s are drawn in separate steps. */
+const shown = (table: string, order: string) => {
+  const by = (t: string) => `(${order.replaceAll('#', t)})`
+  const valid = (t: string) => `CASE WHEN ST_IsValid(${t}.geom) THEN ${t}.geom ELSE ST_CollectionExtract(ST_MakeValid(${t}.geom), 3) END`
+  return `(
+  SELECT a.*, CASE WHEN u.g IS NULL THEN a.geom ELSE ST_CollectionExtract(ST_Difference(${valid('a')}, u.g), 3) END AS rest
+  FROM "${table}" a LEFT JOIN LATERAL (
+    SELECT ST_Union(${valid('b')}) AS g FROM "${table}" b
+    WHERE b.geom && a.geom AND coalesce(b.layer::text, '0') = coalesce(a.layer::text, '0') AND ${by('b')} < ${by('a')}
+  ) u ON true)`
+}
 
 /** How far shadows and glows reach at most (map units). */
 const REACH = 4
@@ -563,6 +575,12 @@ async function main() {
         for (const row of await load(table, covering(table, attr, values), 'part')) {
           write(overLayer(table), Object.fromEntries([...columns].filter((c) => row.props[c] != null && !(c === 'layer' && Number(row.props[c]) === 0)).map((c) => [c, row.props[c]])), row.geom)
         }
+      }
+    }
+    if (HAIRLINED[table]) {
+      for (const row of orderRows(uses[0]!, await load(table, shown(table, HAIRLINED[table].order), 'rest'))) {
+        const props = Object.fromEntries([...columns].filter((c) => row.props[c] != null && !(c === 'layer' && Number(row.props[c]) === 0)).map((c) => [c, row.props[c]]))
+        write(shownLayer(table), props, row.geom)
       }
     }
     const byId = new Map(rows.map((r) => [r.props.tid, r]))
