@@ -4,9 +4,11 @@
 #   ./data_preparation.sh [--data <url|path>] [--bbox xmin,ymin,xmax,ymax]
 #                         [--crs EPSG] [--refresh] [--skip-processing]
 #                         [--parking <tilda-region>] [--parking-table <table>]
+#                         [--clip-relation <osm relation id>] [--clip-fade <metres>] [--clip-line]
 #
 #   --data              OSM PBF source (URL or local path). If omitted, only SQL processing runs on the existing DB.
-#   --bbox              Optional WGS84 extract before import (requires --data). Without --bbox the full PBF is imported.
+#   --bbox              Optional WGS84 extract before import (requires --data). Without --bbox the full PBF is
+#                       imported, or, with --clip-relation, the bbox of that boundary + fade is used.
 #   --crs               Project CRS as EPSG code (default: from env CRS / 3857). Used by osm2pgsql Lua import.
 #   --refresh           Drop and recreate the public schema before import/processing.
 #   --skip-processing   Skip SQL processing steps (import only, if --data is set).
@@ -15,6 +17,13 @@
 #                       Needs TILDA_API_KEY (env or data/.env, see data/.env.example). Without it the
 #                       existing files in parking/ are used.
 #   --parking-table     TILDA export table for --parking (default: parkings).
+#   --clip-relation     Optional: limit the map to this administrative boundary (OSM relation id,
+#                       must be in the imported data). Data outside the boundary + fade is removed,
+#                       labels are cut to the boundary (processing/sql/render_clip.sql); the
+#                       renderer then writes only tiles touching that area and fades the map out.
+#                       Without --bbox the extract is the boundary's bbox plus the fade.
+#   --clip-fade         Fade width outside the boundary in metres (default: 250; 0 = hard edge).
+#   --clip-line         Also draw the boundary as a red dash-dot line on the map (needs --clip-relation).
 #
 # After processing, render tables get a missing GIST index, a tid key for QGIS,
 # and VACUUM ANALYZE (processing/sql/render_prepare.sql).
@@ -43,9 +52,12 @@ DB_REFRESH="false"      # --refresh: drop/recreate public schema
 SKIP_PROCESSING="false" # --skip-processing: skip SQL processing
 PARKING_REGION=""       # --parking: TILDA region slug for street parking download
 PARKING_TABLE="parkings" # --parking-table: TILDA export table
+CLIP_RELATION=""        # --clip-relation: OSM boundary relation id (empty = no clip)
+CLIP_FADE="250"         # --clip-fade: fade width outside the boundary in metres
+CLIP_LINE="false"       # --clip-line: draw the boundary as a line
 
 usage() {
-  echo "Usage: $0 [--data <url|path>] [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing] [--parking <tilda-region>] [--parking-table <table>]"
+  echo "Usage: $0 [--data <url|path>] [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing] [--parking <tilda-region>] [--parking-table <table>] [--clip-relation <id>] [--clip-fade <metres>] [--clip-line]"
 }
 
 # parse long options
@@ -88,6 +100,28 @@ while [[ $# -gt 0 ]]; do
       if [[ "$1" == "--parking" ]]; then PARKING_REGION="$2"; else PARKING_TABLE="$2"; fi
       shift 2
       ;;
+    --clip-relation)
+      if ! [[ "${2:-}" =~ ^[0-9]+$ ]]; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] --clip-relation requires an OSM relation id (number)." >&2
+        usage
+        exit 1
+      fi
+      CLIP_RELATION="$2"
+      shift 2
+      ;;
+    --clip-fade)
+      if ! [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] --clip-fade requires a width in metres (>= 0)." >&2
+        usage
+        exit 1
+      fi
+      CLIP_FADE="$2"
+      shift 2
+      ;;
+    --clip-line)
+      CLIP_LINE="true"
+      shift
+      ;;
     --refresh)
       DB_REFRESH="true"
       shift
@@ -114,6 +148,14 @@ if ! [[ "$CRS" =~ ^[0-9]+$ ]]; then
 fi
 export CRS
 
+# Abort with an error message. The script has no `set -e`, so every step whose
+# failure would only surface later as an unrelated error (missing tables in a
+# later SQL file) must check its exit code and call this.
+abort() {
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] $* Aborting script." >&2
+  exit 1
+}
+
 echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Start script for updating strassenraumkarte data..."
 echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Project CRS: EPSG:$CRS"
 
@@ -135,22 +177,6 @@ fi
 
 cd "$DIR"
 
-# street parking from TILDA (before touching the DB, so a failed download aborts early)
-if [[ -n "$PARKING_REGION" ]]; then
-  if [[ "$SKIP_PROCESSING" = "true" ]]; then
-    echo "$(date +'%Y-%m-%d %H:%M:%S')  [WARNING] --parking ignored with --skip-processing (street parking is imported during processing)."
-  else
-    PARKING_DL_ARGS=(--region "$PARKING_REGION" --table "$PARKING_TABLE" --out "$DIR/parking/street_parking.gpkg")
-    if [[ "$DATA_EXTRACT" != "false" ]]; then
-      PARKING_DL_ARGS+=(--bbox "$DATA_EXTRACT")
-    fi
-    if ! bash "$DIR/parking_download.sh" "${PARKING_DL_ARGS[@]}"; then
-      echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Street parking download from TILDA failed. Aborting script." >&2
-      exit 1
-    fi
-  fi
-fi
-
 # check data source:
 if ! [ "$DATA_SOURCE" = "false" ]; then
   OSM_FILENAME=$(basename "$DATA_SOURCE")
@@ -161,7 +187,8 @@ if ! [ "$DATA_SOURCE" = "false" ]; then
   if [[ "$DATA_SOURCE" =~ ^(http|https|ftp):// ]]; then
     if curl -I -f -L -s -o /dev/null "$DATA_SOURCE"; then
       echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Downloading osm data for data import..."
-      curl -f -L --progress-bar -o "$OSM_FILE" "$DATA_SOURCE"
+      curl -f -L --progress-bar -o "$OSM_FILE" "$DATA_SOURCE" \
+        || abort "Download of $DATA_SOURCE failed."
     else
       echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Data source URL "$DATA_SOURCE" isn't valid/reachable. Aborting script."
       exit 1
@@ -178,34 +205,120 @@ if ! [ "$DATA_SOURCE" = "false" ]; then
     exit 1
   fi
 
+  # The boundary relation (complete, all members) for --clip-relation: gives
+  # the extract bbox when --bbox is missing and is merged back into a bbox
+  # extract (which cuts it) below.
+  CLIP_FILE=""
+  if [[ -n "$CLIP_RELATION" ]]; then
+    CLIP_FILE="$OSM_DATA_DIR/clip_r${CLIP_RELATION}.osm.pbf"
+    if ! osmium getid -r -O "$OSM_FILE" "r$CLIP_RELATION" -o "$CLIP_FILE" \
+       || [[ "$(osmium fileinfo -e -g data.count.relations "$CLIP_FILE")" -lt 1 ]]; then
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Boundary relation $CLIP_RELATION not found in $OSM_FILE. Aborting script." >&2
+      rm -f "$CLIP_FILE"
+      exit 1
+    fi
+    if [[ "$DATA_EXTRACT" = "false" ]]; then
+      # bbox of all member nodes, widened by the fade (+2 % and 10 m slack, so
+      # the extract surely covers boundary + fade; rounded outwards)
+      CLIP_BBOX=$(osmium fileinfo -e -g data.bbox "$CLIP_FILE" | tr -d '()')
+      DATA_EXTRACT=$(LC_NUMERIC=C awk -v b="$CLIP_BBOX" -v f="$CLIP_FADE" 'BEGIN {
+        split(b, c, ",")
+        m = f * 1.02 + 10
+        lat = (c[2] + c[4]) / 2 * atan2(0, -1) / 180
+        dy = m / 111320
+        dx = m / (111320 * cos(lat))
+        printf "%.6f,%.6f,%.6f,%.6f", int((c[1] - dx) * 1e6 - 1) / 1e6, int((c[2] - dy) * 1e6 - 1) / 1e6,
+                                      int((c[3] + dx) * 1e6 + 1) / 1e6, int((c[4] + dy) * 1e6 + 1) / 1e6
+      }')
+      if ! [[ "$DATA_EXTRACT" =~ ^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$ ]]; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Could not determine the bbox of boundary relation $CLIP_RELATION. Aborting script." >&2
+        exit 1
+      fi
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] No --bbox given; using boundary relation $CLIP_RELATION + ${CLIP_FADE} m: $DATA_EXTRACT"
+    fi
+  fi
+
   # if required, extract area of interest from data source
   if ! [ "$DATA_EXTRACT" = "false" ]; then
     echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Create osm data extract..."
     EXTRACT_FILE="$OSM_DATA_DIR/extract_$OSM_FILENAME"
-    osmium extract -b $DATA_EXTRACT $OSM_FILE -o $EXTRACT_FILE -O -s smart
+    osmium extract -b "$DATA_EXTRACT" "$OSM_FILE" -o "$EXTRACT_FILE" -O -s smart \
+      || abort "osmium extract (bbox $DATA_EXTRACT) failed."
     IMPORT_FILE=$EXTRACT_FILE
+    # A bbox extract cuts the boundary relation; add it back complete (all members).
+    if [[ -n "$CLIP_FILE" ]]; then
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Add boundary relation $CLIP_RELATION (complete) to the extract..."
+      MERGED_FILE="$OSM_DATA_DIR/extract_clip_$OSM_FILENAME"
+      if ! osmium merge -O "$EXTRACT_FILE" "$CLIP_FILE" -o "$MERGED_FILE"; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Could not add boundary relation $CLIP_RELATION from $OSM_FILE. Aborting script." >&2
+        exit 1
+      fi
+      IMPORT_FILE=$MERGED_FILE
+    fi
   else
     IMPORT_FILE=$OSM_FILE
   fi
+  [[ -n "$CLIP_FILE" ]] && rm -f "$CLIP_FILE"
 fi
+
+# street parking from TILDA (before touching the DB, so a failed download aborts early;
+# after the data source, so a bbox derived from --clip-relation is used too)
+if [[ -n "$PARKING_REGION" ]]; then
+  if [[ "$SKIP_PROCESSING" = "true" ]]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [WARNING] --parking ignored with --skip-processing (street parking is imported during processing)."
+  else
+    PARKING_DL_ARGS=(--region "$PARKING_REGION" --table "$PARKING_TABLE" --out "$DIR/parking/street_parking.gpkg")
+    if [[ "$DATA_EXTRACT" != "false" ]]; then
+      PARKING_DL_ARGS+=(--bbox "$DATA_EXTRACT")
+    fi
+    if ! bash "$DIR/parking_download.sh" "${PARKING_DL_ARGS[@]}"; then
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] Street parking download from TILDA failed. Aborting script." >&2
+      exit 1
+    fi
+  fi
+fi
+
+
+# Both extensions are required: PostGIS everywhere, SFCGAL (CG_StraightSkeleton,
+# CG_ApproximateMedialAxis) in label_highway.sql / roof_shape.sql and others.
+# Checked before the import so a missing SFCGAL fails here and not ~20 minutes
+# later in an unrelated SQL step.
+ensure_extensions() {
+  PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning" psql_base -d "$DB_NAME" -v ON_ERROR_STOP=1 -qc "CREATE EXTENSION IF NOT EXISTS postgis;" >/dev/null \
+    || abort "Could not enable the PostGIS extension in '$DB_NAME' (is PostGIS installed? See Requirements in README.md)."
+  PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning" psql_base -d "$DB_NAME" -v ON_ERROR_STOP=1 -qc "CREATE EXTENSION IF NOT EXISTS postgis_sfcgal;" >/dev/null \
+    || abort "Could not enable the postgis_sfcgal extension in '$DB_NAME' (PostGIS SFCGAL support not installed? See Requirements in README.md)."
+  # platform.sql needs directed line merging (ST_LineMerge(geom, true)): GEOS >= 3.11.
+  local geos geos_major geos_minor
+  geos=$(psql_base -d "$DB_NAME" -Atc "SELECT split_part(postgis_geos_version(), '-', 1)" 2>/dev/null)
+  IFS=. read -r geos_major geos_minor _ <<< "$geos"
+  [[ "$geos_major" =~ ^[0-9]+$ && "$geos_minor" =~ ^[0-9]+$ ]] \
+    || abort "Could not determine the GEOS version of PostGIS (postgis_geos_version() returned '${geos}')."
+  (( geos_major > 3 || (geos_major == 3 && geos_minor >= 11) )) \
+    || abort "PostGIS is built against GEOS ${geos}; GEOS >= 3.11 is required (directed line merging in platform.sql). See Requirements in README.md."
+}
 
 # if required, refresh database
 if [ "$DB_REFRESH" = "true" ]; then
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Refresh database..."
-  psql_base -d "$DB_NAME" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS postgis_sfcgal;"
+  psql_base -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" \
+    || abort "Database refresh (DROP/CREATE SCHEMA public) failed."
+  ensure_extensions
 elif ! [[ -z "${IMPORT_FILE:-}" ]]; then
   # Ensure PostGIS is available before import (idempotent)
-  psql_base -d "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS postgis_sfcgal;" >/dev/null
+  ensure_extensions
 fi
 
 # import data if valid data source was provided
 if ! [[ -z "${IMPORT_FILE:-}" ]]; then
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Importing OSM Data (CRS EPSG:$CRS)..."
   # CRS is read by lua/osm_import.lua via os.getenv("CRS")
-  osm2pgsql -c -H "$DB_HOST" -P "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -O flex -S $IMPORT_LUA $IMPORT_FILE
+  osm2pgsql -c -H "$DB_HOST" -P "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -O flex -S "$IMPORT_LUA" "$IMPORT_FILE" \
+    || abort "osm2pgsql import failed (see its output above)."
 
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Snapshot import lanes (for segment splitting on re-runs)..."
-  psql_base -d "$DB_NAME" -c "DROP TABLE IF EXISTS lanes_import; CREATE TABLE lanes_import AS SELECT * FROM lanes;"
+  psql_base -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS lanes_import; CREATE TABLE lanes_import AS SELECT * FROM lanes;" \
+    || abort "Snapshot of table lanes failed."
 fi
 
 # processing data (bunch of SQL processing steps for rendering and styling)
@@ -243,6 +356,9 @@ else
       -v crs="$CRS" \
       -v bbox_mid_lat="$BBOX_MID_LAT" \
       -v driving_side="$DRIVING_SIDE" \
+      -v clip_relation="$CLIP_RELATION" \
+      -v clip_fade="$CLIP_FADE" \
+      -v clip_line="$CLIP_LINE" \
       < "$1"
     then
       echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] SQL failed: $1" >&2
@@ -467,7 +583,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Crossing road markings..."
   run_sql "processing/sql/road_marking_crossing.sql"
 
-  # * | 00:03 | Dependency: highway_area from highway_area_merge.sql; crossing_marking_lines_clipped from road_marking_crossing.sql; lanes, highway
+  # * | 00:03 | Dependency: highway_area from highway_area_merge.sql; zebra_stripe polygons from road_marking_crossing.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Buffer marking road markings..."
   run_sql "processing/sql/road_marking_buffer_marking.sql"
 
@@ -515,6 +631,12 @@ else
   # + | 00:08 | Dependency: highway_area after fringe; building outlines from building.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip highway areas to building outlines for passages..."
   run_sql "processing/sql/highway_area_building_passage.sql"
+
+  # * | 00:00 | Optional boundary clip (--clip-relation); without it only creates an empty render_clip
+  if [[ -n "$CLIP_RELATION" ]]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip render tables to boundary relation $CLIP_RELATION (fade ${CLIP_FADE} m$([[ "$CLIP_LINE" == "true" ]] && echo ", boundary line"))..."
+  fi
+  run_sql "processing/sql/render_clip.sql"
 
   # + | 00:20 | GIST + tid key + VACUUM ANALYZE for every rendered table
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Index, tid key and VACUUM ANALYZE render tables..."

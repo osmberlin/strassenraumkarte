@@ -9,7 +9,12 @@ Per area:
   3. Download the area's Geofabrik extract. Same OSM timestamp as the
      published state → nothing to do.
   4. Import + SQL processing (data/data_preparation.sh, --refresh) into the
-     standard database. With "parking": "<TILDA region slug>" in the area,
+     standard database. With "clip": {"relation": <OSM relation id>,
+     "fade_m": <metres>, "line": true|false} the map is limited to that
+     boundary (data outside boundary + fade dropped, labels cut, only tiles
+     touching that area rendered, fade to the background outside the
+     boundary, with "line" the boundary drawn as a dash-dot line). Changing
+     the clip needs a --rebuild. With "parking": "<TILDA region slug>" in the area,
      street parking is downloaded from TILDA first (--parking; API key in
      data/.env, see data/.env.example).
   5. Snapshot the render tables and compare with the published state
@@ -341,6 +346,13 @@ def update_area(area: dict, args, checks: dict) -> int:
             prep += ["--parking", area["parking"]]
             if area.get("parking_table"):
                 prep += ["--parking-table", area["parking_table"]]
+        clip = area.get("clip") or {}
+        if clip.get("relation"):
+            # limit to the boundary; the renderer then writes only tiles touching
+            # boundary + fade (render_clip in the DB, see data/processing/sql/render_clip.sql)
+            prep += ["--clip-relation", str(clip["relation"]), "--clip-fade", str(clip.get("fade_m", 250))]
+            if clip.get("line"):
+                prep.append("--clip-line")  # boundary drawn as a dash-dot line
         run_cmd(prep, label="Data preparation")
 
         # 5) snapshot + diff

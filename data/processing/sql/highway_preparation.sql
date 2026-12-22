@@ -83,6 +83,10 @@ SELECT DISTINCT
     pt
 FROM _vertices;
 
+-- Index for the correlated EXISTS lookup below (without it the check is
+-- a full scan of _endpoints per support point: quadratic on large extents)
+CREATE INDEX _endpoints_line_id_idx ON _endpoints (line_id);
+
 ANALYZE _endpoints;
 ANALYZE _line_points;
 

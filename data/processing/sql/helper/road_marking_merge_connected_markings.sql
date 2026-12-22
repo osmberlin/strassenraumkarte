@@ -2,6 +2,8 @@
 -- Caller must populate temp table _markings_raw first.
 -- Requires: processing/sql/params/params.sql loaded by caller.
 
+\i 'processing/sql/helper/geos_safe.sql'
+
 ----------------------------------------------------------------------
 -- Merge connected marking lines for continuous rendering
 --
@@ -201,12 +203,10 @@ attributed AS (
         FROM _markings_snapped s
         WHERE s.style_id = c.style_id
           AND c.geom && s.geom
-          AND (
-              ST_Covers(c.geom, s.geom)
-              OR ST_Intersects(c.geom, s.geom)
-          )
+          -- covers implies intersects
+          AND geos_safe_pred('intersects', c.geom, s.geom)
         ORDER BY
-            CASE WHEN ST_Covers(c.geom, s.geom) THEN 1 ELSE 0 END DESC,
+            CASE WHEN geos_safe_pred('covers', c.geom, s.geom) THEN 1 ELSE 0 END DESC,
             ST_Length(s.geom) DESC,
             s.osm_id
         LIMIT 1

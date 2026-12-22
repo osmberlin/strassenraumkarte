@@ -186,7 +186,12 @@ def style_columns(cur, project: Path) -> dict[str, dict]:
         if not cols:
             result[table] = {"exists": False, "geom": None, "columns": []}
             continue
-        result[table] = {"exists": True, "geom": geom, "columns": used_columns(texts, cols, geom)}
+        result[table] = {
+            "exists": True,
+            "geom": geom,
+            "columns": used_columns(texts, cols, geom),
+            "all_columns": cols,
+        }
     return result
 
 
@@ -286,13 +291,19 @@ def cmd_snapshot(args) -> int:
             if geom
             else "NULL, NULL, NULL, NULL, NULL"
         )
-        drop = [c for c in (geom, *IGNORED_COLUMNS) if c]
-        drop_sql = "".join(f" - '{c}'" for c in drop)
+        # attrs from a row without the dropped columns, not to_jsonb(t) - geom:
+        # PostGIS casts geometry to jsonb via ST_AsGeoJSON, which would be
+        # computed for every row only to be thrown away.
+        drop = {c for c in (geom, *IGNORED_COLUMNS) if c}
+        keep_sql = ", ".join(
+            't."' + c.replace('"', '""') + '"' for c in info["all_columns"] if c not in drop
+        )
         cur.execute(
             f"""
             INSERT INTO {SCHEMA}.snapshot (area, slot, tbl, geom, minx, miny, maxx, maxy, attrs)
-            SELECT %s, %s, %s, {geom_sql}, to_jsonb(t){drop_sql}
+            SELECT %s, %s, %s, {geom_sql}, to_jsonb(a)
             FROM public.{table} t
+            CROSS JOIN LATERAL (SELECT {keep_sql}) a
             """,
             (args.area, args.slot, table),
         )

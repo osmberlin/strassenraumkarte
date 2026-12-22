@@ -970,7 +970,10 @@ FROM (
         ST_SetSRID(d.geom, :building_srid) AS geom
     FROM roof_facet AS f
     JOIN roof_mass AS m USING (mass_id)
-    CROSS JOIN LATERAL ST_Dump(f.geom) AS d
+    -- the overlays above leave vertices nanometres apart, on which GEOS relate
+    -- predicates fail (side location conflict): merge them (< 1 mm)
+    CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(ST_MakeValid(
+        ST_RemoveRepeatedPoints(f.geom, metres(0.001))), 3)) AS d
     WHERE ST_GeometryType(d.geom) = 'ST_Polygon'
       AND NOT ST_IsEmpty(d.geom)
 ) AS o;

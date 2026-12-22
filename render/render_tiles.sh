@@ -3,10 +3,11 @@
 # Usage:
 #   ./render_tiles.sh [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir]
 #                     [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N]
-#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]]
+#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]] [--no-clip]
 #
-#   --bbox         Optional WGS84 extent (xmin,ymin,xmax,ymax). Without it, combined
-#                  project layer extent is used.
+#   --bbox         Optional WGS84 extent (xmin,ymin,xmax,ymax). Without it, the
+#                  boundary clip area (if the DB has one, see --no-clip) or the
+#                  combined project layer extent is used.
 #   --project      QGIS project (.qgz/.qgs). Default: <repo>/style/strassenraumkarte.qgz
 #   --out          Output directory for XYZ tiles. Default: <repo>/render/tiles
 #   --zmin         Minimum zoom (default: 15)
@@ -28,6 +29,9 @@
 #   --tile-list    Write only the tiles listed in FILE (z/x/y per line), with the
 #                  metatiles of a full render of the bbox (incremental updates)
 #   --whole-metatiles  With --tile-list: write every tile of the rendered metatiles
+#   --no-clip      Ignore the boundary clip stored in the DB (data_preparation.sh
+#                  --clip-relation): write all tiles of the bbox, no fade. Without
+#                  a stored clip this changes nothing.
 #
 # Rendering uses a custom PyQGIS metatile loop (render/xyz_tiles.py) with
 # per-metatile progress. Tiles are rendered directly in EPSG:3857; ground-metre
@@ -59,6 +63,7 @@ QUALITY=90
 JOBS=""
 RESUME="false"
 INSIDE="false"
+NO_CLIP="false"
 TILE_LIST=""
 WHOLE_METATILES="false"
 
@@ -67,7 +72,7 @@ log() {
 }
 
 usage() {
-  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]]"
+  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]] [--no-clip]"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -143,6 +148,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --whole-metatiles)
       WHOLE_METATILES="true"
+      shift
+      ;;
+    --no-clip)
+      NO_CLIP="true"
       shift
       ;;
     --inside)
@@ -233,12 +242,27 @@ if [[ -n "$BBOX" ]]; then
   EXTENT="${XMIN},${YMIN},${XMAX},${YMAX} [EPSG:4326]"
   log INFO "Using bbox extent: $EXTENT"
 else
-  log INFO "No --bbox given; computing combined project layer extent..."
-  EXTENT=$(python3 "$SCRIPT_DIR/project_extent.py" "$PROJECT") || {
-    log ERROR "Failed to determine project extent."
-    exit 1
-  }
-  log INFO "Using project extent: $EXTENT"
+  CLIP_EXTENT=""
+  if [[ "$NO_CLIP" != "true" ]]; then
+    # Boundary clip from data preparation (render_clip): its area is the extent.
+    CLIP_EXTENT=$(psql_base -d "$DB_NAME" -At -v ON_ERROR_STOP=1 -c "
+      SELECT format('%s,%s,%s,%s [EPSG:4326]',
+                    round(ST_XMin(e)::numeric, 6), round(ST_YMin(e)::numeric, 6),
+                    round(ST_XMax(e)::numeric, 6), round(ST_YMax(e)::numeric, 6))
+      FROM (SELECT ST_Transform(clip, 4326)::box2d AS e FROM public.render_clip
+            WHERE to_regclass('public.render_clip') IS NOT NULL LIMIT 1) s" 2>/dev/null || true)
+  fi
+  if [[ -n "$CLIP_EXTENT" ]]; then
+    EXTENT="$CLIP_EXTENT"
+    log INFO "No --bbox given; using the boundary clip area: $EXTENT"
+  else
+    log INFO "No --bbox given; computing combined project layer extent..."
+    EXTENT=$(python3 "$SCRIPT_DIR/project_extent.py" "$PROJECT") || {
+      log ERROR "Failed to determine project extent."
+      exit 1
+    }
+    log INFO "Using project extent: $EXTENT"
+  fi
 fi
 
 mkdir -p "$OUT"
@@ -264,6 +288,7 @@ XYZ_ARGS=(
 [[ -n "$JOBS" ]] && XYZ_ARGS+=(--jobs "$JOBS")
 [[ "$RESUME" = "true" ]] && XYZ_ARGS+=(--resume)
 [[ "$INSIDE" = "true" ]] && XYZ_ARGS+=(--inside)
+[[ "$NO_CLIP" = "true" ]] && XYZ_ARGS+=(--no-clip)
 [[ -n "$TILE_LIST" ]] && XYZ_ARGS+=(--tile-list "$TILE_LIST")
 [[ "$WHOLE_METATILES" == "true" ]] && XYZ_ARGS+=(--whole-metatiles)
 

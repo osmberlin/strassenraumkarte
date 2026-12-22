@@ -111,6 +111,7 @@ def list_local_pbfs() -> list[dict]:
             {
                 "name": name,
                 "path": f"data/osm/{name}",
+                "abs": str(path.resolve()),
                 "size": path.stat().st_size,
             }
         )
@@ -329,6 +330,41 @@ def resolve_out_dir(raw: str | None) -> tuple[Path | None, str | None]:
     return path, None
 
 
+def _clean_clip(value) -> tuple[dict | None, str | None]:
+    """Optional boundary clip {"relation": OSM relation id, "fade_m": metres, "line": bool}.
+
+    "line" (draw the boundary as a dash-dot line) is kept only when true.
+
+    None/empty/relation missing → no clip (None, None)."""
+    if value in (None, "", {}):
+        return None, None
+    if not isinstance(value, dict):
+        return None, "clip must be an object with relation and fade_m"
+    rel = value.get("relation")
+    if rel in (None, ""):
+        return None, None
+    try:
+        rel = int(rel)
+    except (TypeError, ValueError):
+        return None, "clip relation must be an OSM relation id (number)"
+    if rel <= 0:
+        return None, "clip relation must be a positive OSM relation id"
+    fade = value.get("fade_m", 250)
+    try:
+        fade = float(250 if fade in (None, "") else fade)
+    except (TypeError, ValueError):
+        return None, "clip fade_m must be a number of metres"
+    if not 0 <= fade <= 1000:
+        return None, "clip fade_m must be between 0 and 1000 metres"
+    out = {"relation": rel, "fade_m": int(fade) if fade.is_integer() else fade}
+    line = value.get("line", False)
+    if not isinstance(line, bool):
+        return None, "clip line must be true or false"
+    if line:
+        out["line"] = True
+    return out, None
+
+
 def _clean_preset(item) -> tuple[dict | None, str | None]:
     if not isinstance(item, dict):
         return None, "preset must be an object"
@@ -345,6 +381,16 @@ def _clean_preset(item) -> tuple[dict | None, str | None]:
     data = str(item.get("data") or "").strip()
     if data:
         out["data"] = data[:500]
+    clip, err = _clean_clip(item.get("clip"))
+    if err:
+        return None, f"{label}: {err}"
+    if clip:
+        out["clip"] = clip
+    parking = str(item.get("parking") or "").strip()
+    if parking:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", parking):
+            return None, f"{label}: parking must be a TILDA region slug"
+        out["parking"] = parking[:120]
     for key in ("zmin", "zmax"):
         val = item.get(key)
         if val is not None and val != "":
@@ -388,6 +434,150 @@ def _clean_image_format(item) -> tuple[dict | None, str | None]:
         return None, f"{label}: size >= 1 px and dpi 10-2400 required"
     fid = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-") or "format"
     return {"id": "custom-" + fid, "label": label, "width": w, "height": h, "dpi": dpi}, None
+
+
+# Boundary outlines of clip relations (map overlay of the pipeline form and
+# the update areas). Built with osmium (also needed for --bbox extracts) from
+# the local PBF of the data source, else from the OSM API; kept in memory.
+BOUNDARY_API = "https://api.openstreetmap.org/api/0.6/relation/{}/full"
+_boundary_cache: dict[int, dict] = {}
+_boundary_lock = threading.Lock()
+
+
+def _round_coords(c):
+    if isinstance(c, (int, float)):
+        return round(c, 6)
+    return [_round_coords(x) for x in c]
+
+
+def _boundary_from_osm(osm_file: Path, relation: int, tmp: Path) -> tuple[dict | None, str]:
+    """(GeoJSON feature of the relation's area, name) from a file holding it complete."""
+    out = tmp / "boundary.geojsonseq"
+    subprocess.run(
+        ["osmium", "export", "-O", "-f", "geojsonseq", "-a", "type,id", str(osm_file), "-o", str(out)],
+        check=True, capture_output=True, timeout=120,
+    )
+    for line in out.read_text(encoding="utf-8").splitlines():
+        feat = json.loads(line.lstrip("\x1e") or "null")
+        props = (feat or {}).get("properties") or {}
+        geom = (feat or {}).get("geometry") or {}
+        if props.get("@type") == "relation" and props.get("@id") == relation and geom.get("type", "").endswith("Polygon"):
+            return {"type": geom["type"], "coordinates": _round_coords(geom["coordinates"])}, props.get("name") or ""
+    return None, ""
+
+
+def _local_pbf(data: str) -> Path | None:
+    """Local PBF of a data source: the file itself or data/osm/<name of the URL>."""
+    data = (data or "").strip()
+    if not data:
+        return None
+    if data.startswith(("http://", "https://")):
+        if not GEOFABRIK_RE.match(data):
+            return None
+        candidate = OSM_DIR / Path(urlparse(data).path).name
+        return candidate if candidate.is_file() else None
+    resolved, err = resolve_data_source(data)
+    return None if err else REPO_ROOT / resolved
+
+
+def boundary_info(relation: str, data: str = "") -> tuple[dict, int]:
+    """Outline of an OSM boundary relation as GeoJSON (WGS84)."""
+    try:
+        rel = int(relation)
+        if rel <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "relation must be a positive OSM relation id"}, 400
+    with _boundary_lock:
+        if rel in _boundary_cache:
+            return _boundary_cache[rel], 200
+        import tempfile
+
+        tried = []
+        with tempfile.TemporaryDirectory(prefix="srk-boundary-") as tmpdir:
+            tmp = Path(tmpdir)
+            geom, name, source = None, "", ""
+            pbf = _local_pbf(data)
+            if pbf is not None:
+                tried.append(pbf.name)
+                rel_file = tmp / "relation.osm.pbf"
+                try:
+                    subprocess.run(
+                        ["osmium", "getid", "-r", "-O", str(pbf), f"r{rel}", "-o", str(rel_file)],
+                        check=True, capture_output=True, timeout=600,
+                    )
+                    geom, name = _boundary_from_osm(rel_file, rel, tmp)
+                    source = str(pbf.relative_to(REPO_ROOT))
+                except (subprocess.SubprocessError, OSError, ValueError):
+                    geom = None
+            if geom is None:
+                tried.append("OSM API")
+                xml_file = tmp / "relation.osm"
+                try:
+                    subprocess.run(
+                        ["curl", "-f", "-sS", "-L", "--max-time", "60", "-A", "osm-boundary-preview/1.0",
+                         "-o", str(xml_file), BOUNDARY_API.format(rel)],
+                        check=True, capture_output=True, timeout=90,
+                    )
+                    geom, name = _boundary_from_osm(xml_file, rel, tmp)
+                    source = "api.openstreetmap.org"
+                except (subprocess.SubprocessError, OSError, ValueError):
+                    geom = None
+        if geom is None:
+            return {
+                "ok": False,
+                "error": f"No closed boundary for relation {rel} (tried: {', '.join(tried)})",
+            }, 404
+        result = {"ok": True, "relation": rel, "name": name, "source": source, "boundary": geom}
+        _boundary_cache[rel] = result
+        return result, 200
+
+
+# Geofabrik region index (country → regions dropdowns of the data source),
+# fetched once and kept on disk for a week.
+GEOFABRIK_INDEX_URL = "https://download.geofabrik.de/index-v1-nogeom.json"
+GEOFABRIK_INDEX_CACHE = OSM_DIR / ".geofabrik-index.json"
+GEOFABRIK_INDEX_MAX_AGE = 7 * 24 * 3600
+_geofabrik_lock = threading.Lock()
+
+
+def geofabrik_index() -> tuple[dict, int]:
+    """Compact Geofabrik extract list: id, parent, name, ISO codes, PBF URL."""
+    with _geofabrik_lock:
+        cache = GEOFABRIK_INDEX_CACHE
+        fresh = cache.is_file() and time.time() - cache.stat().st_mtime < GEOFABRIK_INDEX_MAX_AGE
+        if not fresh:
+            OSM_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            try:
+                subprocess.run(
+                    ["curl", "-f", "-sS", "-L", "--max-time", "60", "-A", "srk-preview/1.0",
+                     "-o", str(tmp), GEOFABRIK_INDEX_URL],
+                    check=True, capture_output=True, timeout=90,
+                )
+                json.loads(tmp.read_text(encoding="utf-8"))  # only keep valid JSON
+                tmp.replace(cache)
+            except (subprocess.SubprocessError, OSError, ValueError) as exc:
+                tmp.unlink(missing_ok=True)
+                if not cache.is_file():
+                    return {"ok": False, "error": f"Geofabrik index not available: {exc}"}, 502
+        try:
+            raw = json.loads(cache.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": f"Geofabrik index unreadable: {exc}"}, 500
+    regions = []
+    for feat in raw.get("features") or []:
+        props = feat.get("properties") or {}
+        url = (props.get("urls") or {}).get("pbf") or ""
+        if not props.get("id") or not GEOFABRIK_RE.match(url):
+            continue
+        item = {"id": props["id"], "name": props.get("name") or props["id"], "url": url}
+        if props.get("parent"):
+            item["parent"] = props["parent"]
+        if props.get("iso3166-1:alpha2"):
+            item["iso"] = props["iso3166-1:alpha2"]
+        regions.append(item)
+    return {"ok": True, "regions": regions}, 200
 
 
 def presets_info() -> tuple[dict, int]:
@@ -455,6 +645,7 @@ def start_run(
     quality: int | None = None,
     jobs: int | str | None = None,
     metatile: str | None = None,
+    gutter: int | None = None,
     inside: bool = False,
     resume: bool = False,
     out: str | None = None,
@@ -462,6 +653,8 @@ def start_run(
     image_dpi: float | None = None,
     image_name: str | None = None,
     parking: str | None = None,
+    clip: dict | None = None,
+    no_clip: bool = False,
 ) -> tuple[dict, int]:
     global _run_proc
 
@@ -471,13 +664,20 @@ def start_run(
             "error": "--render-only and --skip-render cannot be used together",
         }, 400
 
-    bbox_ok, err = parse_bbox(bbox)
-    if err:
-        return {"ok": False, "error": err}, 400
-
     parking = (parking or "").strip()
     if parking and not TILDA_SLUG_RE.match(parking):
         return {"ok": False, "error": "--parking: TILDA region slug, lower-case letters, digits, - and _ only"}, 400
+    clip, err = _clean_clip(clip)
+    if err:
+        return {"ok": False, "error": err}, 400
+
+    # Without a bbox run.sh takes it from the clip relation (boundary + fade).
+    bbox_ok = None
+    if (bbox or "").strip() or render_only or not clip:
+        bbox_ok, err = parse_bbox(bbox)
+        if err:
+            return {"ok": False, "error": err + " (or set a clip relation)" if not render_only else err}, 400
+    bbox_args = ["--bbox", bbox_ok] if bbox_ok else []
 
     out_dir, err = resolve_out_dir(out)
     if err:
@@ -499,18 +699,25 @@ def start_run(
         return {"ok": False, "error": "tif is only available for image export"}, 400
 
     if render_only:
-        cmd = [str(RUN_SCRIPT), "--render-only", "--bbox", bbox_ok]
+        cmd = [str(RUN_SCRIPT), "--render-only", *bbox_args]
     else:
         resolved, err = resolve_data_source(data)
         if err:
             return {"ok": False, "error": err}, 400
-        cmd = [str(RUN_SCRIPT), "--data", resolved, "--bbox", bbox_ok]
+        cmd = [str(RUN_SCRIPT), "--data", resolved, *bbox_args]
         if refresh:
             cmd.append("--refresh")
         if skip_render:
             cmd.append("--skip-render")
         if parking:
             cmd.extend(["--parking", parking])
+        if clip:
+            # the clip is set during data preparation; renders then use it
+            cmd.extend(["--clip-relation", str(clip["relation"]), "--clip-fade", f"{clip['fade_m']:g}"])
+            if clip.get("line"):
+                cmd.append("--clip-line")
+    if no_clip:
+        cmd.append("--no-clip")
     if image:
         cmd.extend(["--image", image])
         if image_dpi is not None:
@@ -518,7 +725,7 @@ def start_run(
         if image_name:
             cmd.extend(["--image-name", image_name])
         # Zoom range, metatiles, --inside and --resume only apply to tiles.
-        zmin = zmax = metatile = None
+        zmin = zmax = metatile = gutter = None
         inside = resume = False
     if zmin is not None:
         cmd.extend(["--zmin", str(zmin)])
@@ -532,6 +739,8 @@ def start_run(
         cmd.extend(["--jobs", str(jobs)])
     if metatile is not None:
         cmd.extend(["--metatile", metatile])
+    if gutter is not None:
+        cmd.extend(["--gutter", str(gutter)])
     if inside:
         cmd.append("--inside")
     if resume:
@@ -1455,7 +1664,7 @@ def _validate_area(a: dict) -> dict:
     data = str(a.get("data", "")).strip()
     if not (re.match(r"^https://[^\s]+\.osm\.pbf$", data) or re.match(r"^file:///[^\s]+\.osm\.pbf$", data)):
         raise ValueError(f"{aid}: data must be an https:// or file:/// URL of a .osm.pbf")
-    zmin, zmax = num("zmin", 0, 22), num("zmax", 0, 22)
+    zmin, zmax = num("zmin", 0, 24), num("zmax", 0, 24)
     if zmin > zmax:
         raise ValueError(f"{aid}: zmin > zmax")
     fmt = str(a.get("format", "webp"))
@@ -1487,6 +1696,14 @@ def _validate_area(a: dict) -> dict:
         "remote_dir": remote,
         "public_url": public,
     }
+    clip, err = _clean_clip(a.get("clip"))
+    if err:
+        raise ValueError(f"{aid}: {err}")
+    if clip:
+        # keep the clip next to bbox in update/areas.json
+        items = list(out.items())
+        pos = next(i for i, (k, _) in enumerate(items) if k == "bbox") + 1
+        out = dict(items[:pos] + [("clip", clip)] + items[pos:])
     parking = str(a.get("parking") or "").strip()
     if parking:
         if not TILDA_SLUG_RE.match(parking):
@@ -1499,7 +1716,8 @@ def _validate_area(a: dict) -> dict:
             extra["parking_table"] = table
         # keep the parking keys next to bbox in update/areas.json
         items = list(out.items())
-        pos = next(i for i, (k, _) in enumerate(items) if k == "bbox") + 1
+        anchor = "clip" if "clip" in out else "bbox"
+        pos = next(i for i, (k, _) in enumerate(items) if k == anchor) + 1
         out = dict(items[:pos] + list(extra.items()) + items[pos:])
     local = str(a.get("local_tiles") or "").strip()
     if local:
@@ -1774,6 +1992,17 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
             return
+        if parsed.path == "/api/geofabrik":
+            result, code = geofabrik_index()
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
+        if parsed.path == "/api/boundary":
+            qs = parse_qs(parsed.query)
+            result, code = boundary_info(qs.get("relation", [""])[0], qs.get("data", [""])[0])
+            status, body, ctype = _json_bytes(result, code)
+            self._send(status, body, ctype)
+            return
         if parsed.path in ("/api/compare", "/api/compare/info"):
             status, body, ctype = _json_bytes(compare_info())
             self._send(status, body, ctype)
@@ -1860,6 +2089,12 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                     )
                     self._send(status, body, ctype)
                     return
+            if (zmin is not None and not 0 <= zmin <= 24) or (zmax is not None and not 0 <= zmax <= 24) or (
+                zmin is not None and zmax is not None and zmin > zmax
+            ):
+                status, body, ctype = _json_bytes({"ok": False, "error": "zoom levels must be 0-24, zmin <= zmax"}, 400)
+                self._send(status, body, ctype)
+                return
             tile_format = payload.get("format")
             if tile_format is not None:
                 tile_format = str(tile_format).lower()
@@ -1951,6 +2186,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 image = f"{iw}x{ih}"
             else:
                 image = None
+            gutter = payload.get("gutter")
+            if gutter is not None and str(gutter).strip() != "":
+                try:
+                    gutter = int(gutter)
+                    if not 0 <= gutter <= 16:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    status, body, ctype = _json_bytes({"ok": False, "error": "gutter must be 0-16"}, 400)
+                    self._send(status, body, ctype)
+                    return
+            else:
+                gutter = None
             out = payload.get("out")
             if out is not None and str(out).strip() != "":
                 # A custom output path writes outside render/tiles: local clients only.
@@ -1971,6 +2218,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 quality=quality,
                 jobs=jobs,
                 metatile=metatile,
+                gutter=gutter,
                 inside=bool(payload.get("inside", False)),
                 resume=bool(payload.get("resume", False)),
                 out=out,
@@ -1978,6 +2226,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 image_dpi=image_dpi,
                 image_name=image_name,
                 parking=str(payload.get("parking") or ""),
+                clip=payload.get("clip"),
+                no_clip=bool(payload.get("no_clip", False)),
             )
             status, body, ctype = _json_bytes(result, code)
             self._send(status, body, ctype)
@@ -2076,7 +2326,7 @@ def main() -> None:
     print(f"PBFs:    {OSM_DIR}")
     print(
         "API:     GET /api/pbfs  GET /api/fs/browse  POST /api/fs/pick  POST /api/compare  "
-        "POST /api/run  GET /api/run/status  POST /api/run/stop  GET|POST /api/presets\n"
+        "POST /api/run  GET /api/run/status  POST /api/run/stop  GET|POST /api/presets  GET /api/boundary  GET /api/geofabrik\n"
         "         GET|POST /api/snapshots  POST /api/snapshots/render  "
         "GET /api/snapshots/status  POST /api/snapshots/stop\n"
         "         GET /api/update  POST /api/update/areas  GET /api/update/tiles\n"

@@ -5,9 +5,14 @@
       "name": "Berliner Straßenraumkarte",
       "enabled": true,
       "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
-      "bbox": "13.229942,52.418283,13.542366,52.582609",
+      "bbox": "13.084654,52.335992,13.764851,52.677746",
+      "clip": {
+        "relation": 62422,
+        "fade_m": 250,
+        "line": true
+      },
       "parking": "parkraum-berlin-euvm",
-      "zmin": 12,
+      "zmin": 11,
       "zmax": 20,
       "format": "webp",
       "quality": 90,

@@ -229,6 +229,10 @@
 -- rendered size (m) of the footway symbol point placed in the cutout tunnel
 \set buffer_marking_footway_symbol_length 1.05
 \set buffer_marking_footway_symbol_width 0.65
+-- clearance (m) between buffer marking polygons and zebra/ladder stripe bars (§17)
+\set buffer_marking_zebra_clearance 0.25
+-- bars whose area after the §17 clip is below this share of their original area are dropped
+\set buffer_marking_zebra_min_area_ratio 0.5
 
 
 -- =============================================================================

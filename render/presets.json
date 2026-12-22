@@ -21,6 +21,20 @@
       "data": "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
       "zmin": 12,
       "zmax": 20
+    },
+    {
+      "id": "berlin-clipped",
+      "label": "Berlin (clipped to city boundary)",
+      "bbox": "13.084654,52.335992,13.764851,52.677746",
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      "clip": {
+        "relation": 62422,
+        "fade_m": 250,
+        "line": true
+      },
+      "parking": "parkraum-berlin-euvm",
+      "zmin": 11,
+      "zmax": 20
     }
   ],
   "image_formats": []

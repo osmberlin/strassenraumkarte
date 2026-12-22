@@ -1,6 +1,7 @@
 # Generated artefacts
 data/osm/*.osm.pbf
 data/osm/*.pbf
+data/osm/.geofabrik-index.json
 data/parking/**
 !data/parking/.gitkeep
 render/tiles/**

@@ -502,7 +502,10 @@ SELECT
     geom
 FROM dumped
 WHERE NOT ST_IsEmpty(geom)
-  AND ST_GeometryType(geom) = 'ST_LineString';
+  AND ST_GeometryType(geom) = 'ST_LineString'
+  -- drop sub-millimetre leftovers of the difference: invisible, and GEOS relate
+  -- predicates downstream can fail on them (TopologyException)
+  AND ST_Length(geom) >= metres(0.001);
 
 -- create spatial index
 DROP INDEX IF EXISTS lanes_clipped_geom_idx;
@@ -648,7 +651,10 @@ SELECT
     geom
 FROM dumped
 WHERE NOT ST_IsEmpty(geom)
-  AND ST_GeometryType(geom) = 'ST_LineString';
+  AND ST_GeometryType(geom) = 'ST_LineString'
+  -- drop sub-millimetre leftovers of the difference: invisible, and GEOS relate
+  -- predicates downstream can fail on them (TopologyException)
+  AND ST_Length(geom) >= metres(0.001);
 
 DROP INDEX IF EXISTS lanes_clipped_for_arrows_geom_idx;
 CREATE INDEX lanes_clipped_for_arrows_geom_idx ON lanes_clipped_for_arrows USING GIST (geom);

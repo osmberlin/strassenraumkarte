@@ -18,64 +18,20 @@
       color: #222;
       line-height: 1.35;
     }
+    /* zoom level next to the +/- buttons, styled like them */
+    .leaflet-top.leaflet-left { display: flex; align-items: flex-start; }
     .srk-zoom {
+      background: #fff;
+      border: 2px solid rgba(0, 0, 0, 0.2);
+      border-radius: 4px;
+      background-clip: padding-box;
+      padding: 0 8px;
+      line-height: 30px;
+      font-size: 13px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
-      min-width: 4.5em;
-    }
-    .srk-meta label,
-    .srk-run label.srk-check {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.45em;
-      cursor: pointer;
-      user-select: none;
-      margin: 0;
-      font-weight: normal;
-    }
-    .srk-meta label { max-width: 18rem; }
-    .srk-meta input[type="checkbox"],
-    .srk-run input[type="checkbox"] { margin: 0.15em 0 0; flex-shrink: 0; }
-    .srk-meta button {
-      font: inherit;
-      padding: 0.3em 0.55em;
-      border: 1px solid #888;
-      border-radius: 3px;
-      background: #f4f4f4;
       color: #222;
-      cursor: pointer;
-    }
-    .srk-meta button:hover { background: #ebebeb; }
-    .srk-meta .srk-meta-params {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.45em 0.75em;
-      margin-top: 0.45em;
-      align-items: center;
-      font-size: 12px;
-    }
-    .srk-meta .srk-meta-params label {
-      align-items: center;
-      max-width: none;
-      gap: 0.3em;
-    }
-    .srk-meta input[type="text"] {
-      font: inherit;
-      width: 6em;
-      padding: 0.2em 0.3em;
-      border: 1px solid #bbb;
-      border-radius: 3px;
-      background: #fff;
-      color: #222;
-    }
-    .srk-meta input[type="number"] {
-      font: inherit;
-      width: 3.5em;
-      padding: 0.2em 0.3em;
-      border: 1px solid #bbb;
-      border-radius: 3px;
-      background: #fff;
-      color: #222;
+      white-space: nowrap;
     }
 
     .srk-run {
@@ -97,19 +53,6 @@
       align-items: center;
       margin-bottom: 0.55em;
     }
-    .srk-run .srk-field {
-      display: flex;
-      flex-direction: column;
-      gap: 0.2em;
-      margin-bottom: 0.55em;
-    }
-    .srk-run .srk-field > span,
-    .srk-run .srk-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: #555;
-    }
     .srk-run select,
     .srk-run input[type="text"],
     .srk-run input[type="number"] {
@@ -123,13 +66,10 @@
       box-sizing: border-box;
     }
     .srk-run input[type="number"] { width: 4.5em; }
-    .srk-run #srk-jobs { width: 6em; }
-    .srk-run .srk-out-row label { display: flex; align-items: center; gap: 0.35em; flex: 1 1 14em; min-width: 0; white-space: nowrap; }
-    .srk-run #srk-out { flex: 1 1 auto; min-width: 0; width: auto; }
-    .srk-run #srk-metatile { width: 7em; }
     .srk-run button {
       font: inherit;
-      padding: 0.35em 0.65em;
+      font-size: 12px;
+      padding: 0.25em 0.5em;
       border: 1px solid #888;
       border-radius: 3px;
       background: #f4f4f4;
@@ -168,44 +108,6 @@
       box-sizing: border-box;
     }
     .srk-bbox.srk-invalid { border-color: #a44; background: #fff5f5; }
-    .srk-run .srk-radios {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35em;
-      margin-bottom: 0.35em;
-    }
-    .srk-run .srk-radios label {
-      display: flex;
-      align-items: center;
-      gap: 0.4em;
-      cursor: pointer;
-      margin: 0;
-      font-weight: normal;
-    }
-    .srk-run .srk-opts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75em 1em;
-      margin-bottom: 0.55em;
-    }
-    .srk-run .srk-zoom-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75em 1em;
-      align-items: center;
-      margin-bottom: 0.55em;
-      font-size: 12px;
-    }
-    .srk-run label[hidden] { display: none !important; }
-    .srk-run .srk-image-box {
-      border: 1px solid #d8d0c8;
-      border-radius: 4px;
-      padding: 0.45em 0.55em 0.2em;
-      margin-bottom: 0.55em;
-      background: #fbf8f5;
-    }
-    .srk-run .srk-image-box input[type="number"] { width: 6.2em; }
-    .srk-run #srk-img-zoom { width: 4.6em; }
     .srk-run .srk-lock {
       display: inline-flex;
       align-items: center;
@@ -224,17 +126,7 @@
     .srk-run .srk-lock .srk-on { display: none; }
     .srk-run .srk-lock[aria-pressed="true"] .srk-on { display: inline; }
     .srk-run .srk-lock[aria-pressed="true"] .srk-off { display: none; }
-    .srk-run #srk-img-dpi { width: 4.8em; }
-    .srk-run #srk-img-name { flex: 1 1 10em; min-width: 0; width: auto; }
     .srk-run .srk-image-info { font-size: 12px; color: #555; margin: 0 0 0.45em; }
-    .srk-run .srk-name-row input[type="text"] { flex: 1 1 9em; min-width: 0; width: auto; }
-    .srk-run .srk-zoom-row label {
-      display: flex;
-      align-items: center;
-      gap: 0.35em;
-      margin: 0;
-      font-weight: normal;
-    }
     .srk-log {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11px;
@@ -580,11 +472,6 @@
     .srk-upd .srk-snap-form { grid-template-columns: auto 1fr auto 1fr; }
     .srk-upd .srk-snap-form select { width: 100%; }
     .srk-upd .srk-snap-form input[type="checkbox"] { width: auto; }
-    .srk-upd h3 {
-      margin: 0.6em 0 0.3em;
-      font-size: 12px;
-      font-weight: 700;
-    }
     .srk-upd-chart { display: block; width: 100%; height: auto; margin-bottom: 0.3em; }
     .srk-upd-chart .srk-bar { cursor: pointer; }
     .srk-upd-chart .srk-bar:hover rect.srk-barfill { opacity: 0.8; }
@@ -602,7 +489,6 @@
     .srk-upd-legend { display: flex; flex-wrap: wrap; gap: 0.2em 0.7em; font-size: 11px; color: #555; margin-bottom: 0.45em; }
     .srk-upd-legend span { display: inline-flex; align-items: center; gap: 0.3em; }
     .srk-upd-tileinfo { font-size: 11px; color: #555; margin-bottom: 0.45em; }
-    .srk-upd .srk-upd-opt { display: inline-flex; align-items: center; gap: 0.25em; font-size: 12px; cursor: pointer; }
     .srk-upd-log {
       font: 10.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
       background: #f4f4f4;
@@ -625,6 +511,121 @@
       padding: 1px 5px;
     }
     .srk-upd-arealabel::before { display: none; }
+
+    /* --- Shared form layout of the side panels (pipeline, tile updates) --- */
+    .srk-intro { font-size: 11.5px; color: #666; margin: 0 0 0.5em; }
+    .srk-sec { border-top: 1px solid #e4e4e4; padding-top: 0.4em; margin-top: 0.45em; }
+    .srk-sec[hidden] { display: none !important; }
+    .srk-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5em;
+      min-height: 1.6em;
+      margin-bottom: 0.3em;
+    }
+    .srk-sec-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #666;
+    }
+    .srk-grid {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+      gap: 0.3em 0.45em;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 0.35em;
+    }
+    .srk-grid > label:not(.srk-check) { color: #444; white-space: nowrap; }
+    .srk-grid .srk-span2 { grid-column: span 2; }
+    .srk-grid .srk-span3 { grid-column: span 3; }
+    .srk-grid [hidden] { display: none !important; }
+    .srk-panel .srk-grid input:not([type="checkbox"]):not([type="radio"]),
+    .srk-panel .srk-grid select {
+      font: inherit;
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 0.2em 0.3em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
+    .srk-panel .srk-grid input:disabled, .srk-panel .srk-grid select:disabled { background: #f2f2f2; color: #888; }
+    .srk-pair { display: flex; align-items: center; gap: 0.25em; min-width: 0; }
+    .srk-pair > input, .srk-pair > select { flex: 1 1 0; }
+    .srk-unit { color: #777; }
+    .srk-panel label.srk-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3em;
+      cursor: pointer;
+      white-space: nowrap;
+      font-size: 12px;
+      color: #222;
+      margin: 0;
+    }
+    .srk-panel label.srk-check input { margin: 0; }
+    .srk-checks { display: flex; flex-wrap: wrap; gap: 0.25em 0.9em; margin-bottom: 0.35em; }
+    .srk-seg { display: inline-flex; border: 1px solid #999; border-radius: 3px; overflow: hidden; font-size: 11.5px; flex-shrink: 0; }
+    .srk-seg label { margin: 0; cursor: pointer; position: relative; }
+    .srk-seg input { position: absolute; opacity: 0; pointer-events: none; }
+    .srk-seg span { display: block; padding: 0.1em 0.55em; background: #f4f4f4; color: #333; }
+    .srk-seg label + label span { border-left: 1px solid #999; }
+    .srk-seg input:checked + span { background: #2a2a2a; color: #fff; }
+    .srk-seg input:focus-visible + span { outline: 2px solid #4a7ab0; outline-offset: -2px; }
+    .srk-seg input:disabled + span { opacity: 0.5; cursor: not-allowed; }
+    .srk-src { display: flex; gap: 0.3em; min-width: 0; }
+    .srk-panel .srk-grid .srk-src select { width: auto; flex: 0 0 auto; }
+    .srk-panel .srk-grid .srk-src select.srk-grow { flex: 1 1 auto; min-width: 0; }
+    .srk-panel .srk-grid .srk-src select.srk-src-cc { width: 4em; }
+    .srk-src [hidden] { display: none !important; }
+    .srk-relname { font-size: 11.5px; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .srk-relname.srk-error { color: #a22; }
+    .srk-derived {
+      font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #777;
+      margin-bottom: 0.35em;
+      word-break: break-all;
+    }
+    .srk-btns { display: flex; flex-wrap: wrap; gap: 0.3em; margin-bottom: 0.35em; }
+    .srk-panel .srk-btns button, .srk-panel .srk-grid button { font-size: 12px; padding: 0.2em 0.5em; }
+    .srk-run-row { display: flex; flex-wrap: wrap; gap: 0.3em; align-items: center; margin-bottom: 0.45em; }
+    .srk-run-row select { flex: 1 1 10em; min-width: 0; font: inherit; font-size: 12px; padding: 0.25em 0.3em; border: 1px solid #bbb; border-radius: 3px; background: #fff; }
+    .srk-head-check { font-weight: normal; }
+    .srk-estimate { font-size: 11.5px; color: #555; margin: 0 0 0.35em; cursor: help; }
+    .srk-estimate[hidden] { display: none; }
+    .srk-panel button[data-armed="1"] { background: #fff3cd; border-color: #c9a227; color: #5c4800; }
+    .srk-panel button.srk-mini { font-size: 11.5px; padding: 0.05em 0.45em; }
+    .srk-pair > input[type="number"] { padding-left: 0.2em !important; padding-right: 0.1em !important; }
+
+    /* --- Layers panel (bottom left) --- */
+    .srk-layers { font-size: 12.5px; width: 15.5rem; padding: 6px 9px; }
+    .srk-lrow { display: flex; align-items: center; gap: 0.4em; min-height: 1.75em; }
+    .srk-lrow > label { display: inline-flex; align-items: center; gap: 0.4em; cursor: pointer; flex: 1 1 auto; min-width: 0; margin: 0; user-select: none; }
+    .srk-lrow > label input { margin: 0; }
+    .srk-layers select, .srk-layers button, .srk-layers input[type="text"], .srk-layers input[type="number"] {
+      font: inherit;
+      font-size: 11.5px;
+      padding: 0.1em 0.35em;
+      border: 1px solid #bbb;
+      border-radius: 3px;
+      background: #fff;
+      color: #222;
+    }
+    .srk-layers button { background: #f4f4f4; border-color: #999; cursor: pointer; }
+    .srk-layers button:hover { background: #ebebeb; }
+    .srk-lsub { margin: 0 0 0.25em 1.5em; font-size: 11.5px; color: #555; }
+    .srk-lsub[hidden] { display: none; }
+    .srk-lsub .srk-pair label { display: inline-flex; align-items: center; gap: 0.3em; }
+    .srk-layers #srk-metatile-size { width: 5.5em; }
+    .srk-layers #srk-gutter-size { width: 3em; }
+    .srk-layers .srk-compare-path { max-width: none; margin: 0 0 0.15em; }
+    .srk-panel .srk-grid button.srk-lock { padding: 0; flex: 0 0 auto; }
   </style>
 </head>
 <body>
@@ -694,6 +695,17 @@
         zmax: 20,
         data: "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
       },
+      {
+        // Same area as the "berlin" update area (update/areas.json): clipped to the city boundary
+        id: "berlin-clipped",
+        label: "Berlin (clipped to city boundary)",
+        bbox: "13.084654,52.335992,13.764851,52.677746",
+        zmin: 11,
+        zmax: 20,
+        data: "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+        clip: { relation: 62422, fade_m: 250, line: true },
+        parking: "parkraum-berlin-euvm",
+      },
     ];
 
     // Built-in image export formats, stored landscape (long side first).
@@ -749,6 +761,9 @@
       },
     ];
 
+    // Set by the pipeline panel: its current area as {bbox[, clip]} or null.
+    let pipelineArea = function () { return null; };
+
     const DEFAULT_CENTER = [52.4675, 13.4336];
     const DEFAULT_ZOOM = 17;
 
@@ -773,6 +788,7 @@
       "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
     let tileFormat = "webp";
+    let streetVisible = true; // "Straßenraumkarte" checkbox of the layers panel
     const streetLayer = L.tileLayer("tiles/{z}/{x}/{y}." + tileFormat, {
       minZoom: 0,
       maxZoom: 24,
@@ -782,6 +798,573 @@
       fadeAnimation: false,
       errorTileUrl: TRANSPARENT_PIXEL,
     });
+
+    // Outlines of clip relations, dash-dot like the --clip-line boundary of the
+    // rendered map. Shown only for the clip relation entered in the pipeline
+    // form and, with "Areas" on in the tile update panel, for the clip
+    // relation of the selected update area. The outline comes live from
+    // /api/boundary (local PBF of the data source, else the OSM API).
+    const clipLayer = L.layerGroup().addTo(map);
+    const clipOutline = (function () {
+      const wanted = {}; // source ("pipeline", "area") → {relation, data} or null
+      const cache = {}; // relation → Promise of the /api/boundary answer
+      let seq = 0;
+      let timer = null;
+      function fetchBoundary(relation, data) {
+        if (!cache[relation]) {
+          const url = "/api/boundary?relation=" + encodeURIComponent(relation) + "&data=" + encodeURIComponent(data || "");
+          cache[relation] = fetch(url)
+            .then((res) => res.json())
+            .catch((err) => ({ ok: false, error: String(err) }))
+            .then((body) => {
+              if (!body || !body.ok) {
+                delete cache[relation]; // try again next time
+                console.warn("Clip outline of relation " + relation + ": " + ((body && body.error) || "not available"));
+              }
+              return body;
+            });
+        }
+        return cache[relation];
+      }
+      async function redraw() {
+        const mine = ++seq;
+        const rels = {};
+        Object.keys(wanted).forEach((key) => {
+          const w = wanted[key];
+          if (w && !rels[w.relation]) rels[w.relation] = w.data;
+        });
+        const bodies = await Promise.all(Object.keys(rels).map((rel) => fetchBoundary(rel, rels[rel])));
+        if (mine !== seq) return; // a newer request is on its way
+        clipLayer.clearLayers();
+        bodies.forEach((body) => {
+          if (!body || !body.ok || !body.boundary) return;
+          L.geoJSON(body.boundary, {
+            interactive: false,
+            style: { color: "#b03a2e", weight: 1.5, opacity: 0.8, dashArray: "9 5 0.5 5", fill: false },
+          }).addTo(clipLayer);
+        });
+      }
+      return {
+        fetch: fetchBoundary,
+        // relation: OSM relation id (string/number) or empty; data: data source of that run/area
+        set(source, relation, data) {
+          const rel = String(relation == null ? "" : relation).trim();
+          const next = /^[1-9][0-9]*$/.test(rel) ? { relation: rel, data: data || "" } : null;
+          const prev = wanted[source] || null;
+          if (prev === next || (prev && next && prev.relation === next.relation)) {
+            wanted[source] = next;
+            return;
+          }
+          wanted[source] = next;
+          // wait until typing in a relation field pauses
+          clearTimeout(timer);
+          timer = setTimeout(redraw, 400);
+        },
+      };
+    })();
+
+    // Extent of a boundary relation + fade, computed like data_preparation.sh
+    // does without --bbox (fade + 2 % + 10 m, rounded outwards).
+    // Resolves to {name, bbox, bounds} or {error}.
+    async function boundaryExtent(relation, data, fade) {
+      const rel = String(relation == null ? "" : relation).trim();
+      if (!/^[1-9][0-9]*$/.test(rel)) return { error: "" };
+      const body = await clipOutline.fetch(rel, data || "");
+      if (!body || !body.ok || !body.boundary) return { error: (body && body.error) || "Boundary not found" };
+      boundaryGeoms[rel] = body.boundary;
+      const b = L.geoJSON(body.boundary).getBounds();
+      if (!b.isValid()) return { error: "Boundary has no area" };
+      const m = (Number.isFinite(Number(fade)) ? Number(fade) : 250) * 1.02 + 10;
+      const lat = ((b.getSouth() + b.getNorth()) / 2) * Math.PI / 180;
+      const dy = m / 111320;
+      const dx = m / (111320 * Math.cos(lat));
+      const out = (v) => Math.floor(v * 1e6 - 1) / 1e6;
+      const up = (v) => Math.ceil(v * 1e6 + 1) / 1e6;
+      const c = [out(b.getWest() - dx), out(b.getSouth() - dy), up(b.getEast() + dx), up(b.getNorth() + dy)];
+      return {
+        name: body.name || "",
+        bbox: c.map((v) => v.toFixed(6)).join(","),
+        bounds: L.latLngBounds([c[1], c[0]], [c[3], c[2]]),
+      };
+    }
+
+    // --- Tile count and duration estimates (pipeline start, tile update rebuild) ---
+    // Tiles written by a render: all tiles of the bbox, or with a boundary clip
+    // only those touching boundary + fade (render/map_clip.py), per zoom.
+    // Duration: tiles per zoom × wall time per tile at that zoom (low zooms
+    // cost far more per tile), plus import and upload. The times come from a
+    // full rebuild on the development computer (958,591 tiles z13–20, about
+    // 7 parallel workers; import 61 min for 388 km², render 5 h 47 min,
+    // upload 94 min);
+    // earlier full rebuilds on this computer scale them (tile updates panel).
+    const MS_PER_TILE = { 13: 17500, 14: 6200, 15: 1150, 16: 260, 17: 58, 18: 27, 19: 22.5, 20: 15.3 };
+    const msPerTile = (z) => (z < 13 ? MS_PER_TILE[13] * Math.pow(3, 13 - z) : z > 20 ? MS_PER_TILE[20] : MS_PER_TILE[z]);
+    // import + processing grows with the area: 61 min for the 388 km² above
+    const importMinutes = (km2) => 5 + 0.145 * km2;
+    const UPLOAD_MS_PER_TILE = 5.9;
+    let measuredFactor = null; // actual ÷ modelled duration of earlier rebuilds here
+    const boundaryGeoms = {}; // relation → GeoJSON geometry, filled by boundaryExtent()
+    const MERC = 20037508.342789244;
+    const mercX = (lon) => (lon * MERC) / 180;
+    const mercY = (lat) => {
+      const r = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
+      return (Math.log(Math.tan(Math.PI / 4 + r / 2)) * MERC) / Math.PI;
+    };
+
+    // {zoom: tiles} or null
+    function bboxTileCount(bbox, zmin, zmax) {
+      const p = String(bbox || "").split(",").map(Number);
+      if (p.length !== 4 || p.some(isNaN) || !(zmax >= zmin) || zmin < 0 || zmax > 24) return null;
+      const total = {};
+      for (let z = zmin; z <= zmax; z++) {
+        const n = Math.pow(2, z);
+        const T = (2 * MERC) / n;
+        const ix = (x) => Math.min(n - 1, Math.max(0, Math.floor((x + MERC) / T)));
+        const iy = (y) => Math.min(n - 1, Math.max(0, Math.floor((MERC - y) / T)));
+        total[z] = (ix(mercX(p[2])) - ix(mercX(p[0])) + 1) * (iy(mercY(p[1])) - iy(mercY(p[3])) + 1);
+      }
+      return total;
+    }
+
+    // Tiles touching the polygon buffered by fade_m ground metres (the tile
+    // grown by the buffer distance, so corners count slightly generously).
+    const clipCountCache = {};
+    function clipTileCount(rel, fade, zmin, zmax) {
+      const geom = boundaryGeoms[rel];
+      if (!geom || !(zmax >= zmin) || zmin < 0 || zmax > 24) return null;
+      const key = [rel, fade, Number(zmin), Number(zmax)].join("/");
+      if (key in clipCountCache) return clipCountCache[key];
+      const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.coordinates;
+      const edges = [];
+      let ymin = Infinity, ymax = -Infinity, latMin = 90, latMax = -90;
+      polys.forEach((poly) => poly.forEach((ring) => {
+        for (let i = 1; i < ring.length; i++) {
+          const x1 = mercX(ring[i - 1][0]), y1 = mercY(ring[i - 1][1]);
+          const x2 = mercX(ring[i][0]), y2 = mercY(ring[i][1]);
+          edges.push([x1, y1, x2, y2]);
+          ymin = Math.min(ymin, y1, y2);
+          ymax = Math.max(ymax, y1, y2);
+          latMin = Math.min(latMin, ring[i][1]);
+          latMax = Math.max(latMax, ring[i][1]);
+        }
+      }));
+      if (!edges.length) return null;
+      const d = Math.max(0, Number(fade) || 0) / Math.cos((((latMin + latMax) / 2) * Math.PI) / 180);
+      const total = {};
+      for (let z = zmin; z <= zmax; z++) {
+        total[z] = 0;
+        const n = Math.pow(2, z);
+        const T = (2 * MERC) / n;
+        const j0 = Math.max(0, Math.floor((MERC - ymax - d) / T));
+        const j1 = Math.min(n - 1, Math.floor((MERC - ymin + d) / T));
+        const rows = j1 - j0 + 1;
+        const buckets = Array.from({ length: rows }, () => []);
+        edges.forEach((e) => {
+          const ea = Math.max(j0, Math.floor((MERC - d - Math.max(e[1], e[3])) / T) - 1);
+          const eb = Math.min(j1, Math.floor((MERC + d - Math.min(e[1], e[3])) / T));
+          for (let j = ea; j <= eb; j++) buckets[j - j0].push(e);
+        });
+        for (let j = j0; j <= j1; j++) {
+          const yt = MERC - j * T + d, yb = MERC - (j + 1) * T - d;
+          const iv = [];
+          const list = buckets[j - j0];
+          // edge pieces inside the band
+          for (const [x1, y1, x2, y2] of list) {
+            const lo = Math.min(y1, y2), hi = Math.max(y1, y2);
+            if (hi < yb || lo > yt) continue;
+            const xAt = (y) => (y2 === y1 ? x1 : x1 + ((x2 - x1) * (y - y1)) / (y2 - y1));
+            const xa = y1 === y2 ? x1 : xAt(Math.max(lo, yb));
+            const xb = y1 === y2 ? x2 : xAt(Math.min(hi, yt));
+            iv.push([Math.min(xa, xb), Math.max(xa, xb)]);
+          }
+          // interior along the band's top and bottom line (even-odd)
+          [yt, yb].forEach((y) => {
+            const xs = [];
+            for (const [x1, y1, x2, y2] of list) {
+              if ((y1 > y) !== (y2 > y)) xs.push(x1 + ((x2 - x1) * (y - y1)) / (y2 - y1));
+            }
+            xs.sort((p, q) => p - q);
+            for (let k = 0; k + 1 < xs.length; k += 2) iv.push([xs[k], xs[k + 1]]);
+          });
+          if (!iv.length) continue;
+          const tiles = iv
+            .map(([a, b]) => [Math.max(0, Math.floor((a - d + MERC) / T)), Math.min(n - 1, Math.floor((b + d + MERC) / T))])
+            .sort((p, q) => p[0] - q[0]);
+          let [s0, s1] = tiles[0];
+          for (let k = 1; k < tiles.length; k++) {
+            if (tiles[k][0] <= s1 + 1) s1 = Math.max(s1, tiles[k][1]);
+            else { total[z] += s1 - s0 + 1; [s0, s1] = tiles[k]; }
+          }
+          total[z] += s1 - s0 + 1;
+        }
+      }
+      clipCountCache[key] = total;
+      return total;
+    }
+
+    // Tiles per zoom of an area: {perZoom, exact} or null.
+    function areaTiles(area) {
+      const zmin = Number(area.zmin), zmax = Number(area.zmax);
+      if (area.clip && area.clip.relation) {
+        const c = clipTileCount(String(area.clip.relation), area.clip.fade_m, zmin, zmax);
+        if (c) return { perZoom: c, exact: true };
+        const b = bboxTileCount(area.bbox, zmin, zmax);
+        return b ? { perZoom: b, exact: false } : null;
+      }
+      const b = bboxTileCount(area.bbox, zmin, zmax);
+      return b ? { perZoom: b, exact: true } : null;
+    }
+    // Ground area in km² covered by the tiles of the highest zoom.
+    function tilesAreaKm2(perZoom, bbox) {
+      const zs = Object.keys(perZoom).map(Number);
+      if (!zs.length) return 0;
+      const z = Math.max(...zs);
+      const p = String(bbox || "").split(",").map(Number);
+      const lat = p.length === 4 && !p.some(isNaN) ? (p[1] + p[3]) / 2 : 0;
+      const side = (40075.016686 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, z);
+      const tilesKm2 = perZoom[z] * side * side;
+      if (lat === 0 && !(p.length === 4)) return tilesKm2;
+      // tiles of a low zoom stick out far beyond the area: not more than the bbox
+      const bboxKm2 = Math.abs(p[2] - p[0]) * 111.32 * Math.cos((lat * Math.PI) / 180) * Math.abs(p[3] - p[1]) * 111.32;
+      return Math.min(tilesKm2, bboxKm2);
+    }
+    // Modelled minutes (before the measured factor); parts: import, upload.
+    function modelMinutes(perZoom, parts, bbox) {
+      let ms = 0, tiles = 0;
+      const km2 = tilesAreaKm2(perZoom, bbox);
+      const p = String(bbox || "").split(",").map(Number);
+      const lat = p.length === 4 && !p.some(isNaN) ? (p[1] + p[3]) / 2 : 0;
+      const side13 = (40075.016686 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, 13);
+      Object.keys(perZoom).forEach((zs) => {
+        const z = Number(zs);
+        let cost = perZoom[zs] * msPerTile(z);
+        // below z13 a tile holds more and more area, but a zoom level never
+        // costs more than drawing all data of the area once (as at z13)
+        if (z < 13) cost = Math.min(cost, Math.max(perZoom[zs], km2 / (side13 * side13)) * MS_PER_TILE[13]);
+        ms += cost;
+        tiles += perZoom[zs];
+      });
+      if (parts.upload) ms += tiles * UPLOAD_MS_PER_TILE;
+      return ms / 60000 + (parts.import ? importMinutes(tilesAreaKm2(perZoom, bbox)) : 0);
+    }
+
+    // area: {bbox, zmin, zmax, clip?: {relation, fade_m}}; parts: {import, upload}
+    // → {text, title} or null
+    function renderEstimate(area, what, parts) {
+      const t = areaTiles(area);
+      if (!t) return null;
+      const tiles = Object.values(t.perZoom).reduce((x, y) => x + y, 0);
+      if (!tiles) return null;
+      // two significant digits, shortened: 980, 21k, 960k, 2.4M, 56M
+      const round = (v) => {
+        const m = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1));
+        const r = Math.round(v / m) * m;
+        const short = (x, unit) => (x >= 10 ? Math.round(x) : Math.round(x * 10) / 10) + unit;
+        return r >= 1e9 ? short(r / 1e9, "G") : r >= 1e6 ? short(r / 1e6, "M") : r >= 1e3 ? short(r / 1e3, "k") : String(r);
+      };
+      const measured = measuredFactor != null;
+      const min = modelMinutes(t.perZoom, parts || {}, area.bbox) * (measured ? measuredFactor : 1);
+      const span = min < 15 ? "a few minutes" : min < 60 ? "up to an hour" : min < 6 * 60 ? "a few hours"
+        : min < 12 * 60 ? "many hours (overnight)" : min < 36 * 60 ? "about a day" : min < 7 * 24 * 60 ? "several days" : "more than a week";
+      const zmin = Number(area.zmin), zmax = Number(area.zmax);
+      return {
+        text: (t.exact ? "\u2248 " : "\u2264 ") + round(tiles) + " tiles \u00b7 " + span + (measured ? "" : ", rough guess"),
+        title: what + " at z" + zmin + "\u2013" + zmax + ": " + tiles.toLocaleString("en-GB") + " tiles"
+          + (area.clip && area.clip.relation
+            ? (t.exact ? " touching the boundary + fade-out." : " of the bounding box; fewer once the boundary is loaded (only tiles touching boundary + fade-out are written).")
+            : " of the bounding box.")
+          + "\nDuration, very rough: low zoom levels cost much more time per tile than high ones; "
+          + (measured ? "the times per zoom are scaled to earlier full rebuilds on this computer." : "the times per zoom come from another computer, as no full rebuild is recorded here yet.")
+          + (parts && parts.import ? " Includes download and import (growing with the area)." : "")
+          + (parts && parts.upload ? " Includes the upload." : "")
+          + " The actual time depends a lot on the computer and the map content.",
+      };
+    }
+    function setEstimate(el, est) {
+      el._estSeq = (el._estSeq || 0) + 1; // cancels a pending calculation
+      el.hidden = !est;
+      el.textContent = est ? est.text : "";
+      el.title = est ? est.title : "";
+    }
+    // Shows the estimate; while the boundary is still being looked up
+    // (pending) or its tile count takes a moment, the old figures give way
+    // to a placeholder first.
+    function showEstimateFor(el, area, what, pending, parts) {
+      const rel = area && area.clip && area.clip.relation ? String(area.clip.relation) : null;
+      const slow = pending || (rel && boundaryGeoms[rel]
+        && !([rel, area.clip.fade_m, Number(area.zmin), Number(area.zmax)].join("/") in clipCountCache));
+      if (!slow) return setEstimate(el, area ? renderEstimate(area, what, parts) : null);
+      setEstimate(el, { text: "Calculating tile count and duration \u2026", title: "" });
+      if (pending) return;
+      const mine = el._estSeq;
+      requestAnimationFrame(function () {
+        setTimeout(function () {
+          if (el._estSeq === mine) setEstimate(el, renderEstimate(area, what, parts));
+        }, 0);
+      });
+    }
+
+    // Short form of a bbox string for display (full value as tooltip).
+    function shortBbox(bbox) {
+      return String(bbox || "").split(",").map((v) => Number(v).toFixed(3)).join(", ");
+    }
+    function showExtent(el, bbox) {
+      el.textContent = bbox ? "Extent " + shortBbox(bbox) : "Extent: boundary + fade-out";
+      el.title = (bbox ? bbox + "\n" : "") + "Extent used for import and rendering: boundary + fade-out";
+    }
+
+    // HTML of the shared "Area" section: bounding box or OSM boundary relation.
+    // p: id prefix; buttons: extra HTML for the bounding box buttons row.
+    function areaSectionHtml(p, buttons, relButtons, headExtra) {
+      return `
+          <div class="srk-sec" id="${p}-area-sec">
+            <div class="srk-sec-head">
+              <span class="srk-sec-title" style="flex:1 1 auto">Area</span>
+              ${headExtra || ""}
+              <span class="srk-seg" role="radiogroup" aria-label="Area defined by">
+                <label title="Rectangle in WGS84 coordinates, drawn on the map or typed in"><input type="radio" name="${p}-area" value="bbox" checked /><span>Bounding box</span></label>
+                <label title="Administrative boundary from OSM: data, labels and tiles are cut to it and the map fades out beyond it"><input type="radio" name="${p}-area" value="relation" /><span>OSM boundary</span></label>
+              </span>
+            </div>
+            <div id="${p}-bbox-wrap">
+              <input type="text" class="srk-bbox" id="${p}-bbox" placeholder="xmin,ymin,xmax,ymax (WGS84), e.g. 13.39,52.45,13.49,52.50" spellcheck="false" autocomplete="off" title="Area in WGS84 degrees: west,south,east,north. Enter applies it." />
+              <div class="srk-btns" style="margin-top:0.3em">${buttons}</div>
+            </div>
+            <div id="${p}-rel-wrap" hidden>
+              <div class="srk-grid">
+                <label for="${p}-rel" title="Id of an OSM boundary relation, e.g. 62422 = Berlin. It must be contained in the data.">Relation ID</label>
+                <input type="number" id="${p}-rel" min="1" step="1" placeholder="e.g. 62422" title="Id of an OSM boundary relation, e.g. 62422 = Berlin. It must be contained in the data." />
+                <span class="srk-relname srk-span2" id="${p}-relname"></span>
+                <label for="${p}-fade" title="Width of the fade into the background outside the boundary (0 = hard edge)">Fade-out</label>
+                <span class="srk-pair" title="Width of the fade into the background outside the boundary (0 = hard edge)"><input type="number" id="${p}-fade" min="0" max="1000" step="10" value="250" /><span class="srk-unit">m</span></span>
+                <label class="srk-check srk-span2" title="Also draw the boundary as a red dash-dot line on the map"><input type="checkbox" id="${p}-line" /> Draw boundary line</label>
+              </div>
+              <div class="srk-btns" style="align-items:center">
+                <span class="srk-derived" id="${p}-derived" style="flex:1 1 auto;margin:0" title="Extent used for import and rendering: boundary + fade-out"></span>
+                ${relButtons || ""}
+              </div>
+            </div>
+          </div>`;
+    }
+
+    // --- Data source picker: local PBF (data/osm) or Geofabrik country → region ---
+    let pbfListPromise = null;
+    function loadPbfList(force) {
+      if (!pbfListPromise || force) {
+        pbfListPromise = fetch("/api/pbfs")
+          .then((res) => {
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return res.json();
+          })
+          .then((data) => data.files || []);
+      }
+      return pbfListPromise;
+    }
+
+    let geofabrikPromise = null;
+    function loadGeofabrik() {
+      if (!geofabrikPromise) {
+        geofabrikPromise = fetch("/api/geofabrik")
+          .then((res) => res.json())
+          .then((data) => {
+            if (!data.ok || !Array.isArray(data.regions)) throw new Error(data.error || "no regions");
+            return data.regions;
+          })
+          .catch((err) => {
+            console.warn("Geofabrik index not available, using the built-in list: " + (err.message || err));
+            return GEOFABRIK_FALLBACK;
+          })
+          .then(function (regions) {
+            const byId = {};
+            const children = {};
+            const byFile = {};
+            regions.forEach((r) => {
+              byId[r.id] = r;
+              byFile[r.url.split("/").pop()] = r;
+              if (r.parent) (children[r.parent] = children[r.parent] || []).push(r);
+            });
+            Object.values(children).forEach((list) => list.sort((a, b) => a.name.localeCompare(b.name)));
+            const countries = [];
+            regions.forEach((r) => (r.iso || []).forEach((code) => countries.push({ code: code, region: r })));
+            countries.sort((a, b) => a.code.localeCompare(b.code) || a.region.name.localeCompare(b.region.name));
+            return { byId, children, byFile, countries };
+          });
+      }
+      return geofabrikPromise;
+    }
+    const GEOFABRIK_FALLBACK = [{ id: "germany", name: "Germany", iso: ["DE"], url: "https://download.geofabrik.de/europe/germany-latest.osm.pbf" }].concat(
+      GEOFABRIK_PRESETS.filter((p) => !/germany-latest/.test(p.url)).map((p) => ({
+        id: p.url.split("/").pop().replace(/-latest\.osm\.pbf$/, ""),
+        name: p.label,
+        parent: "germany",
+        url: p.url,
+      }))
+    );
+
+    function dataSourceHtml(p) {
+      return `<div class="srk-src">
+              <select id="${p}-kind" title="Where the OpenStreetMap data comes from: a PBF file in data/osm/ or a Geofabrik download"><option value="local">Local file</option><option value="geofabrik">Geofabrik</option></select>
+              <select id="${p}-local" class="srk-grow" title="PBF file in data/osm/"><option value="">Loading…</option></select>
+              <select id="${p}-cc" class="srk-src-cc" title="Country" hidden></select>
+              <select id="${p}-region" class="srk-grow" title="Geofabrik region (downloaded before the import)" hidden></select>
+            </div>`;
+    }
+
+    // opts.localValue(file) → value of a local file (default: its repo path);
+    // opts.preferLocal: RegExp of the local file picked by default.
+    function bindDataSource(root, p, opts) {
+      opts = opts || {};
+      const q = (id) => root.querySelector("#" + p + "-" + id);
+      const kind = q("kind"), local = q("local"), cc = q("cc"), region = q("region");
+      const localValue = opts.localValue || ((f) => f.path);
+      const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      let tree = null;
+      let wanted = null; // value set before the lists were loaded
+      let ccExpanded = false;
+
+      function showKind() {
+        const g = kind.value === "geofabrik";
+        local.hidden = g;
+        cc.hidden = !g;
+        region.hidden = !g;
+      }
+      // The country list shows only the codes; names while it is open.
+      function setCcLabels(expand) {
+        if (!tree || ccExpanded === expand) return;
+        ccExpanded = expand;
+        Array.from(cc.options).forEach((o) => {
+          o.textContent = expand && o.dataset.name ? o.value + " – " + o.dataset.name : o.value || "?";
+        });
+      }
+      function countryOf(r) {
+        for (let x = r; x; x = tree.byId[x.parent]) if (x.iso && x.iso.length) return x.iso[0];
+        return "";
+      }
+      function fillCountries() {
+        ccExpanded = false;
+        cc.innerHTML = tree.countries
+          .map((c) => `<option value="${esc(c.code)}" data-name="${esc(c.region.name)}" title="${esc(c.region.name)}">${esc(c.code)}</option>`)
+          .join("");
+      }
+      function fillRegions(code) {
+        let html = "";
+        const walk = (r, depth) => {
+          (tree.children[r.id] || []).forEach((c) => {
+            html += `<option value="${esc(c.url)}" data-file="${esc(c.url.split("/").pop())}">${"  ".repeat(depth)}${esc(c.name)}</option>`;
+            walk(c, depth + 1);
+          });
+        };
+        tree.countries.filter((c) => c.code === code).forEach((c) => {
+          html += `<option value="${esc(c.region.url)}" data-file="${esc(c.region.url.split("/").pop())}">${esc(c.region.name)} (whole country)</option>`;
+          walk(c.region, 1);
+        });
+        region.innerHTML = html;
+      }
+      function setGeofabrik(url) {
+        kind.value = "geofabrik";
+        const file = url.split("/").pop();
+        const r = Object.values(tree.byId).find((x) => x.url === url) || tree.byFile[file];
+        const code = r ? countryOf(r) : "";
+        if (code) {
+          fillCountries();
+          cc.value = code;
+          fillRegions(code);
+          const opt = Array.from(region.options).find((o) => o.value === url || o.dataset.file === file);
+          if (opt) {
+            opt.value = url; // keep the exact URL (e.g. an older download path)
+            region.value = url;
+            return;
+          }
+        }
+        fillCountries();
+        cc.insertAdjacentHTML("afterbegin", '<option value="">?</option>');
+        cc.value = "";
+        region.innerHTML = `<option value="${esc(url)}">${esc(file)}</option>`;
+        region.value = url;
+      }
+      function setLocal(value) {
+        kind.value = "local";
+        let opt = Array.from(local.options).find((o) => o.value === value);
+        if (!opt && value) {
+          local.insertAdjacentHTML("beforeend", `<option value="${esc(value)}">${esc(value.split("/").pop())} (not found)</option>`);
+        }
+        local.value = value;
+      }
+      function apply(value) {
+        value = (value || "").trim();
+        if (!value) return;
+        if (/^https?:/i.test(value)) setGeofabrik(value);
+        else setLocal(value);
+        showKind();
+      }
+
+      const ready = Promise.all([
+        loadPbfList().catch(() => null),
+        loadGeofabrik(),
+      ]).then(function ([files, t]) {
+        tree = t;
+        if (files == null) {
+          const fb = opts.fallbackLocal || "data/osm/berlin-latest.osm.pbf";
+          local.innerHTML = `<option value="${esc(fb)}">${esc(fb.split("/").pop())} (fallback)</option>`;
+        } else if (!files.length) {
+          local.innerHTML = '<option value="">(no .pbf in data/osm)</option>';
+        } else {
+          local.innerHTML = files
+            .map((f) => `<option value="${esc(localValue(f))}" title="${esc(f.path)}">${esc(f.name)} (${formatSize(f.size)})</option>`)
+            .join("");
+          const pref = opts.preferLocal && files.find((f) => opts.preferLocal.test(f.name));
+          if (pref) local.value = localValue(pref);
+        }
+        fillCountries();
+        cc.value = "DE";
+        fillRegions(cc.value || (tree.countries[0] && tree.countries[0].code));
+        const berlin = Array.from(region.options).find((o) => o.dataset.file === "berlin-latest.osm.pbf");
+        if (berlin) region.value = berlin.value;
+        if (wanted != null) apply(wanted);
+        wanted = null;
+        showKind();
+      });
+
+      // Switching the kind keeps the same extract if possible (local copy ↔ download).
+      kind.addEventListener("change", function () {
+        if (tree) {
+          if (kind.value === "local") {
+            const file = (region.value || "").split("/").pop();
+            const opt = Array.from(local.options).find((o) => o.value.split("/").pop() === file);
+            if (opt) local.value = opt.value;
+          } else {
+            const r = tree.byFile[(local.value || "").split("/").pop()];
+            if (r && countryOf(r)) setGeofabrik(r.url);
+          }
+        }
+        showKind();
+      });
+      cc.addEventListener("mousedown", () => setCcLabels(true));
+      cc.addEventListener("focus", () => setCcLabels(true));
+      cc.addEventListener("blur", () => setCcLabels(false));
+      cc.addEventListener("change", function () {
+        setCcLabels(false);
+        const unknown = cc.querySelector('option[value=""]');
+        if (unknown && cc.value) unknown.remove();
+        fillRegions(cc.value);
+      });
+      showKind();
+
+      return {
+        ready: ready,
+        get() {
+          if (kind.value === "local") return local.value || null;
+          return region.value || null;
+        },
+        set(value) {
+          if (!tree) wanted = value;
+          else apply(value);
+        },
+        setDisabled(on) {
+          [kind, local, cc, region].forEach((el) => (el.disabled = on));
+        },
+      };
+    }
 
     function setTileFormat(fmt) {
       tileFormat = ["webp", "png", "jpg"].indexOf(fmt) >= 0 ? fmt : "webp";
@@ -817,7 +1400,7 @@
       } catch (_) {
         /* preview opened without preview_server */
       }
-      if (!map.hasLayer(streetLayer)) streetLayer.addTo(map);
+      if (streetVisible && !map.hasLayer(streetLayer)) streetLayer.addTo(map);
     }
 
     syncTilesFromServer({ setView: true });
@@ -892,6 +1475,10 @@
         pathEl.classList.toggle("srk-muted", !comparePath);
       }
       if (check && check.checked !== compareEnabled) check.checked = compareEnabled;
+      const sub = document.getElementById("srk-compare-sub");
+      if (sub) sub.hidden = !compareEnabled;
+      const pick = document.getElementById("srk-compare-pick");
+      if (pick) pick.title = comparePath ? "Folder: " + comparePath + " — click to choose another" : "Choose the folder with the comparison tiles (system dialog)";
       if (warn) {
         if (opts.warning) {
           warn.hidden = false;
@@ -1086,7 +1673,7 @@
       const prevLabel = pickBtn ? pickBtn.textContent : "";
       if (pickBtn) {
         pickBtn.disabled = true;
-        pickBtn.textContent = "Dialog open…";
+        pickBtn.textContent = "…";
       }
       updateCompareUi({
         warning: "Folder dialog opened in the file manager — please choose a directory there.",
@@ -1109,7 +1696,7 @@
       } finally {
         if (pickBtn) {
           pickBtn.disabled = false;
-          pickBtn.textContent = prevLabel || "Choose directory";
+          pickBtn.textContent = prevLabel || "Folder…";
         }
       }
     }
@@ -1366,7 +1953,8 @@
     const ZoomControl = L.Control.extend({
       options: { position: "topleft" },
       onAdd: function (map) {
-        const div = L.DomUtil.create("div", "srk-panel srk-zoom");
+        const div = L.DomUtil.create("div", "srk-zoom");
+        div.title = "Current zoom level";
         const update = () => {
           div.textContent = "Zoom " + map.getZoom();
         };
@@ -1379,96 +1967,56 @@
     const LayerTogglesControl = L.Control.extend({
       options: { position: "bottomleft" },
       onAdd: function (map) {
-        const div = L.DomUtil.create("div", "srk-panel srk-meta");
-
-        const osmLabel = L.DomUtil.create("label", "", div);
-        const osmInput = L.DomUtil.create("input", "", osmLabel);
-        osmInput.type = "checkbox";
-        osmInput.id = "srk-osm-toggle";
-        osmLabel.appendChild(document.createTextNode("Show OSM tiles"));
-
-        const fmtRow = L.DomUtil.create("div", "srk-meta-params", div);
-        fmtRow.style.marginTop = "0.4em";
-        const fmtLabel = L.DomUtil.create("label", "", fmtRow);
-        fmtLabel.appendChild(document.createTextNode("Tiles"));
-        const fmtSelect = L.DomUtil.create("select", "", fmtLabel);
-        fmtSelect.id = "srk-view-format";
-        fmtSelect.style.width = "auto";
-        fmtSelect.style.font = "inherit";
-        fmtSelect.style.padding = "0.2em 0.3em";
-        fmtSelect.style.border = "1px solid #bbb";
-        fmtSelect.style.borderRadius = "3px";
-        fmtSelect.style.background = "#fff";
-        [["webp", "WebP"], ["jpg", "JPG"], ["png", "PNG"]].forEach(function (pair) {
-          const opt = document.createElement("option");
-          opt.value = pair[0];
-          opt.textContent = pair[1];
-          if (pair[0] === tileFormat) opt.selected = true;
-          fmtSelect.appendChild(opt);
-        });
-
-        const compareBox = L.DomUtil.create("div", "srk-compare", div);
-
-        const cmpLabel = L.DomUtil.create("label", "", compareBox);
-        const cmpInput = L.DomUtil.create("input", "", cmpLabel);
-        cmpInput.type = "checkbox";
-        cmpInput.id = "srk-compare-toggle";
-        cmpLabel.appendChild(document.createTextNode("Show comparison tiles"));
-
-        const cmpPath = L.DomUtil.create("span", "srk-compare-path srk-muted", compareBox);
-        cmpPath.id = "srk-compare-path";
-        cmpPath.textContent = "No directory chosen";
-
-        const cmpWarn = L.DomUtil.create("div", "srk-compare-warn", compareBox);
-        cmpWarn.id = "srk-compare-warn";
-        cmpWarn.hidden = true;
-
-        const cmpRow = L.DomUtil.create("div", "srk-row", compareBox);
-        cmpRow.style.marginBottom = "0.35em";
-        const cmpPick = L.DomUtil.create("button", "", cmpRow);
-        cmpPick.type = "button";
-        cmpPick.id = "srk-compare-pick";
-        cmpPick.textContent = "Choose directory";
-        cmpPick.title = "System dialog to browse the disk";
-
-        const opRow = L.DomUtil.create("div", "srk-opacity-row", compareBox);
-        const opCaption = L.DomUtil.create("span", "", opRow);
-        opCaption.textContent = "Opacity";
-        const opInput = L.DomUtil.create("input", "", opRow);
-        opInput.type = "range";
-        opInput.id = "srk-compare-opacity";
-        opInput.min = "0";
-        opInput.max = "100";
+        const div = L.DomUtil.create("div", "srk-panel srk-layers");
+        div.innerHTML = `
+          <div class="srk-lrow">
+            <label title="The rendered map: tiles from render/tiles"><input type="checkbox" id="srk-street-toggle" checked /> Straßenraumkarte</label>
+            <select id="srk-view-format" title="File format of the tiles in render/tiles">
+              <option value="webp">WebP</option><option value="jpg">JPEG</option><option value="png">PNG</option>
+            </select>
+          </div>
+          <div class="srk-lrow">
+            <label title="OpenStreetMap standard map underneath, for orientation"><input type="checkbox" id="srk-osm-toggle" /> OSM base map</label>
+          </div>
+          <div class="srk-lrow">
+            <label title="Tiles from another folder on top, e.g. an older render, to compare"><input type="checkbox" id="srk-compare-toggle" /> Comparison tiles</label>
+            <button type="button" id="srk-compare-pick" title="Choose the folder with the comparison tiles (system dialog)">Folder…</button>
+          </div>
+          <div class="srk-lsub" id="srk-compare-sub" hidden>
+            <span class="srk-compare-path srk-muted" id="srk-compare-path">No directory chosen</span>
+            <div class="srk-opacity-row">
+              <span>Opacity</span>
+              <input type="range" id="srk-compare-opacity" min="0" max="100" />
+              <span class="srk-opacity-val" id="srk-compare-opacity-val"></span>
+            </div>
+          </div>
+          <div class="srk-compare-warn srk-lsub" id="srk-compare-warn" hidden></div>
+          <div class="srk-lrow">
+            <label title="Outline of the metatiles rendered in one go; shaded: gutter tiles rendered only for labels"><input type="checkbox" id="srk-metatile-toggle" /> Metatile grid</label>
+          </div>
+          <div class="srk-lsub" id="srk-meta-sub" hidden>
+            <span class="srk-pair">
+              <label title="N for all zoom levels, or N,Z:M for M from zoom level Z on (e.g. 8,18:16)">Size <input type="text" id="srk-metatile-size" spellcheck="false" /></label>
+              <label title="Extra tiles rendered around each metatile">Gutter <input type="number" id="srk-gutter-size" min="0" max="16" /></label>
+            </span>
+          </div>`;
+        const $ = (id) => div.querySelector("#" + id);
+        const streetInput = $("srk-street-toggle");
+        const osmInput = $("srk-osm-toggle");
+        const fmtSelect = $("srk-view-format");
+        const cmpInput = $("srk-compare-toggle");
+        const cmpPick = $("srk-compare-pick");
+        const cmpSub = $("srk-compare-sub");
+        const opInput = $("srk-compare-opacity");
+        const metaInput = $("srk-metatile-toggle");
+        const metaSub = $("srk-meta-sub");
+        const mtInput = $("srk-metatile-size");
+        const gInput = $("srk-gutter-size");
+        fmtSelect.value = tileFormat;
         opInput.value = String(Math.round(compareOpacity * 100));
-        const opVal = L.DomUtil.create("span", "srk-opacity-val", opRow);
-        opVal.id = "srk-compare-opacity-val";
-        opVal.textContent = Math.round(compareOpacity * 100) + "\u00a0%";
-
-        const metaLabel = L.DomUtil.create("label", "", div);
-        metaLabel.style.marginTop = "0.4em";
-        const metaInput = L.DomUtil.create("input", "", metaLabel);
-        metaInput.type = "checkbox";
-        metaInput.id = "srk-metatile-toggle";
-        metaLabel.appendChild(document.createTextNode("Show metatile areas"));
-
-        const params = L.DomUtil.create("div", "srk-meta-params", div);
-        const mtLabel = L.DomUtil.create("label", "", params);
-        mtLabel.appendChild(document.createTextNode("Metatile"));
-        const mtInput = L.DomUtil.create("input", "", mtLabel);
-        mtInput.type = "text";
-        mtInput.size = 8;
-        mtInput.title = "N for all zoom levels, or N,Z:M for M from zoom level Z on (e.g. 8,18:16)";
+        $("srk-compare-opacity-val").textContent = Math.round(compareOpacity * 100) + "\u00a0%";
         mtInput.value = metatileSpec;
-        mtInput.id = "srk-metatile-size";
-
-        const gLabel = L.DomUtil.create("label", "", params);
-        gLabel.appendChild(document.createTextNode("Gutter"));
-        const gInput = L.DomUtil.create("input", "", gLabel);
-        gInput.type = "number";
-        gInput.min = "0";
-        gInput.max = "16";
         gInput.value = String(gutterSize);
-        gInput.id = "srk-gutter-size";
 
         L.DomEvent.disableClickPropagation(div);
         L.DomEvent.disableScrollPropagation(div);
@@ -1490,6 +2038,11 @@
           rebuildMetatileLayer();
         }
 
+        L.DomEvent.on(streetInput, "change", function () {
+          streetVisible = streetInput.checked;
+          if (streetVisible) streetLayer.addTo(map);
+          else map.removeLayer(streetLayer);
+        });
         L.DomEvent.on(osmInput, "change", function () {
           if (osmInput.checked) {
             osmLayer.addTo(map);
@@ -1512,6 +2065,7 @@
         });
         L.DomEvent.on(metaInput, "change", function () {
           metatileVisible = metaInput.checked;
+          metaSub.hidden = !metatileVisible;
           if (metatileVisible) {
             if (!metatileLayer) metatileLayer = createMetatileLayer();
             metatileLayer.addTo(map);
@@ -1563,139 +2117,124 @@
         L.DomEvent.disableScrollPropagation(root);
 
         root.innerHTML = `
-          <h2>Pipeline (run.sh)</h2>
+          <h2>Pipeline</h2>
+          <p class="srk-intro">Prepare an area locally and render it: tiles for this map or one print image.</p>
           <div class="srk-api-warn" id="srk-api-warn" hidden></div>
-          <p class="srk-hint">Draw or enter a BBOX, choose a data source, then start. Drag the frame's edges or corners to adjust it.</p>
 
-          <div class="srk-field">
-            <span>Preset</span>
-            <select id="srk-pipeline-preset">
-              <option value="">— Preset —</option>
+          <div class="srk-run-row" style="margin-bottom:0">
+            <select id="srk-pipeline-preset" title="Load saved settings: area, data source, zoom levels and image settings (render/presets.json)">
+              <option value="">Load preset…</option>
             </select>
-            <div class="srk-row srk-name-row" style="margin-top:0.35em;margin-bottom:0">
-              <input type="text" id="srk-preset-name" placeholder="Preset name" title="Name under which the BBOX, data source and settings are saved" />
-              <button type="button" id="srk-preset-save" title="Save the current BBOX, data source, zoom range and image settings (if any) under this name (render/presets.json). An existing name is overwritten.">Save</button>
-              <button type="button" id="srk-preset-delete" title="Delete the selected preset" disabled>Delete</button>
+            <button type="button" id="srk-preset-save" title="Save the current area, data source, zoom levels and image settings (if any) as a preset (render/presets.json). An existing name is overwritten.">Save…</button>
+            <button type="button" id="srk-preset-delete" title="Delete the selected preset" disabled>Delete</button>
+          </div>
+${areaSectionHtml("srk", `
+                <button type="button" id="srk-draw" title="Drag a rectangle on the map. Afterwards its edges and corners can be dragged.">Draw on map</button>
+                <button type="button" id="srk-fit-bbox" title="Zoom the map to the area" disabled>Zoom to</button>
+                <button type="button" id="srk-clear-bbox" title="Remove the area">Clear</button>`, `
+                <button type="button" id="srk-fit-rel" title="Zoom the map to the boundary + fade-out" disabled>Zoom to</button>`)}
+
+          <div class="srk-sec" id="srk-data-sec">
+            <div class="srk-sec-head">
+              <span class="srk-sec-title">Data</span>
+              <label class="srk-check srk-head-check" title="Drop and recreate the database schema (all tables) before the import, so nothing from earlier imports is left (--refresh)"><input type="checkbox" id="srk-refresh" checked /> Fresh import</label>
+            </div>
+            <div class="srk-grid">
+              <label title="Where the OpenStreetMap data comes from">Source</label>
+              <div class="srk-span3">${dataSourceHtml("srk-src")}</div>
+              <label for="srk-parking" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. Downloaded before the import (replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env). Empty: use the files already in data/parking/.">Street parking</label>
+              <input type="text" class="srk-span3" id="srk-parking" placeholder="TILDA region (empty: files in data/parking/)" spellcheck="false" autocomplete="off" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. Downloaded before the import (replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env). Empty: use the files already in data/parking/." />
             </div>
           </div>
 
-          <div class="srk-field">
-            <span>BBOX (WGS84 xmin,ymin,xmax,ymax)</span>
-            <input type="text" class="srk-bbox" id="srk-bbox" placeholder="z. B. 13.3924,52.4543,13.4859,52.5009" spellcheck="false" />
-            <div class="srk-row" style="margin-top:0.35em;margin-bottom:0">
-              <button type="button" id="srk-draw">Draw BBOX</button>
-              <button type="button" id="srk-apply-bbox">Apply</button>
-              <button type="button" id="srk-clear-bbox">Clear</button>
-              <button type="button" id="srk-fit-bbox" disabled>Zoom to</button>
+          <div class="srk-sec" id="srk-out-sec">
+            <div class="srk-sec-head">
+              <span class="srk-sec-title">Output</span>
+              <span class="srk-seg" role="radiogroup" aria-label="Output">
+                <label title="Render XYZ tiles for the preview map"><input type="radio" name="srk-output" value="tiles" checked /><span>Map tiles</span></label>
+                <label title="Render the area as one image file at print resolution"><input type="radio" name="srk-output" value="image" /><span>Print image</span></label>
+              </span>
             </div>
-          </div>
-
-          <div class="srk-field" id="srk-data-field">
-            <span>Data source</span>
-            <div class="srk-radios">
-              <label><input type="radio" name="srk-source" value="local" checked /> Local (data/osm)</label>
-              <label><input type="radio" name="srk-source" value="geofabrik" /> Geofabrik</label>
-            </div>
-            <div id="srk-local-wrap">
-              <select id="srk-local-pbf"><option value="">Loading…</option></select>
-            </div>
-            <div id="srk-geofabrik-wrap" hidden>
-              <div class="srk-field" style="margin-bottom:0.35em">
-                <span>Region</span>
-                <select id="srk-geo-preset">
-                  <option value="">— Choose region —</option>
+            <div id="srk-image-box" hidden>
+              <div class="srk-grid">
+                <label for="srk-img-format" title="Paper or image format. DIN formats get their pixel size from the DPI; Super A0 and custom formats have fixed pixels.">Paper</label>
+                <span class="srk-pair srk-span3">
+                  <select id="srk-img-format" title="Paper or image format. DIN formats get their pixel size from the DPI; Super A0 and custom formats have fixed pixels."></select>
+                  <select id="srk-img-orient" title="Orientation">
+                    <option value="landscape" selected>Landscape</option>
+                    <option value="portrait">Portrait</option>
+                  </select>
+                  <input type="number" id="srk-img-dpi" min="10" max="2400" value="300" title="Print resolution. For DIN formats it changes only the pixel count, for pixel formats the paper size." style="flex:0 0 4.2em" /><span class="srk-unit">dpi</span>
+                </span>
+                <label for="srk-img-w" title="Image width × height in pixels. At the same zoom the frame grows with it.">Pixels</label>
+                <span class="srk-pair srk-span3">
+                  <input type="number" id="srk-img-w" min="1" step="1" title="Image width in pixels" />
+                  <button type="button" class="srk-lock" id="srk-img-aspect-lock" aria-pressed="true" title="Lock aspect ratio. Unlocked: width and height, and the frame's edges and corners, can be changed independently."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2"/><path d="M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.2 3.8l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1"/><path d="M9.8 12.2l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1"/><path d="M3 5.5l-1.5-.5M5.5 3l-.5-1.5M13 10.5l1.5.5M10.5 13l.5 1.5"/></svg></button>
+                  <input type="number" id="srk-img-h" min="1" step="1" title="Image height in pixels" />
+                </span>
+                <label for="srk-img-zoom" title="Zoom level whose look the image should have (decimals allowed). Changing it resizes the frame.">Map zoom</label>
+                <span class="srk-pair">
+                  <input type="number" id="srk-img-zoom" min="0" max="24" step="0.1" title="Zoom level whose look the image should have (decimals allowed). Changing it resizes the frame." />
+                  <button type="button" class="srk-lock" id="srk-img-zoom-lock" aria-pressed="false" title="Lock zoom level: dragging the frame keeps the zoom and changes the pixel size. Unlocked: the format stays and the zoom changes."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/></svg></button>
+                </span>
+                <label for="srk-img-type" title="File type of the image">File type</label>
+                <select id="srk-img-type" title="File type of the image">
+                  <option value="png" selected>PNG</option>
+                  <option value="tif">TIFF</option>
+                  <option value="jpg">JPEG</option>
+                  <option value="webp">WebP</option>
                 </select>
+                <label for="srk-img-name" title="File name without extension. Empty = export-&lt;time&gt;-&lt;width&gt;x&lt;height&gt;. Existing files are not overwritten.">File name</label>
+                <input type="text" class="srk-span3" id="srk-img-name" placeholder="automatic" title="File name without extension. Empty = export-&lt;time&gt;-&lt;width&gt;x&lt;height&gt;. Existing files are not overwritten." />
               </div>
-              <div class="srk-field" style="margin-bottom:0">
-                <span>URL</span>
-                <input type="text" id="srk-geo-url" placeholder="https://download.geofabrik.de/…/*.osm.pbf" />
+              <p class="srk-image-info" id="srk-img-info"></p>
+              <div class="srk-btns">
+                <button type="button" id="srk-fmt-save" title="Save width, height and DPI as a custom paper format (render/presets.json)">Save as paper format…</button>
+                <button type="button" id="srk-fmt-delete" title="Delete the selected custom paper format" disabled>Delete format</button>
               </div>
             </div>
-          </div>
-
-          <div class="srk-field">
-            <span>Output</span>
-            <div class="srk-radios">
-              <label title="Render XYZ tiles for the preview map"><input type="radio" name="srk-output" value="tiles" checked /> Tiles</label>
-              <label title="Render the BBOX as one image file at print resolution"><input type="radio" name="srk-output" value="image" /> Image export</label>
-            </div>
-          </div>
-
-          <div class="srk-image-box" id="srk-image-box" hidden>
-            <div class="srk-zoom-row">
-              <label title="Paper or image format. DIN formats get their pixel size from the DPI; Super A0 and custom formats have fixed pixels.">Format
-                <select id="srk-img-format" style="width:auto"></select>
-              </label>
-              <label title="Orientation">
-                <select id="srk-img-orient" style="width:auto">
-                  <option value="landscape" selected>Landscape</option>
-                  <option value="portrait">Portrait</option>
-                </select>
-              </label>
-              <label title="Print resolution. For DIN formats it changes only the pixel count, for pixel formats the paper size.">DPI <input type="number" id="srk-img-dpi" min="10" max="2400" value="300" /></label>
-            </div>
-            <div class="srk-zoom-row">
-              <label title="Image width in pixels. At the same zoom the frame grows with it.">Width <input type="number" id="srk-img-w" min="1" step="1" /></label>
-              <button type="button" class="srk-lock" id="srk-img-aspect-lock" aria-pressed="true" title="Lock aspect ratio. Unlocked: width and height, and the frame's edges and corners, can be changed independently."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7 4.5l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7L10.7 8.2"/><path d="M9 11.5l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.8"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.2 3.8l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1"/><path d="M9.8 12.2l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1"/><path d="M3 5.5l-1.5-.5M5.5 3l-.5-1.5M13 10.5l1.5.5M10.5 13l.5 1.5"/></svg></button>
-              <label title="Image height in pixels. At the same zoom the frame grows with it.">Height <input type="number" id="srk-img-h" min="1" step="1" /></label>
-              <label title="Zoom level whose look the image should have (decimals allowed). Changing it resizes the frame.">Zoom <input type="number" id="srk-img-zoom" min="0" max="24" step="0.1" /></label>
-              <button type="button" class="srk-lock" id="srk-img-zoom-lock" aria-pressed="false" title="Lock zoom level: dragging the frame keeps the zoom and changes the pixel size. Unlocked: the format stays and the zoom changes."><svg class="srk-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg><svg class="srk-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/></svg></button>
-            </div>
-            <div class="srk-row srk-name-row">
-              <label style="display:flex;align-items:center;gap:0.35em;font-size:12px" title="File type of the image">Type
-                <select id="srk-img-type" style="width:auto">
-                  <option value="png" selected>png</option>
-                  <option value="tif">tif</option>
-                  <option value="jpg">jpg</option>
-                  <option value="webp">webp</option>
-                </select>
-              </label>
-              <label style="display:flex;align-items:center;gap:0.35em;flex:1 1 12em;min-width:0;font-size:12px;white-space:nowrap" title="File name without extension. Empty = export-&lt;time&gt;-&lt;width&gt;x&lt;height&gt;. Existing files are not overwritten.">File name <input type="text" id="srk-img-name" placeholder="automatic" /></label>
-            </div>
-            <p class="srk-image-info" id="srk-img-info"></p>
-            <div class="srk-row srk-name-row">
-              <input type="text" id="srk-fmt-name" placeholder="Name for a custom format" title="Save width, height and DPI as a format under this name" />
-              <button type="button" id="srk-fmt-save" title="Save width, height and DPI as a custom format (render/presets.json)">Save format</button>
-              <button type="button" id="srk-fmt-delete" title="Delete the selected custom format" disabled>Delete</button>
-            </div>
-          </div>
-
-          <div class="srk-opts">
-            <label class="srk-check" title="Drops the existing database and imports the data again"><input type="checkbox" id="srk-refresh" checked title="Drops the existing database and imports the data again" /> --refresh</label>
-            <label class="srk-check" title="Stops the pipeline after data preparation, without rendering"><input type="checkbox" id="srk-skip-render" title="Stops the pipeline after data preparation, without rendering" /> --skip-render</label>
-            <label class="srk-check" title="Renders from the existing database, without import and processing"><input type="checkbox" id="srk-render-only" title="Renders from the existing database, without import and processing" /> --render-only</label>
-            <label class="srk-check" title="Writes only tiles that lie fully inside the BBOX. Edge tiles stay unchanged."><input type="checkbox" id="srk-inside" title="Writes only tiles that lie fully inside the BBOX. Edge tiles stay unchanged." /> --inside</label>
-            <label class="srk-check" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)"><input type="checkbox" id="srk-resume" title="Skips metatiles whose tiles are already complete in the output folder (e.g. after an interrupted run)" /> --resume</label>
-          </div>
-          <div class="srk-zoom-row">
-            <label style="flex:1 1 100%;min-width:0" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. The export is downloaded before the import and replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env. Empty: use the files already in data/parking/.">--parking <input type="text" id="srk-parking" placeholder="TILDA region (empty: use data/parking/)" spellcheck="false" autocomplete="off" style="flex:1 1 auto;min-width:0;width:auto" title="Street parking from TILDA (tilda-geo.de): region slug, e.g. parkraum-berlin-euvm. The export is downloaded before the import and replaces data/parking/street_parking.gpkg; needs TILDA_API_KEY in data/.env. Empty: use the files already in data/parking/." /></label>
-          </div>
-          <div class="srk-zoom-row">
-            <label title="Lowest zoom level to render">--zmin <input type="number" id="srk-zmin" min="10" max="20" value="15" title="Lowest zoom level to render" /></label>
-            <label title="Highest zoom level to render">--zmax <input type="number" id="srk-zmax" min="10" max="20" value="19" title="Highest zoom level to render" /></label>
-            <label title="File format of the written tiles">--format
-              <select id="srk-format" style="width:auto" title="File format of the written tiles">
-                <option value="webp" selected>webp</option>
-                <option value="jpg">jpg</option>
-                <option value="png">png</option>
+            <div class="srk-grid">
+              <label class="srk-tiles-only" title="Lowest and highest zoom level to render (0–24)">Zoom levels</label>
+              <span class="srk-pair srk-tiles-only" title="Lowest and highest zoom level to render (0–24)"><input type="number" id="srk-zmin" min="0" max="24" value="15" /> – <input type="number" id="srk-zmax" min="0" max="24" value="19" /></span>
+              <label class="srk-tiles-only" for="srk-format" title="File format of the written tiles">Format</label>
+              <select class="srk-tiles-only" id="srk-format" title="File format of the written tiles">
+                <option value="webp" selected>WebP</option>
+                <option value="jpg">JPEG</option>
+                <option value="png">PNG</option>
               </select>
-            </label>
-            <label title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP.">--quality <input type="number" id="srk-quality" min="0" max="100" value="90" title="Quality for JPEG and WebP from 0 to 100. 100 is lossless WebP." /></label>
-            <label title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially.">--jobs <input type="text" id="srk-jobs" value="dynamic" title="Worker processes: dynamic adapts the number to free memory, 1 renders sequentially." /></label>
-            <label title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM.">--metatile <input type="text" id="srk-metatile" value="8,18:16" title="Metatile size in tiles per side: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16 = 8 up to z17, 16 from z18. Larger metatiles render faster but need more RAM." /></label>
+              <label for="srk-quality" title="Quality for JPEG and WebP from 0 to 100; 100 is lossless WebP">Quality</label>
+              <input type="number" id="srk-quality" min="0" max="100" value="90" title="Quality for JPEG and WebP from 0 to 100; 100 is lossless WebP" />
+              <label for="srk-jobs" title="Parallel QGIS render processes. &quot;dynamic&quot; (default, also when empty): up to one per logical CPU core minus one, at most 8; they are started only as far as free RAM allows and reduced under memory pressure. A number: exactly that many processes, regardless of RAM; 1 renders sequentially.">Workers</label>
+              <input type="text" id="srk-jobs" placeholder="&quot;dynamic&quot; or N" spellcheck="false" autocomplete="off" title="Parallel QGIS render processes. &quot;dynamic&quot; (default, also when empty): up to one per logical CPU core minus one, at most 8; they are started only as far as free RAM allows and reduced under memory pressure. A number: exactly that many processes, regardless of RAM; 1 renders sequentially." />
+              <label class="srk-tiles-only" for="srk-metatile" title="Tiles per side rendered in one go: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16. Larger metatiles render faster but need more RAM.">Metatile size</label>
+              <input type="text" class="srk-tiles-only" id="srk-metatile" value="8,18:16" title="Tiles per side rendered in one go: N for all zoom levels, or N,Z:M for M from zoom level Z on. Default 8,18:16. Larger metatiles render faster but need more RAM." />
+              <label class="srk-tiles-only" for="srk-gutter" title="Extra tiles rendered around each metatile, so labels across its edges are complete">Gutter</label>
+              <input type="number" class="srk-tiles-only" id="srk-gutter" min="0" max="8" value="1" title="Extra tiles rendered around each metatile, so labels across its edges are complete" />
+              <label for="srk-out" title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed.">Folder</label>
+              <span class="srk-pair srk-span3">
+                <input type="text" id="srk-out" placeholder="render/tiles (default)" title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed." />
+                <button type="button" id="srk-out-pick" title="Choose the output directory in a file dialog">Choose…</button>
+                <button type="button" id="srk-out-reset" title="Back to the default directory">Default</button>
+              </span>
+            </div>
+            <div class="srk-checks">
+              <label class="srk-check srk-tiles-only" title="Write only tiles that lie fully inside the area; edge tiles stay unchanged (--inside)"><input type="checkbox" id="srk-inside" /> Only tiles fully inside</label>
+              <label class="srk-check srk-tiles-only" title="Skip metatiles whose tiles are already complete in the folder, e.g. after an interrupted run (--resume)"><input type="checkbox" id="srk-resume" /> Resume</label>
+              <label class="srk-check" title="Render without the boundary clip stored in the database: all tiles of the area, no fade-out (--no-clip)"><input type="checkbox" id="srk-no-clip" /> Ignore boundary clip</label>
+            </div>
           </div>
 
-          <div class="srk-row srk-out-row">
-            <label title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed.">--out <input type="text" id="srk-out" placeholder="render/tiles (default)" title="Output directory. Empty = default (render/tiles for tiles, render/exports for images). Relative paths start at the repository folder; the directory is created if needed." /></label>
-            <button type="button" id="srk-out-pick" title="Choose the output directory in a file dialog">Choose…</button>
-            <button type="button" id="srk-out-reset" title="Back to the default directory render/tiles">Default</button>
-          </div>
-
-          <div class="srk-row">
-            <button type="button" class="srk-primary" id="srk-start">Start run.sh</button>
+          <div class="srk-sec srk-run-row">
+            <select id="srk-steps" title="What to run. Import: download the OSM data (and street parking) if needed, process it and write it to the PostGIS database. Render: draw tiles or the image from the database with QGIS.">
+              <option value="all" title="Import the OSM data into the database, then render from it">Import + render</option>
+              <option value="prepare" title="Only download, process and write the OSM data to the database; no rendering (--skip-render)">Import only</option>
+              <option value="render" title="Only render, from the data already in the database (--render-only)">Render only</option>
+            </select>
+            <button type="button" class="srk-primary" id="srk-start">Start</button>
             <button type="button" class="srk-danger" id="srk-stop" disabled>Stop</button>
-            <button type="button" id="srk-copy-cmd">Copy command</button>
+            <button type="button" id="srk-copy-cmd" title="Copy the run.sh command to the clipboard">Copy command</button>
           </div>
+          <p class="srk-estimate" id="srk-estimate" hidden></p>
 
           <div class="srk-status" id="srk-status">Ready</div>
           <div class="srk-log" id="srk-log" hidden></div>
@@ -1705,30 +2244,33 @@
           warn: root.querySelector("#srk-api-warn"),
           pipelinePreset: root.querySelector("#srk-pipeline-preset"),
           bbox: root.querySelector("#srk-bbox"),
+          bboxWrap: root.querySelector("#srk-bbox-wrap"),
+          relWrap: root.querySelector("#srk-rel-wrap"),
+          relName: root.querySelector("#srk-relname"),
+          derived: root.querySelector("#srk-derived"),
+          fitRel: root.querySelector("#srk-fit-rel"),
           draw: root.querySelector("#srk-draw"),
-          applyBbox: root.querySelector("#srk-apply-bbox"),
           clear: root.querySelector("#srk-clear-bbox"),
           fit: root.querySelector("#srk-fit-bbox"),
-          localWrap: root.querySelector("#srk-local-wrap"),
-          geoWrap: root.querySelector("#srk-geofabrik-wrap"),
-          localSelect: root.querySelector("#srk-local-pbf"),
-          geoPreset: root.querySelector("#srk-geo-preset"),
-          geoUrl: root.querySelector("#srk-geo-url"),
           refresh: root.querySelector("#srk-refresh"),
-          skipRender: root.querySelector("#srk-skip-render"),
-          renderOnly: root.querySelector("#srk-render-only"),
+          steps: root.querySelector("#srk-steps"),
+          dataSec: root.querySelector("#srk-data-sec"),
+          outSec: root.querySelector("#srk-out-sec"),
           inside: root.querySelector("#srk-inside"),
           resume: root.querySelector("#srk-resume"),
           parking: root.querySelector("#srk-parking"),
-          dataField: root.querySelector("#srk-data-field"),
+          clipRelation: root.querySelector("#srk-rel"),
+          clipFade: root.querySelector("#srk-fade"),
+          clipLine: root.querySelector("#srk-line"),
+          noClip: root.querySelector("#srk-no-clip"),
           zmin: root.querySelector("#srk-zmin"),
           zmax: root.querySelector("#srk-zmax"),
           format: root.querySelector("#srk-format"),
           quality: root.querySelector("#srk-quality"),
           jobs: root.querySelector("#srk-jobs"),
           metatile: root.querySelector("#srk-metatile"),
+          gutter: root.querySelector("#srk-gutter"),
           out: root.querySelector("#srk-out"),
-          presetName: root.querySelector("#srk-preset-name"),
           presetSave: root.querySelector("#srk-preset-save"),
           presetDelete: root.querySelector("#srk-preset-delete"),
           imageBox: root.querySelector("#srk-image-box"),
@@ -1743,7 +2285,6 @@
           aspectLock: root.querySelector("#srk-img-aspect-lock"),
           zoomLock: root.querySelector("#srk-img-zoom-lock"),
           imgInfo: root.querySelector("#srk-img-info"),
-          fmtName: root.querySelector("#srk-fmt-name"),
           fmtSave: root.querySelector("#srk-fmt-save"),
           fmtDelete: root.querySelector("#srk-fmt-delete"),
           outPick: root.querySelector("#srk-out-pick"),
@@ -1751,9 +2292,11 @@
           start: root.querySelector("#srk-start"),
           stop: root.querySelector("#srk-stop"),
           copy: root.querySelector("#srk-copy-cmd"),
+          estimate: root.querySelector("#srk-estimate"),
           status: root.querySelector("#srk-status"),
           log: root.querySelector("#srk-log"),
         };
+        const dataSrc = bindDataSource(root, "srk-src", { preferLocal: /berlin-latest/ });
 
         // Keep the metatile debug overlay in step with the run's --metatile.
         els.metatile.addEventListener("change", function () {
@@ -1763,6 +2306,14 @@
           metatileSpec = spec;
           const overlayInput = document.getElementById("srk-metatile-size");
           if (overlayInput) overlayInput.value = spec;
+          rebuildMetatileLayer();
+        });
+        els.gutter.addEventListener("change", function () {
+          const g = parseInt(els.gutter.value, 10);
+          if (!Number.isInteger(g) || g < 0 || g > 8) return;
+          gutterSize = g;
+          const overlayInput = document.getElementById("srk-gutter-size");
+          if (overlayInput) overlayInput.value = String(g);
           rebuildMetatileLayer();
         });
 
@@ -1790,7 +2341,7 @@
         let customFormats = [];
 
         function renderPresetOptions(selectedId) {
-          els.pipelinePreset.innerHTML = '<option value="">— Preset —</option>';
+          els.pipelinePreset.innerHTML = '<option value="">Load preset…</option>';
           for (const preset of pipelinePresets) {
             const opt = document.createElement("option");
             opt.value = preset.id;
@@ -1802,41 +2353,165 @@
         }
         renderPresetOptions();
 
-        for (const preset of GEOFABRIK_PRESETS) {
-          const opt = document.createElement("option");
-          opt.value = preset.url;
-          opt.textContent = preset.label;
-          els.geoPreset.appendChild(opt);
-        }
-
         function setStatus(text, kind) {
           els.status.textContent = text;
           els.status.className = "srk-status" + (kind ? " srk-" + kind : "");
         }
 
-        function setSourceMode(mode) {
-          const radios = root.querySelectorAll('input[name="srk-source"]');
-          radios.forEach((r) => {
-            r.checked = r.value === mode;
-          });
-          const local = mode === "local";
-          els.localWrap.hidden = !local;
-          els.geoWrap.hidden = local;
+        // ---- area: bounding box or OSM boundary relation -------------------
+        function areaMode() {
+          const checked = root.querySelector('input[name="srk-area"]:checked');
+          return checked ? checked.value : "bbox";
+        }
+        function steps() {
+          return els.steps.value; // all | prepare | render
+        }
+        function isRenderOnly() {
+          return steps() === "render";
         }
 
-        function applyRenderOnlyMode() {
-          const on = els.renderOnly.checked;
-          if (on) els.skipRender.checked = false;
-          els.refresh.disabled = on;
-          els.skipRender.disabled = on;
-          els.parking.disabled = on;
-          els.localSelect.disabled = on;
-          els.geoPreset.disabled = on;
-          els.geoUrl.disabled = on;
-          root.querySelectorAll('input[name="srk-source"]').forEach((r) => {
-            r.disabled = on;
+        // Extent of the boundary + fade (for the map, render-only runs, presets).
+        let derived = null; // {name, bbox, bounds} of the relation in the form
+        let derivedSeq = 0;
+        let derivedRect = null;
+        let savedBbox = null; // bounding box kept while the boundary mode is on
+        function drawDerived() {
+          if (derivedRect) {
+            map.removeLayer(derivedRect);
+            derivedRect = null;
+          }
+          if (areaMode() !== "relation" || !derived || outputMode() === "image") return;
+          derivedRect = L.rectangle(derived.bounds, {
+            color: "#c45c26",
+            weight: 1.5,
+            dashArray: "4 4",
+            fill: false,
+            interactive: false,
+          }).addTo(map);
+        }
+        let derivedTimer = null;
+        var derivedPending = false; // var: read by updateEstimate
+        function updateDerived() {
+          clearTimeout(derivedTimer);
+          derivedPending = areaMode() === "relation" && els.clipRelation.value.trim() !== "";
+          updateEstimate();
+          derivedTimer = setTimeout(async function () {
+            const mine = ++derivedSeq;
+            const rel = els.clipRelation.value.trim();
+            if (areaMode() !== "relation" || !rel) {
+              derived = null;
+              els.relName.textContent = "";
+              showExtent(els.derived, "");
+              els.fitRel.disabled = true;
+              drawDerived();
+              derivedPending = false;
+              updateEstimate();
+              return;
+            }
+            els.relName.classList.remove("srk-error");
+            els.relName.textContent = "Looking up…";
+            const res = await boundaryExtent(rel, selectedData(), els.clipFade.value);
+            if (mine !== derivedSeq) return;
+            if (res.error != null) {
+              derived = null;
+              els.relName.textContent = res.error ? "Not found" : "";
+              els.relName.title = res.error || "";
+              els.relName.classList.toggle("srk-error", !!res.error);
+              showExtent(els.derived, "");
+            } else {
+              derived = res;
+              els.relName.textContent = res.name || "(no name)";
+              els.relName.title = res.name || "";
+              showExtent(els.derived, res.bbox);
+            }
+            els.fitRel.disabled = !derived;
+            drawDerived();
+            derivedPending = false;
+            updateEstimate();
+          }, 350);
+        }
+
+        // Clip outline on the map for the clip relation of this form.
+        let clipOutlineTimer = null;
+        function updateClipOutline() {
+          clearTimeout(clipOutlineTimer);
+          clipOutlineTimer = setTimeout(function () {
+            const rel = areaMode() === "relation" ? els.clipRelation.value : "";
+            clipOutline.set("pipeline", rel, selectedData() || "");
+          }, 0);
+        }
+        root.addEventListener("input", updateClipOutline);
+        root.addEventListener("change", updateClipOutline);
+        updateClipOutline(); // fields restored on page load
+        [els.clipRelation, els.clipFade].forEach((el) => el.addEventListener("input", updateDerived));
+        root.querySelector("#srk-src-kind").closest(".srk-src").addEventListener("change", function () {
+          if (areaMode() === "relation" && !derived) updateDerived();
+        });
+
+        function setAreaMode(mode, opts) {
+          opts = opts || {};
+          root.querySelectorAll('input[name="srk-area"]').forEach((r) => {
+            r.checked = r.value === mode;
           });
-          if (els.dataField) els.dataField.style.opacity = on ? "0.55" : "";
+          const rel = mode === "relation";
+          els.bboxWrap.hidden = rel;
+          els.relWrap.hidden = !rel;
+          if (rel) {
+            if (drawing) stopDrawing();
+            // Tiles: the boundary sets the extent, no frame of our own.
+            if (outputMode() !== "image" && bboxRect) {
+              savedBbox = { bounds: bboxRect.getBounds(), raw: currentBbox };
+              setBbox(null, { keepInput: true });
+            }
+          } else if (!opts.keepFrame && !bboxRect && savedBbox) {
+            setBbox(savedBbox.bounds, { rawString: savedBbox.raw });
+            savedBbox = null;
+          }
+          updateDerived();
+          updateClipOutline();
+        }
+        root.querySelectorAll('input[name="srk-area"]').forEach((radio) => {
+          radio.addEventListener("change", function () {
+            setAreaMode(areaMode());
+          });
+        });
+
+        // Duration estimate next to Start (tiles only; the import is included
+        // only roughly, as part of the measured rebuild speed).
+        var estimateTimer = null; // var: setBbox may run before this line
+        function updateEstimate() {
+          clearTimeout(estimateTimer);
+          estimateTimer = setTimeout(function () {
+            if (steps() === "prepare" || outputMode() === "image") return setEstimate(els.estimate, null);
+            const rel = areaMode() === "relation";
+            const clip = rel ? selectedClip() : null;
+            const area = {
+              bbox: rel ? derived && derived.bbox : currentBbox,
+              zmin: els.zmin.value,
+              zmax: els.zmax.value,
+              // render-only uses the clip stored in the database, assumed to be this one
+              clip: clip && !els.noClip.checked ? clip : null,
+            };
+            if (els.inside.checked) area.clip = null;
+            showEstimateFor(els.estimate, area, steps() === "render" ? "Rendering" : "Import and rendering", rel && derivedPending,
+              { import: steps() !== "render" });
+          }, 50);
+        }
+        root.addEventListener("input", updateEstimate);
+        root.addEventListener("change", updateEstimate);
+        window.addEventListener("srk-rate", updateEstimate);
+
+        function applySteps() {
+          const s = steps();
+          els.dataSec.hidden = s === "render";
+          els.outSec.hidden = s === "prepare";
+          // Render-only runs use the clip stored in the database.
+          const ro = s === "render";
+          els.clipFade.disabled = ro;
+          els.clipLine.disabled = ro;
+          els.clipLine.closest("label").title = ro
+            ? "Render-only runs use the boundary line setting stored in the database"
+            : "Also draw the boundary as a red dash-dot line on the map";
         }
 
         function clearHandles() {
@@ -1906,6 +2581,7 @@
           }
           ensureHandles(bounds);
           syncHandles(bounds);
+          updateEstimate();
         }
 
         function onHandleDrag(handleId) {
@@ -1965,7 +2641,7 @@
             marker.on("drag", onHandleDrag(handleId));
             marker.on("dragend", function () {
               map.dragging.enable();
-              setStatus("BBOX adjusted");
+              setStatus("Area adjusted");
             });
             bboxHandles[handleId] = marker;
           }
@@ -2035,7 +2711,7 @@
           map.dragging.enable();
           if (moveState) {
             moveState = null;
-            setStatus("BBOX moved");
+            setStatus("Area moved");
           }
         }
 
@@ -2056,6 +2732,7 @@
             }
             els.bbox.classList.remove("srk-invalid");
             els.fit.disabled = true;
+            updateEstimate();
             return;
           }
           updateBboxFromBounds(bounds, opts);
@@ -2069,13 +2746,13 @@
           if (!bounds) {
             if ((els.bbox.value || "").trim()) {
               els.bbox.classList.add("srk-invalid");
-              setStatus("Invalid BBOX (xmin,ymin,xmax,ymax)", "error");
+              setStatus("Invalid bounding box (xmin,ymin,xmax,ymax)", "error");
             }
             return false;
           }
           setBbox(bounds, { rawString: els.bbox.value.trim() });
           adoptFrame();
-          setStatus("BBOX set");
+          setStatus("Area set");
           return true;
         }
 
@@ -2089,7 +2766,7 @@
           map.dragging.enable();
           map.getContainer().classList.remove("srk-drawing");
           els.draw.classList.remove("srk-active");
-          els.draw.textContent = "Draw BBOX";
+          els.draw.textContent = "Draw on map";
         }
 
         function startDrawing() {
@@ -2102,20 +2779,11 @@
           map.getContainer().classList.add("srk-drawing");
           els.draw.classList.add("srk-active");
           els.draw.textContent = "Drawing… (drag)";
-          setStatus("Draw the BBOX: hold the mouse button and drag");
-        }
-
-        function sourceMode() {
-          const checked = root.querySelector('input[name="srk-source"]:checked');
-          return checked ? checked.value : "local";
+          setStatus("Draw the area: hold the mouse button and drag");
         }
 
         function selectedData() {
-          if (sourceMode() === "local") {
-            return els.localSelect.value || null;
-          }
-          const url = (els.geoUrl.value || "").trim();
-          return url || null;
+          return dataSrc.get();
         }
 
         function selectedFormat() {
@@ -2142,6 +2810,13 @@
           return normalizeMetatileSpec(els.metatile.value);
         }
 
+        function selectedGutter() {
+          const raw = (els.gutter.value || "").trim();
+          if (raw === "") return 1;
+          const n = Number(raw);
+          return Number.isInteger(n) && n >= 0 && n <= 8 ? n : null;
+        }
+
         function selectedOut() {
           return els.out.value.trim();
         }
@@ -2152,10 +2827,43 @@
             : "'" + value.replace(/'/g, "'\\''") + "'";
         }
 
+        // Boundary clip from the form: {relation, fade_m[, line]}, null (none) or false (invalid).
+        function selectedClip() {
+          if (areaMode() !== "relation") return null;
+          const rel = els.clipRelation.value.trim();
+          if (!rel) return null;
+          if (!/^[1-9][0-9]*$/.test(rel)) return false;
+          const fadeRaw = els.clipFade.value.trim();
+          const fade = fadeRaw === "" ? 250 : Number(fadeRaw);
+          if (!Number.isFinite(fade) || fade < 0 || fade > 1000) return false;
+          const clip = { relation: Number(rel), fade_m: fade };
+          if (els.clipLine.checked) clip.line = true;
+          return clip;
+        }
+
+        // BBOX passed to run.sh: {bbox} ("" = run.sh takes boundary + fade) or {error}.
+        function runBbox() {
+          const image = outputMode() === "image" && steps() !== "prepare";
+          if (areaMode() === "bbox" || image) {
+            if (!currentBbox && els.bbox.value.trim() && areaMode() === "bbox" && !applyBboxInput()) return { error: "Invalid bounding box" };
+            return currentBbox ? { bbox: currentBbox } : { error: image ? "Please set the image frame first" : "Please draw or enter a bounding box first" };
+          }
+          const clip = selectedClip();
+          if (clip === false) return { error: "Relation ID must be an OSM relation id, fade-out 0–1000 m" };
+          if (!clip) return { error: "Please enter the relation ID of an OSM boundary" };
+          if (isRenderOnly()) {
+            // render-only has no data preparation that could derive it
+            return derived ? { bbox: derived.bbox } : { error: "Boundary not found (yet) – its extent is needed for rendering" };
+          }
+          return { bbox: "" };
+        }
+
         function buildCommand() {
-          const renderOnly = els.renderOnly.checked;
+          const renderOnly = isRenderOnly();
           const data = selectedData();
-          if (!currentBbox) return null;
+          const clip = selectedClip();
+          const area = runBbox();
+          if (area.error || clip === false) return null;
           if (!renderOnly && !data) return null;
           const parts = ["./run.sh"];
           if (renderOnly) {
@@ -2163,11 +2871,17 @@
           } else {
             parts.push("--data", data);
           }
-          parts.push("--bbox", currentBbox);
+          if (area.bbox) parts.push("--bbox", area.bbox);
           if (!renderOnly && els.refresh.checked) parts.push("--refresh");
-          if (!renderOnly && els.skipRender.checked) parts.push("--skip-render");
+          if (steps() === "prepare") {
+            parts.push("--skip-render");
+          }
           const parking = els.parking.value.trim();
           if (!renderOnly && parking) parts.push("--parking", shellQuote(parking));
+          if (!renderOnly && clip) parts.push("--clip-relation", String(clip.relation), "--clip-fade", String(clip.fade_m));
+          if (!renderOnly && clip && clip.line) parts.push("--clip-line");
+          if (steps() === "prepare") return parts.join(" ");
+          if (els.noClip.checked) parts.push("--no-clip");
           if (outputMode() === "image") {
             const size = imageSize();
             if (!size) return null;
@@ -2196,6 +2910,8 @@
           if (jobs != null) parts.push("--jobs", String(jobs));
           const metatile = selectedMetatile();
           if (metatile != null && metatile !== DEFAULT_METATILE_SPEC) parts.push("--metatile", metatile);
+          const gutter = selectedGutter();
+          if (gutter != null && gutter !== 1) parts.push("--gutter", String(gutter));
           const out = selectedOut();
           if (out) parts.push("--out", shellQuote(out));
           return parts.join(" ");
@@ -2292,29 +3008,9 @@
 
         async function loadPbfs() {
           try {
-            const res = await fetch("/api/pbfs");
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            const data = await res.json();
+            await loadPbfList();
             apiOk = true;
             els.warn.hidden = true;
-            els.localSelect.innerHTML = "";
-            if (!data.files || !data.files.length) {
-              const opt = document.createElement("option");
-              opt.value = "";
-              opt.textContent = "(no .pbf in data/osm)";
-              els.localSelect.appendChild(opt);
-            } else {
-              for (const f of data.files) {
-                const opt = document.createElement("option");
-                opt.value = f.path;
-                opt.textContent = f.name + " (" + formatSize(f.size) + ")";
-                els.localSelect.appendChild(opt);
-              }
-              const berlin = data.files.find((f) =>
-                f.name.includes("berlin-latest")
-              );
-              if (berlin) els.localSelect.value = berlin.path;
-            }
             setRunningUi(false);
             const st = await fetch("/api/run/status?since=0");
             if (st.ok) {
@@ -2331,11 +3027,6 @@
             els.warn.hidden = false;
             els.warn.innerHTML =
               "No preview server – starting the pipeline and the PBF list need <code>./render/preview_server.py</code>. The command can still be copied.";
-            els.localSelect.innerHTML = "";
-            const opt = document.createElement("option");
-            opt.value = "data/osm/berlin-latest.osm.pbf";
-            opt.textContent = "data/osm/berlin-latest.osm.pbf (Fallback)";
-            els.localSelect.appendChild(opt);
             els.start.disabled = true;
             els.stop.disabled = true;
             setStatus("API not reachable (view and copy command only)");
@@ -2380,19 +3071,23 @@
             setStatus("Saving needs the preview server", "error");
             return;
           }
-          const label = els.presetName.value.trim();
-          if (!label) {
-            setStatus("Please enter a name for the preset", "error");
+          const current = pipelinePresets.find((p) => p.id === els.pipelinePreset.value);
+          const label = (prompt("Name of the preset (an existing name is overwritten):", current ? current.label : "") || "").trim();
+          if (!label) return;
+          let bbox = currentBbox;
+          if (areaMode() === "relation" && outputMode() !== "image") bbox = derived && derived.bbox;
+          else if (!currentBbox && els.bbox.value.trim() && !applyBboxInput()) return;
+          if (!bbox) {
+            setStatus(areaMode() === "relation" ? "The boundary must be found before saving" : "Please set a bounding box first", "error");
             return;
           }
-          if (!currentBbox && els.bbox.value.trim() && !applyBboxInput()) return;
-          if (!currentBbox) {
-            setStatus("Please set a BBOX first", "error");
-            return;
-          }
-          const preset = { label: label, bbox: currentBbox };
+          const preset = { label: label, bbox: bbox };
           const data = selectedData();
           if (data) preset.data = data;
+          const presetClip = selectedClip();
+          if (presetClip) preset.clip = presetClip;
+          const presetParking = els.parking.value.trim();
+          if (presetParking) preset.parking = presetParking;
           const zmin = els.zmin.value.trim();
           const zmax = els.zmax.value.trim();
           if (zmin) preset.zmin = Number(zmin);
@@ -2683,7 +3378,7 @@
             const scale = (res / (0.0254 / dpi)) * Math.cos((lat * Math.PI) / 180);
             parts.push("Scale ≈ 1:" + numFmt(Math.round(scale / 10) * 10));
           } else if (!f) {
-            parts.push("Draw a BBOX or enter a zoom level");
+            parts.push("Draw a frame or enter a zoom level");
           }
           const max = IMAGE_MAX_SIDE[els.imgType.value];
           if (size && max && Math.max(size[0], size[1]) > max) {
@@ -2731,15 +3426,36 @@
           });
           const image = mode === "image";
           els.imageBox.hidden = !image;
-          [els.zmin, els.zmax, els.format, els.metatile, els.inside, els.resume].forEach((el) => {
-            const label = el.closest("label");
-            if (label) label.hidden = image;
+          root.querySelectorAll(".srk-tiles-only").forEach((el) => {
+            el.hidden = image;
           });
           els.out.placeholder = image ? "render/exports (default)" : "render/tiles (default)";
           els.outReset.title = image
             ? "Back to the default directory render/exports"
             : "Back to the default directory render/tiles";
-          if (!image) return;
+          if (!image) {
+            // Boundary mode with tiles: the boundary sets the extent, no frame.
+            if (areaMode() === "relation" && bboxRect) setBbox(null, { keepInput: true });
+            drawDerived();
+            return;
+          }
+          drawDerived();
+          if (!bboxRect && areaMode() === "relation" && derived) {
+            // frame around the whole boundary, widened to the image aspect (like run.sh)
+            if (!imageSize()) {
+              const px = formatPixels();
+              if (px) setImageSize(px[0], px[1]);
+            }
+            const size = imageSize();
+            const P = L.CRS.EPSG3857;
+            const sw = P.project(derived.bounds.getSouthWest());
+            const ne = P.project(derived.bounds.getNorthEast());
+            let w = ne.x - sw.x, h = ne.y - sw.y;
+            const aspect = size ? size[0] / size[1] : w / h;
+            if (w / h < aspect) w = h * aspect;
+            else h = w / aspect;
+            setBbox(boundsFromMeters((sw.x + ne.x) / 2, (sw.y + ne.y) / 2, w, h));
+          }
           if (!imageSize()) {
             const px = formatPixels();
             if (px) setImageSize(px[0], px[1]);
@@ -2851,13 +3567,15 @@
             setStatus("Saving needs the preview server", "error");
             return;
           }
-          const label = els.fmtName.value.trim();
           const size = imageSize();
           const dpi = imageDpi();
-          if (!label || !size || !dpi) {
-            setStatus("Enter a name, width, height and DPI to save a format", "error");
+          if (!size || !dpi) {
+            setStatus("Enter width, height and DPI to save a paper format", "error");
             return;
           }
+          const curFmt = selectedFormatDef();
+          const label = (prompt("Name of the paper format (" + size[0] + " × " + size[1] + " px, " + dpi + " dpi):", curFmt && curFmt.custom ? curFmt.label : "") || "").trim();
+          if (!label) return;
           if (IMAGE_FORMATS.some((f) => f.label === label)) {
             setStatus("\u201c" + label + "\u201d is a built-in format – please choose another name", "error");
             return;
@@ -2890,14 +3608,11 @@
           if (px) setImageSize(px[0], px[1]);
         })();
 
-        root.querySelectorAll('input[name="srk-source"]').forEach((radio) => {
-          L.DomEvent.on(radio, "change", function () {
-            const local = sourceMode() === "local";
-            els.localWrap.hidden = !local;
-            els.geoWrap.hidden = local;
-          });
+        L.DomEvent.on(els.steps, "change", applySteps);
+        applySteps();
+        els.fitRel.addEventListener("click", function () {
+          if (derived) map.fitBounds(derived.bounds, { padding: [40, 40] });
         });
-        L.DomEvent.on(els.renderOnly, "change", applyRenderOnlyMode);
 
         L.DomEvent.on(els.pipelinePreset, "change", function () {
           const id = els.pipelinePreset.value;
@@ -2907,38 +3622,29 @@
           if (!preset) return;
           const bounds = parseBboxString(preset.bbox);
           if (!bounds) {
-            setStatus("Preset BBOX invalid", "error");
+            setStatus("Preset area invalid", "error");
             return;
           }
-          els.presetName.value = preset.label;
-          const data = preset.data || "";
-          if (/^https?:/i.test(data) || !data) {
-            setSourceMode("geofabrik");
-            els.geoUrl.value = data;
-            const match = Array.from(els.geoPreset.options).find((o) => o.value === data);
-            els.geoPreset.value = match ? data : "";
-          } else {
-            setSourceMode("local");
-            const opt = Array.from(els.localSelect.options).find((o) => o.value === data);
-            if (opt) els.localSelect.value = data;
-            else setStatus("Local file of the preset not found: " + data, "error");
-          }
+          if (preset.data) dataSrc.set(preset.data);
           if (preset.zmin != null) els.zmin.value = String(preset.zmin);
           if (preset.zmax != null) els.zmax.value = String(preset.zmax);
+          els.clipRelation.value = preset.clip && preset.clip.relation ? String(preset.clip.relation) : "";
+          els.clipFade.value = preset.clip && preset.clip.fade_m != null ? String(preset.clip.fade_m) : "250";
+          els.clipLine.checked = !!(preset.clip && preset.clip.line);
+          els.parking.value = preset.parking || "";
           if (preset.image) {
             applyImageSettings(preset.image);
             setOutputMode("image");
           }
+          const relMode = !!(preset.clip && preset.clip.relation);
+          savedBbox = null;
           setBbox(bounds, { rawString: preset.bbox, fit: true });
+          setAreaMode(relMode ? "relation" : "bbox", { keepFrame: true });
           if (outputMode() === "image") {
             if (preset.image) syncZoomFromFrame();
             else adoptFrame();
           }
           setStatus("Preset \u201c" + preset.label + "\u201d loaded");
-        });
-
-        L.DomEvent.on(els.geoPreset, "change", function () {
-          if (els.geoPreset.value) els.geoUrl.value = els.geoPreset.value;
         });
 
         L.DomEvent.on(els.bbox, "keydown", function (e) {
@@ -2950,10 +3656,6 @@
         L.DomEvent.on(els.bbox, "change", function () {
           if (!suppressBboxInput) applyBboxInput();
         });
-        L.DomEvent.on(els.applyBbox, "click", function (e) {
-          L.DomEvent.stop(e);
-          applyBboxInput();
-        });
 
         L.DomEvent.on(els.draw, "click", function (e) {
           L.DomEvent.stop(e);
@@ -2964,7 +3666,7 @@
           stopDrawing();
           setBbox(null);
           els.pipelinePreset.value = "";
-          setStatus("BBOX cleared");
+          setStatus("Area cleared");
         });
         L.DomEvent.on(els.fit, "click", function (e) {
           L.DomEvent.stop(e);
@@ -3004,24 +3706,20 @@
             Math.abs(bounds.getWest() - bounds.getEast()) < MIN_BBOX_DELTA ||
             Math.abs(bounds.getSouth() - bounds.getNorth()) < MIN_BBOX_DELTA
           ) {
-            setStatus("BBOX too small — please draw it again", "error");
+            setStatus("Area too small — please draw it again", "error");
             return;
           }
           setBbox(bounds);
           if (outputMode() === "image") onFrameResized();
-          setStatus("BBOX set");
+          setStatus("Area set");
         });
 
         L.DomEvent.on(els.copy, "click", async function (e) {
           L.DomEvent.stop(e);
           const cmd = buildCommand();
           if (!cmd) {
-            setStatus(
-              els.renderOnly.checked
-                ? "BBOX required"
-                : "BBOX and data source required",
-              "error"
-            );
+            const area = runBbox();
+            setStatus(area.error || (!isRenderOnly() && !selectedData() ? "Please choose a data source" : "Please check the settings"), "error");
             return;
           }
           try {
@@ -3078,49 +3776,62 @@
         L.DomEvent.on(els.start, "click", async function (e) {
           L.DomEvent.stop(e);
           if (!apiOk) return;
-          if (!currentBbox && els.bbox.value.trim()) {
-            if (!applyBboxInput()) return;
-          }
-          const renderOnly = els.renderOnly.checked;
+          const renderOnly = isRenderOnly();
           const data = selectedData();
-          if (!currentBbox) {
-            setStatus("Please set a BBOX first", "error");
+          const area = runBbox();
+          if (area.error) {
+            setStatus(area.error, "error");
             return;
           }
           if (!renderOnly && !data) {
             setStatus("Please choose a data source", "error");
             return;
           }
+          const prepareOnly = steps() === "prepare";
           const payload = {
             data: renderOnly ? "" : data,
-            bbox: currentBbox,
+            bbox: area.bbox,
             refresh: renderOnly ? false : els.refresh.checked,
-            skip_render: renderOnly ? false : els.skipRender.checked,
+            skip_render: prepareOnly,
             render_only: renderOnly,
             parking: renderOnly ? "" : els.parking.value.trim(),
+            no_clip: els.noClip.checked,
             inside: els.inside.checked,
             resume: els.resume.checked,
             format: selectedFormat(),
           };
+          const clip = selectedClip();
+          if (clip && !renderOnly) payload.clip = clip;
+          const gutter = selectedGutter();
+          if (gutter === null) {
+            setStatus("Gutter must be a whole number 0–8", "error");
+            return;
+          }
+          if (gutter !== 1) payload.gutter = gutter;
           const zmin = els.zmin.value.trim();
           const zmax = els.zmax.value.trim();
+          const zOk = (v) => v === "" || (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 24);
+          if (outputMode() !== "image" && (!zOk(zmin) || !zOk(zmax) || (zmin && zmax && Number(zmin) > Number(zmax)))) {
+            setStatus("Zoom levels: whole numbers 0–24, lowest ≤ highest", "error");
+            return;
+          }
           if (zmin) payload.zmin = Number(zmin);
           if (zmax) payload.zmax = Number(zmax);
           const quality = selectedQuality();
           if (quality == null) {
-            setStatus("--quality must be a whole number 0–100", "error");
+            setStatus("Quality must be a whole number 0–100", "error");
             return;
           }
           payload.quality = quality;
           const jobs = selectedJobs();
           if (jobs === null) {
-            setStatus("--jobs must be 'dynamic' or a whole number >= 1", "error");
+            setStatus("Workers must be 'dynamic' or a whole number >= 1", "error");
             return;
           }
           payload.jobs = jobs;
           const metatile = selectedMetatile();
           if (metatile === null) {
-            setStatus("--metatile must be N or N,Z:M (e.g. 8,18:16)", "error");
+            setStatus("Metatile size must be N or N,Z:M (e.g. 8,18:16)", "error");
             return;
           }
           payload.metatile = metatile;
@@ -3143,6 +3854,7 @@
             delete payload.zmin;
             delete payload.zmax;
             delete payload.metatile;
+            delete payload.gutter;
             payload.inside = false;
             payload.resume = false;
           }
@@ -3184,6 +3896,14 @@
           }
         });
 
+        pipelineArea = function () {
+          if (areaMode() === "relation") {
+            const clip = selectedClip();
+            return clip ? { clip: clip, bbox: derived ? derived.bbox : null } : null;
+          }
+          return currentBbox ? { bbox: currentBbox } : null;
+        };
+
         loadPbfs().then(function () {
           if (apiOk) loadPresets();
         });
@@ -3204,12 +3924,12 @@
         L.DomEvent.disableScrollPropagation(root);
         root.innerHTML = `
           <div class="srk-snap-head" id="srk-snap-head">
-            <h2>Example images (snapshots) <span class="srk-snap-dirty" id="srk-snap-dirty" hidden>● unsaved</span></h2>
-            <label title="Show the frames of the example images on the map"><input type="checkbox" id="srk-snap-show" /> Frames</label>
+            <h2>Snapshots <span class="srk-snap-dirty" id="srk-snap-dirty" hidden>● unsaved</span></h2>
+            <label title="Show the frames of the example images on the map"><input type="checkbox" id="srk-snap-show" /> On map</label>
           </div>
           <div class="srk-snap-body" id="srk-snap-body" hidden>
             <div class="srk-api-warn" id="srk-snap-warn" hidden></div>
-            <p class="srk-hint">Drag a frame on the map to move it. Size in pixels, scale via the zoom (1 image pixel = 1 tile pixel).</p>
+            <p class="srk-intro">Fixed example images of the map (docs/examples). Drag a frame on the map to move it; at its zoom 1 image pixel = 1 tile pixel.</p>
             <div class="srk-snap-list" id="srk-snap-list"></div>
             <div class="srk-row">
               <button type="button" id="srk-snap-add" title="New example image at the map centre with the current zoom">+ New (map centre)</button>
@@ -3720,39 +4440,11 @@
       interrupted: ["#8d6e63", "interrupted"],
       rebuild: ["#6a3d9a", "full rebuild"],
     };
-    const UPD_FIELDS = [
-      // key, label, type, wide
-      ["id", "ID", "text", false],
-      ["enabled", "Active", "checkbox", false],
-      ["name", "Name", "text", true],
-      ["data", "Data URL", "text", true],
-      ["bbox", "BBOX", "text", true],
-      ["parking", "TILDA parking", "text", true],
-      ["zmin", "Zoom min", "number", false],
-      ["zmax", "Zoom max", "number", false],
-      ["format", "Format", "select", false],
-      ["quality", "Quality", "number", false],
-      ["metatile", "Metatile", "text", false],
-      ["gutter", "Gutter", "number", false],
-      ["buffer_m", "Buffer m", "number", false],
-      ["buffer_px", "Buffer px", "number", false],
-      ["remote_dir", "Server dir", "text", true],
-      ["public_url", "Public URL", "text", true],
-      ["local_tiles", "Local tiles", "text", true],
-    ];
-    const UPD_TITLES = {
-      id: "Short id (a–z, 0–9, -); also the name of update/state/<id>/",
-      enabled: "Included in the scheduled (nightly) run",
-      data: "Geofabrik extract (https://…osm.pbf) or a local file (file:///…osm.pbf)",
-      bbox: "Area that is processed and rendered (WGS84 xmin,ymin,xmax,ymax)",
-      parking: "TILDA region slug (e.g. parkraum-berlin-euvm): street parking is downloaded from tilda-geo.de on every run (needs TILDA_API_KEY in data/.env). Empty: use the files in data/parking/",
-      metatile: "Metatile size as in a full render: N or N,Z:M (e.g. 8,18:16)",
-      gutter: "Extra tiles rendered around each metatile (labels across its edges)",
-      buffer_m: "Ground metres added around each change before picking tiles",
-      buffer_px: "Pixels added around each change at every zoom",
-      remote_dir: "Directory on the FTP server",
-      public_url: "Public URL of that directory (upload check, meta.json)",
-      local_tiles: "Local copy of the published tiles: rendered tiles are compared with it, only differing ones are uploaded (empty: upload all rendered tiles)",
+    // Plain fields of an update area: key → [type, element id suffix].
+    const UPD_FIELDS = {
+      id: "text", enabled: "checkbox", name: "text", parking: "text",
+      zmin: "number", zmax: "number", format: "select", quality: "number", metatile: "text", gutter: "number",
+      buffer_m: "number", buffer_px: "number", remote_dir: "text", public_url: "text", local_tiles: "text",
     };
 
     function updTileBounds(z, x, y) {
@@ -3794,56 +4486,96 @@
         const root = L.DomUtil.create("div", "srk-panel srk-snap srk-upd");
         L.DomEvent.disableClickPropagation(root);
         L.DomEvent.disableScrollPropagation(root);
-        const formHtml = UPD_FIELDS.map(function (f) {
-          const [key, label, type, wide] = f;
-          const title = UPD_TITLES[key] ? ' title="' + updEsc(UPD_TITLES[key]) + '"' : "";
-          let input;
-          if (type === "select") {
-            input = '<select id="srk-upd-f-' + key + '"' + title + '><option>webp</option><option>jpg</option><option>png</option></select>';
-          } else if (type === "checkbox") {
-            input = '<span><input type="checkbox" id="srk-upd-f-' + key + '"' + title + " /></span>";
-          } else {
-            input = '<input type="' + type + '" id="srk-upd-f-' + key + '"' + (wide ? ' class="srk-wide"' : "") + ' spellcheck="false"' + title + (type === "number" ? ' step="any"' : "") + " />";
-          }
-          return "<span" + title + ">" + label + "</span>" + input;
-        }).join("");
         const legend = ["done", "rebuild", "no_new_data", "baseline", "upload_failed", "failed"].map(function (k) {
           return '<span><i class="srk-upd-dot" style="background:' + UPD_STATUS[k][0] + '"></i>' + UPD_STATUS[k][1] + "</span>";
         }).join("");
         root.innerHTML = `
           <div class="srk-snap-head" id="srk-upd-head">
             <h2>Tile updates <span class="srk-snap-dirty" id="srk-upd-dirty" hidden>● unsaved</span></h2>
-            <label title="Show the update areas on the map"><input type="checkbox" id="srk-upd-show" /> Areas</label>
+            <label title="Show the update areas on the map"><input type="checkbox" id="srk-upd-show" /> On map</label>
           </div>
           <div class="srk-snap-body" id="srk-upd-body" hidden>
+            <p class="srk-intro" style="margin-top:0.4em">Published tile sets that are kept up to date: changed tiles are rendered and uploaded (update/areas.json).</p>
             <div class="srk-api-warn" id="srk-upd-warn" hidden></div>
             <div class="srk-row">
-              <select id="srk-upd-area" style="flex:1;min-width:0"></select>
+              <select id="srk-upd-area" style="flex:1;min-width:0" title="Update area"></select>
               <button type="button" id="srk-upd-new" title="New update area from the current map view">+ New</button>
               <button type="button" class="srk-danger" id="srk-upd-del" title="Remove this area from update/areas.json (its run history stays)">Delete</button>
             </div>
             <p class="srk-hint" id="srk-upd-hint" hidden></p>
             <div id="srk-upd-edit">
-              <div class="srk-snap-form" id="srk-upd-form">${formHtml}</div>
-              <div class="srk-row">
-                <button type="button" id="srk-upd-bbox-map" title="Set the BBOX to the current map view">BBOX = view</button>
-                <button type="button" id="srk-upd-bbox-run" title="Take the BBOX of the pipeline panel">BBOX = pipeline</button>
-                <button type="button" id="srk-upd-goto" title="Zoom to the area">Zoom to</button>
-                <button type="button" class="srk-primary" id="srk-upd-save" title="Write all areas to update/areas.json">Save</button>
+              <div id="srk-upd-form">
+                <div class="srk-grid">
+                  <label for="srk-upd-f-name" title="Display name of the area">Name</label>
+                  <input type="text" class="srk-span3" id="srk-upd-f-name" title="Display name of the area" />
+                  <label for="srk-upd-f-id" title="Short id (a–z, 0–9, -); also the name of update/state/&lt;id&gt;/">ID</label>
+                  <input type="text" id="srk-upd-f-id" spellcheck="false" title="Short id (a–z, 0–9, -); also the name of update/state/&lt;id&gt;/" />
+                  <label class="srk-check srk-span2" title="Included in the scheduled update run (update/update.py without an area)"><input type="checkbox" id="srk-upd-f-enabled" /> Active (scheduled run)</label>
+                </div>
+${areaSectionHtml("srk-upd", `
+                <button type="button" id="srk-upd-bbox-map" title="Set the bounding box to the current map view">Use map view</button>
+                <button type="button" class="srk-upd-goto" title="Zoom to the area">Zoom to</button>`, `
+                <button type="button" class="srk-upd-goto" title="Zoom to the area">Zoom to</button>`, `
+                <button type="button" class="srk-mini" id="srk-upd-bbox-run" title="Take the area (bounding box or boundary) of the pipeline panel">From pipeline</button>`)}
+                <div class="srk-sec">
+                  <div class="srk-sec-head"><span class="srk-sec-title">Data</span></div>
+                  <div class="srk-grid">
+                    <label title="Where the OpenStreetMap data comes from; downloaded again on every run">Source</label>
+                    <div class="srk-span3">${dataSourceHtml("srk-upd-src")}</div>
+                    <label for="srk-upd-f-parking" title="TILDA region slug (e.g. parkraum-berlin-euvm): street parking is downloaded from tilda-geo.de on every run (needs TILDA_API_KEY in data/.env). Empty: use the files in data/parking/">Street parking</label>
+                    <input type="text" class="srk-span3" id="srk-upd-f-parking" spellcheck="false" placeholder="TILDA region (empty: files in data/parking/)" title="TILDA region slug (e.g. parkraum-berlin-euvm): street parking is downloaded from tilda-geo.de on every run (needs TILDA_API_KEY in data/.env). Empty: use the files in data/parking/" />
+                  </div>
+                </div>
+                <div class="srk-sec">
+                  <div class="srk-sec-head"><span class="srk-sec-title">Rendering</span></div>
+                  <div class="srk-grid">
+                    <label title="Lowest and highest zoom level of the tile set (0–24)">Zoom levels</label>
+                    <span class="srk-pair" title="Lowest and highest zoom level of the tile set (0–24)"><input type="number" id="srk-upd-f-zmin" min="0" max="24" /> – <input type="number" id="srk-upd-f-zmax" min="0" max="24" /></span>
+                    <label for="srk-upd-f-format" title="File format of the tiles">Format</label>
+                    <select id="srk-upd-f-format" title="File format of the tiles"><option value="webp">WebP</option><option value="jpg">JPEG</option><option value="png">PNG</option></select>
+                    <label for="srk-upd-f-quality" title="Quality for JPEG and WebP from 0 to 100; 100 is lossless WebP">Quality</label>
+                    <input type="number" id="srk-upd-f-quality" min="0" max="100" title="Quality for JPEG and WebP from 0 to 100; 100 is lossless WebP" />
+                    <label title="Margin added around each change before picking the tiles to render: ground metres plus pixels at every zoom">Margin</label>
+                    <span class="srk-pair" title="Margin added around each change before picking the tiles to render: ground metres plus pixels at every zoom"><input type="number" id="srk-upd-f-buffer_m" min="0" step="any" /><span class="srk-unit">m</span><input type="number" id="srk-upd-f-buffer_px" min="0" step="any" /><span class="srk-unit">px</span></span>
+                    <label for="srk-upd-f-metatile" title="Tiles per side rendered in one go, as in a full render: N or N,Z:M (e.g. 8,18:16)">Metatile size</label>
+                    <input type="text" id="srk-upd-f-metatile" spellcheck="false" title="Tiles per side rendered in one go, as in a full render: N or N,Z:M (e.g. 8,18:16)" />
+                    <label for="srk-upd-f-gutter" title="Extra tiles rendered around each metatile, so labels across its edges are complete">Gutter</label>
+                    <input type="number" id="srk-upd-f-gutter" min="0" max="8" title="Extra tiles rendered around each metatile, so labels across its edges are complete" />
+                  </div>
+                </div>
+                <div class="srk-sec">
+                  <div class="srk-sec-head"><span class="srk-sec-title">Publishing</span></div>
+                  <div class="srk-grid">
+                    <label for="srk-upd-f-remote_dir" title="Directory on the FTP server">Server folder</label>
+                    <input type="text" class="srk-span3" id="srk-upd-f-remote_dir" spellcheck="false" title="Directory on the FTP server" />
+                    <label for="srk-upd-f-public_url" title="Public URL of that directory (upload check, meta.json)">Public URL</label>
+                    <input type="text" class="srk-span3" id="srk-upd-f-public_url" spellcheck="false" title="Public URL of that directory (upload check, meta.json)" />
+                    <label for="srk-upd-f-local_tiles" title="Local copy of the published tiles: rendered tiles are compared with it and only differing ones are uploaded (empty: upload all rendered tiles)">Local copy</label>
+                    <input type="text" class="srk-span3" id="srk-upd-f-local_tiles" spellcheck="false" placeholder="none (upload all rendered tiles)" title="Local copy of the published tiles: rendered tiles are compared with it and only differing ones are uploaded (empty: upload all rendered tiles)" />
+                  </div>
+                </div>
               </div>
-              <div class="srk-row">
-                <button type="button" id="srk-upd-run" title="Start update/update.py for this area now: download, processing, diff, render, upload">Run update now</button>
-                <button type="button" class="srk-danger" id="srk-upd-stop" hidden title="Stop the update run (it is recorded as failed; tiles waiting for upload stay queued)">Stop</button>
-                <label class="srk-upd-opt" title="Skip the RAM / CPU / disk checks (--skip-checks)"><input type="checkbox" id="srk-upd-skip" /> skip checks</label>
-                <label class="srk-upd-opt" title="Process even if the extract is not newer than the published data (--force)"><input type="checkbox" id="srk-upd-force" /> force</label>
+              <div class="srk-btns" style="justify-content:flex-end">
+                <button type="button" class="srk-primary" id="srk-upd-save" title="Write all areas to update/areas.json">Save areas</button>
               </div>
-              <div class="srk-row">
-                <button type="button" id="srk-upd-rebuild" title="Download and process the data, render ALL tiles of the area into its local tile set and upload all of them (new baseline). Continues an unfinished rebuild upload without rendering again.">Rebuild all tiles…</button>
-                <span class="srk-hint" id="srk-upd-pending" style="margin:0" hidden></span>
+              <div class="srk-sec">
+                <div class="srk-sec-head">
+                  <span class="srk-sec-title">Run</span>
+                  <span class="srk-checks" style="margin:0">
+                    <label class="srk-check" title="Skip the RAM / CPU / disk checks (--skip-checks)"><input type="checkbox" id="srk-upd-skip" /> Skip checks</label>
+                    <label class="srk-check" title="Process even if the extract is not newer than the published data (--force)"><input type="checkbox" id="srk-upd-force" /> Force</label>
+                  </span>
+                </div>
+                <div class="srk-btns">
+                  <button type="button" id="srk-upd-run" title="Start update/update.py for this area now: download, processing, diff, render, upload. Click twice to start.">Update now</button>
+                  <button type="button" id="srk-upd-rebuild" title="Download and process the data, render ALL tiles of the area into its local tile set and upload all of them (new baseline). Continues an unfinished rebuild upload without rendering again. Click twice to start.">Rebuild all tiles</button>
+                  <button type="button" class="srk-danger" id="srk-upd-stop" hidden title="Stop the update run (it is recorded as failed; tiles waiting for upload stay queued)">Stop</button>
+                </div>
+                <p class="srk-estimate" id="srk-upd-estimate" hidden></p>
               </div>
             </div>
             <pre class="srk-upd-log" id="srk-upd-log" hidden></pre>
-            <h3>Runs <span id="srk-upd-runcount" style="font-weight:normal;color:#666"></span></h3>
+            <div class="srk-sec-head" style="border-top:1px solid #e4e4e4;padding-top:0.4em;margin-top:0.45em"><span class="srk-sec-title">Run history <span id="srk-upd-runcount" style="font-weight:normal"></span></span></div>
             <svg class="srk-upd-chart" id="srk-upd-chart" viewBox="0 0 340 120" role="img" aria-label="Updated tiles per run"></svg>
             <div class="srk-upd-legend">${legend}</div>
             <div class="srk-snap-list srk-upd-runs" id="srk-upd-runs"></div>
@@ -3857,12 +4589,14 @@
         const els = {
           head: $("srk-upd-head"), body: $("srk-upd-body"), show: $("srk-upd-show"), dirty: $("srk-upd-dirty"),
           warn: $("srk-upd-warn"), area: $("srk-upd-area"), add: $("srk-upd-new"), del: $("srk-upd-del"),
-          hint: $("srk-upd-hint"), edit: $("srk-upd-edit"), save: $("srk-upd-save"), goto: $("srk-upd-goto"),
+          hint: $("srk-upd-hint"), edit: $("srk-upd-edit"), save: $("srk-upd-save"),
           bboxMap: $("srk-upd-bbox-map"), bboxRun: $("srk-upd-bbox-run"), chart: $("srk-upd-chart"),
+          bbox: $("srk-upd-bbox"), bboxWrap: $("srk-upd-bbox-wrap"), relWrap: $("srk-upd-rel-wrap"),
+          rel: $("srk-upd-rel"), fade: $("srk-upd-fade"), line: $("srk-upd-line"), relName: $("srk-upd-relname"), derived: $("srk-upd-derived"),
           runs: $("srk-upd-runs"), runcount: $("srk-upd-runcount"), tiles: $("srk-upd-tiles"),
           tileinfo: $("srk-upd-tileinfo"), status: $("srk-upd-status"),
           run: $("srk-upd-run"), stop: $("srk-upd-stop"), skip: $("srk-upd-skip"), force: $("srk-upd-force"),
-          log: $("srk-upd-log"), rebuild: $("srk-upd-rebuild"), pending: $("srk-upd-pending"),
+          log: $("srk-upd-log"), rebuild: $("srk-upd-rebuild"), estimate: $("srk-upd-estimate"),
         };
         const field = function (key) { return $("srk-upd-f-" + key); };
 
@@ -3894,25 +4628,84 @@
           return current.startsWith("a:") ? (areas[Number(current.slice(2))] || {}).id : current.slice(2);
         }
 
+        const updSrc = bindDataSource(root, "srk-upd-src", { localValue: (f) => "file://" + f.abs });
+        function areaModeOf() {
+          const c = root.querySelector('input[name="srk-upd-area"]:checked');
+          return c ? c.value : "bbox";
+        }
+        function setAreaModeUi(mode) {
+          root.querySelectorAll('input[name="srk-upd-area"]').forEach((r) => { r.checked = r.value === mode; });
+          els.bboxWrap.hidden = mode === "relation";
+          els.relWrap.hidden = mode !== "relation";
+        }
         function readForm(a) {
-          UPD_FIELDS.forEach(function (f) {
-            const [key, , type] = f;
+          Object.keys(UPD_FIELDS).forEach(function (key) {
+            const type = UPD_FIELDS[key];
             const el = field(key);
             if (type === "checkbox") a[key] = el.checked;
             else if (type === "number") a[key] = el.value === "" ? null : Number(el.value);
             else a[key] = el.value.trim();
           });
+          a.data = updSrc.get() || a.data || "";
           if (!a.local_tiles) delete a.local_tiles;
           if (!a.parking) delete a.parking;
+          if (areaModeOf() === "relation" && /^[1-9][0-9]*$/.test(els.rel.value.trim())) {
+            a.clip = { relation: Number(els.rel.value), fade_m: els.fade.value === "" ? 250 : Number(els.fade.value) };
+            if (els.line.checked) a.clip.line = true;
+          } else {
+            delete a.clip;
+            if (areaModeOf() === "bbox") a.bbox = els.bbox.value.replace(/\s+/g, "");
+          }
         }
         function writeForm(a) {
-          UPD_FIELDS.forEach(function (f) {
-            const [key, , type] = f;
+          Object.keys(UPD_FIELDS).forEach(function (key) {
             const el = field(key);
             const v = a ? a[key] : "";
-            if (type === "checkbox") el.checked = !!v;
+            if (UPD_FIELDS[key] === "checkbox") el.checked = !!v;
             else el.value = v == null ? "" : v;
           });
+          const clip = (a && a.clip) || {};
+          setAreaModeUi(clip.relation ? "relation" : "bbox");
+          els.bbox.value = (a && a.bbox) || "";
+          els.rel.value = clip.relation || "";
+          els.fade.value = clip.relation ? (clip.fade_m != null ? clip.fade_m : 250) : 250;
+          els.line.checked = !!clip.line;
+          if (a && a.data) updSrc.set(a.data);
+          showDerived(a, false);
+        }
+        // Boundary name and extent of the area; recompute: also store the
+        // extent (boundary + fade) as the area's bbox.
+        let derivedSeq = 0;
+        let updPending = false; // boundary of the area is being looked up
+        async function showDerived(a, recompute) {
+          const mine = ++derivedSeq;
+          updPending = !!(a && a.clip);
+          els.relName.textContent = "";
+          els.relName.classList.remove("srk-error");
+          if (!a || !a.clip) { showExtent(els.derived, ""); return; }
+          showExtent(els.derived, a.bbox);
+          els.relName.textContent = "Looking up…";
+          const res = await boundaryExtent(a.clip.relation, a.data, a.clip.fade_m);
+          if (mine !== derivedSeq) return;
+          updPending = false;
+          if (res.error != null) {
+            showEstimate();
+            els.relName.textContent = res.error ? "Not found" : "";
+            els.relName.title = res.error || "";
+            els.relName.classList.toggle("srk-error", !!res.error);
+            return;
+          }
+          els.relName.textContent = res.name || "(no name)";
+          els.relName.title = res.name || "";
+          publishRebuildRate(); // the boundary is known now: exact tile count (also shows the estimate)
+          if (recompute && a.bbox !== res.bbox) {
+            a.bbox = res.bbox;
+            els.bbox.value = res.bbox;
+            showExtent(els.derived, res.bbox);
+            setDirty(true);
+            drawAreas();
+            showEstimate();
+          }
         }
 
         function renderAreaOptions() {
@@ -3959,6 +4752,13 @@
           ui.show = on; saveUi();
           els.show.checked = on;
           if (on) areaLayer.addTo(map); else areaLayer.remove();
+          updateAreaClipOutline();
+        }
+        // Clip outline on the map for the selected area (only with "Areas" on).
+        function updateAreaClipOutline() {
+          const a = currentArea();
+          const clip = (els.show.checked && a && a.clip) || {};
+          clipOutline.set("area", clip.relation, a ? a.data : "");
         }
 
         function runsOf() {
@@ -3968,9 +4768,10 @@
 
         function showPending() {
           const p = rebuildPending[currentId()];
-          els.pending.hidden = !p;
-          els.pending.textContent = p ? "Unfinished rebuild upload (" + (p.tiles || 0).toLocaleString("de-DE") + " tiles): this button continues it without rendering again" : "";
-          els.rebuild.textContent = p ? "Continue rebuild upload…" : "Rebuild all tiles…";
+          els.rebuild.textContent = p ? "Continue rebuild upload" : "Rebuild all tiles";
+          delete els.rebuild.dataset.label;
+          delete els.rebuild.dataset.armed;
+          showEstimate();
         }
 
         function drawChart() {
@@ -4133,6 +4934,7 @@
           writeForm(a);
           showPending();
           drawAreas();
+          updateAreaClipOutline();
           const runs = runsOf();
           const keep = runs.some(function (r) { return r.id === ui.run; }) ? ui.run : null;
           const last = runs.slice().reverse().find(function (r) { return (r.tiles || 0) > 0; }) || runs[runs.length - 1];
@@ -4148,6 +4950,7 @@
             runsByArea = data.runs || {};
             rebuildPending = data.rebuild_pending || {};
             els.warn.hidden = true;
+            publishRebuildRate();
           } catch (err) {
             els.warn.hidden = false;
             els.warn.textContent = "Update API not available (start render/preview_server.py): " + err.message;
@@ -4176,6 +4979,7 @@
           if (!data.ok) throw new Error(data.error || "save failed");
           areas = data.areas;
           setDirty(false);
+          publishRebuildRate();
           const keepId = a && a.id;
           const idx = areas.findIndex(function (x) { return x.id === keepId; });
           current = idx >= 0 ? "a:" + idx : current;
@@ -4191,10 +4995,27 @@
         });
         els.show.addEventListener("change", function () { setShow(els.show.checked); });
         els.area.addEventListener("change", function () { selectArea(els.area.value); });
-        root.querySelector("#srk-upd-form").addEventListener("input", function () {
-          setDirty(true);
+        function onFormEdit(e) {
           const a = currentArea();
-          if (a) { readForm(a); drawAreas(); }
+          if (!a) return;
+          if (e && e.target && e.target.name === "srk-upd-area") setAreaModeUi(areaModeOf());
+          setDirty(true);
+          readForm(a);
+          drawAreas();
+          updateAreaClipOutline();
+          showEstimate();
+          const t = e && e.target;
+          if (t && (t === els.rel || t === els.fade || t.name === "srk-upd-area" || t.closest(".srk-src"))) {
+            updPending = !!a.clip;
+            showEstimate();
+            clearTimeout(onFormEdit.timer);
+            onFormEdit.timer = setTimeout(function () { if (currentArea() === a) showDerived(a, true); }, 400);
+          }
+        }
+        root.querySelector("#srk-upd-form").addEventListener("input", onFormEdit);
+        root.querySelector("#srk-upd-form").addEventListener("change", function (e) {
+          // selects and radios: "input" already handled them
+          if (e.target.type === "radio") onFormEdit(e);
         });
         els.add.addEventListener("click", function () {
           const a = currentArea();
@@ -4229,19 +5050,32 @@
           selectArea(current);
         });
         els.bboxMap.addEventListener("click", function () {
-          field("bbox").value = formatBbox(map.getBounds());
-          field("bbox").dispatchEvent(new Event("input", { bubbles: true }));
+          els.bbox.value = formatBbox(map.getBounds());
+          els.bbox.dispatchEvent(new Event("input", { bubbles: true }));
         });
-        els.bboxRun.addEventListener("click", function () {
-          const v = (document.getElementById("srk-bbox") || {}).value || "";
-          if (!parseBboxString(v)) { setStatus("No BBOX in the pipeline panel", "error"); return; }
-          field("bbox").value = v.replace(/\s+/g, "");
-          field("bbox").dispatchEvent(new Event("input", { bubbles: true }));
-        });
-        els.goto.addEventListener("click", function () {
-          const a = currentArea();
-          const b = a && bboxBounds(a.bbox);
-          if (b) map.fitBounds(b);
+        function takePipelineArea() {
+          const pa = pipelineArea();
+          if (!pa) { setStatus("No area set in the pipeline panel", "error"); return; }
+          if (pa.clip) {
+            setAreaModeUi("relation");
+            els.rel.value = pa.clip.relation;
+            els.fade.value = pa.clip.fade_m;
+            els.line.checked = !!pa.clip.line;
+            if (pa.bbox) els.bbox.value = pa.bbox;
+            els.rel.dispatchEvent(new Event("input", { bubbles: true }));
+          } else {
+            setAreaModeUi("bbox");
+            els.bbox.value = pa.bbox;
+            els.bbox.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }
+        els.bboxRun.addEventListener("click", takePipelineArea);
+        root.querySelectorAll(".srk-upd-goto").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const a = currentArea();
+            const b = a && bboxBounds(a.bbox);
+            if (b) map.fitBounds(b);
+          });
         });
         els.save.addEventListener("click", async function () {
           try { await save(); setStatus("Saved to update/areas.json"); } catch (err) { setStatus(err.message, "error"); }
@@ -4255,6 +5089,7 @@
             if (!data.ok) return;
             runsByArea = data.runs || {};
             rebuildPending = data.rebuild_pending || {};
+            publishRebuildRate();
             showPending();
             const runs = runsOf();
             const last = runs[runs.length - 1];
@@ -4277,7 +5112,7 @@
           if (st.running) {
             setStatus(st.source === "preview"
               ? "Update run for \u201c" + (st.area || "?") + "\u201d is running …"
-              : "An update run started elsewhere (e.g. the nightly schedule) is running …", "running");
+              : "An update run started elsewhere (e.g. the scheduled run) is running …", "running");
             wasRunning = true;
             pollTimer = setTimeout(pollRun, 3000);
           } else if (wasRunning) {
@@ -4288,30 +5123,69 @@
             refreshRuns();
           }
         }
+        // Speed of earlier full rebuilds on this computer, for the estimates.
+        // Actual ÷ modelled duration of earlier full rebuilds (current settings
+        // of their area; skipped while a clip boundary is not loaded yet).
+        function publishRebuildRate() {
+          let actual = 0, model = 0;
+          Object.keys(runsByArea).forEach(function (id) {
+            const cfg = areas.find(function (x) { return x.id === id; });
+            const t = cfg && areaTiles(cfg);
+            if (!t || !t.exact) return;
+            const m = modelMinutes(t.perZoom, { import: true, upload: true }, cfg.bbox);
+            runsByArea[id].forEach(function (r) {
+              if (r.rebuild && r.status === "done" && r.minutes > 0) { actual += r.minutes; model += m; }
+            });
+          });
+          measuredFactor = model > 0 ? actual / model : null;
+          window.dispatchEvent(new Event("srk-rate"));
+        }
+        function showEstimate() {
+          const a = currentArea();
+          const p = a && rebuildPending[a.id];
+          if (p) {
+            els.estimate.textContent = "Unfinished rebuild upload (" + (p.tiles || 0).toLocaleString("en-GB") + " tiles): the button continues it without rendering again";
+            els.estimate.title = "";
+            els.estimate.hidden = false;
+            return;
+          }
+          showEstimateFor(els.estimate, a, "Full rebuild", !!(a && a.clip && updPending), { import: true, upload: true });
+        }
+        window.addEventListener("srk-rate", showEstimate);
+
+        // Buttons that start long or overwriting jobs need a second click.
+        function armed(btn, label) {
+          if (btn.dataset.armed === "1") {
+            clearTimeout(btn._armTimer);
+            delete btn.dataset.armed;
+            btn.textContent = btn.dataset.label;
+            return true;
+          }
+          btn.dataset.label = btn.dataset.label || btn.textContent;
+          btn.dataset.armed = "1";
+          btn.textContent = label || "Click again to start";
+          btn._armTimer = setTimeout(function () {
+            delete btn.dataset.armed;
+            btn.textContent = btn.dataset.label;
+          }, 5000);
+          return false;
+        }
         async function startUpdate(rebuild) {
           const a = currentArea();
           if (!a) return;
           if (dirty) { setStatus("Save the areas first", "error"); return; }
-          const pend = rebuild && rebuildPending[a.id];
-          let msg;
-          if (pend) {
-            msg = "Continue the unfinished upload of the full rebuild of \u201c" + a.id + "\u201d ("
-              + (pend.tiles || 0).toLocaleString("de-DE") + " tiles, already uploaded ones are skipped) to " + a.public_url + "?";
-          } else if (rebuild) {
-            msg = "Rebuild ALL tiles of \u201c" + a.id + "\u201d (z" + a.zmin + "\u2013" + a.zmax + ")?\n\n"
-              + "It downloads " + a.data + ", reprocesses the database, renders the whole area "
-              + (a.local_tiles ? "into " + a.local_tiles + " (its tiles are overwritten)" : "into the upload directory")
-              + " and uploads every tile to " + a.public_url + ".\n\n"
-              + "For Berlin this takes the whole night (about 8 h rendering + 2 h upload). "
-              + "An interrupted upload continues with this button, without rendering again.";
-          } else {
-            msg = "Start an update run for \u201c" + a.id + "\u201d now?\n\n"
-              + "It downloads " + a.data + ", reprocesses the database (replaces the data currently loaded), "
-              + "renders the changed tiles and uploads them to " + a.public_url + "."
-              + (els.force.checked ? "\n\n--force: runs even if the data is not newer." : "");
+          const btn = rebuild ? els.rebuild : els.run;
+          if (!armed(btn)) {
+            const pend = rebuild && rebuildPending[a.id];
+            setStatus(pend
+              ? "Continues the upload of the unfinished rebuild to " + a.public_url + " (uploaded tiles are skipped)."
+              : rebuild
+                ? "Replaces the database with fresh data, renders ALL tiles of \u201c" + a.id + "\u201d"
+                  + (a.local_tiles ? " into " + a.local_tiles + " (overwritten)" : "") + " and uploads every tile to " + a.public_url + "."
+                : "Replaces the database with fresh data, renders the changed tiles of \u201c" + a.id + "\u201d and uploads them to " + a.public_url + ".",
+              "warn");
+            return;
           }
-          if (els.skip.checked) msg += "\n--skip-checks: no RAM/CPU/disk checks.";
-          if (!confirm(msg)) return;
           try {
             const res = await fetch("api/update/run", {
               method: "POST",

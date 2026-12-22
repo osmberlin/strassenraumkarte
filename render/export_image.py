@@ -221,7 +221,8 @@ def _init_worker(cfg: dict) -> None:
     _, bg = xyz_tiles.parse_background_color(cfg["background"])
     west, south, east, north = cfg["bbox_wgs84"]
     ctx = xyz_tiles.init_render_context(
-        cfg["project"], west, south, east, north, cfg["dpi"], bg, log_info=cfg["log_info"]
+        cfg["project"], west, south, east, north, cfg["dpi"], bg, log_info=cfg["log_info"],
+        clip=None if cfg.get("no_clip") else "auto",
     )
     project = xyz_tiles.QgsProject.instance()
     xyz_tiles.QgsExpressionContextUtils.setProjectVariable(
@@ -322,6 +323,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--name", default="", help="File name without suffix (default: export-<time>-<W>x<H>)")
     ap.add_argument("--project", type=Path, default=DEFAULT_PROJECT)
     ap.add_argument("--background", default="#ededed")
+    ap.add_argument(
+        "--no-clip", action="store_true",
+        help="Ignore the boundary clip stored in the DB (no fade outside the boundary)",
+    )
     ap.add_argument("--jobs", default="dynamic", help="Parallel render processes: N or dynamic (default)")
     ap.add_argument("--chunk", type=int, default=4096, help="Part size in pixels (default 4096)")
     ap.add_argument("--layer-group", type=int, default=20, help="Layers per QGIS render pass (as xyz_tiles.py)")
@@ -406,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         "margin": margin,
         "layer_group": args.layer_group,
         "log_info": jobs == 1,
+        "no_clip": args.no_clip,
     }
 
     from PIL import Image  # noqa: PLC0415

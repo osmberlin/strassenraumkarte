@@ -1150,6 +1150,9 @@ WHERE NOT ST_IsEmpty(geom)
 
 DROP INDEX IF EXISTS junction_outline_segments_diff_geom_idx;
 CREATE INDEX junction_outline_segments_diff_geom_idx ON junction_outline_segments_diff USING GIST (geom);
+DROP INDEX IF EXISTS junction_outline_segments_diff_seg_idx;
+CREATE INDEX junction_outline_segments_diff_seg_idx ON junction_outline_segments_diff (junction_id, fragment_id, seg_idx_ccw);
+ANALYZE junction_outline_segments_diff;
 
 
 -- 5f.3b) Anchor groups (chain-based) directly after kerb/landuse punching
@@ -1288,26 +1291,23 @@ chains AS (
       ON sm.junction_id = wp.junction_id
      AND sm.fragment_id = wp.fragment_id
 ),
+-- Chains touching at least one stop node. A set-based join instead of a
+-- correlated EXISTS per chain (which degrades to a rescan of chains per row
+-- once the hashed subplan no longer fits into work_mem on large extents).
 anchored_chains AS (
-    SELECT
+    SELECT DISTINCT
         c.junction_id,
         c.fragment_id,
         c.chain_id,
-        EXISTS (
-            SELECT 1
-            FROM chains c2
-            JOIN junction_outline_segments_diff seg
-              ON seg.junction_id = c2.junction_id
-             AND seg.fragment_id = c2.fragment_id
-             AND seg.seg_idx_ccw = c2.seg_idx_ccw
-            JOIN stop_positions_junction_enriched sp
-              ON sp.junction_id = seg.junction_id
-             AND ST_Intersects(seg.geom, sp.geom)
-            WHERE c2.junction_id = c.junction_id
-              AND c2.fragment_id = c.fragment_id
-              AND c2.chain_id = c.chain_id
-        ) AS has_anchor
-    FROM (SELECT DISTINCT junction_id, fragment_id, chain_id FROM chains) c
+        true AS has_anchor
+    FROM chains c
+    JOIN junction_outline_segments_diff seg
+      ON seg.junction_id = c.junction_id
+     AND seg.fragment_id = c.fragment_id
+     AND seg.seg_idx_ccw = c.seg_idx_ccw
+    JOIN stop_positions_junction_enriched sp
+      ON sp.junction_id = seg.junction_id
+     AND ST_Intersects(seg.geom, sp.geom)
 ),
 anchor_ids AS (
     SELECT

@@ -11,6 +11,7 @@
 
 \i 'processing/sql/helper/metres.sql'
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 
 DROP FUNCTION IF EXISTS _steps_shift(geometry, double precision);
 DROP FUNCTION IF EXISTS _steps_clip(geometry, geometry);
@@ -220,7 +221,7 @@ JOIN LATERAL (
     WHERE ha."area:highway" = 'steps'
       AND ha.layer IS NOT DISTINCT FROM a.layer
       AND ha.geom && a.geom
-      AND ST_Intersects(ha.geom, a.geom)
+      AND geos_safe_pred('intersects', ha.geom, a.geom)
 ) areas ON areas.geom IS NOT NULL AND NOT ST_IsEmpty(areas.geom)
 CROSS JOIN LATERAL (
     SELECT _steps_clip(a.geom, areas.geom) AS geom

@@ -167,6 +167,8 @@ VOLATILE
 PARALLEL UNSAFE
 AS $$
 DECLARE
+    out_geoms geometry[];
+    out_dirs double precision[];
     st record;
     c record;
     cpt geometry;
@@ -256,39 +258,50 @@ BEGIN
         RETURN;
     END;
 
-    INSERT INTO _abs_piece (piece_id, geom)
-    SELECT row_number() OVER (), dp.geom
-    FROM ST_Dump(ST_CollectionExtract(pieces, 3)) dp
-    WHERE ST_Area(dp.geom) > 0;
+    -- overlays on the split pieces (slivers possible): on a GEOS error keep
+    -- the polygon unsplit; rows are returned only after the block succeeded
+    BEGIN
+        INSERT INTO _abs_piece (piece_id, geom)
+        SELECT row_number() OVER (), dp.geom
+        FROM ST_Dump(ST_CollectionExtract(pieces, 3)) dp
+        WHERE ST_Area(dp.geom) > 0;
 
-    -- run with the longest centerline inside the piece, else the nearest run
-    UPDATE _abs_piece p
-    SET run_id = (
-        SELECT r.idx
-        FROM unnest(run_lines) WITH ORDINALITY AS r(line, idx)
-        ORDER BY
-            ST_Length(ST_CollectionExtract(ST_Intersection(r.line, p.geom), 2)) DESC,
-            ST_Distance(r.line, p.geom),
-            r.idx
-        LIMIT 1
-    );
+        -- run with the longest centerline inside the piece, else the nearest run
+        UPDATE _abs_piece p
+        SET run_id = (
+            SELECT r.idx
+            FROM unnest(run_lines) WITH ORDINALITY AS r(line, idx)
+            ORDER BY
+                ST_Length(ST_CollectionExtract(ST_Intersection(r.line, p.geom), 2)) DESC,
+                ST_Distance(r.line, p.geom),
+                r.idx
+            LIMIT 1
+        );
 
-    SELECT count(DISTINCT run_id) INTO n_out FROM _abs_piece;
-    IF n_out < 2 THEN
+        SELECT count(DISTINCT run_id) INTO n_out FROM _abs_piece;
+        IF n_out < 2 THEN
+            RETURN;
+        END IF;
+
+        SELECT
+            array_agg(dp.geom),
+            array_agg(run_dirs[g.run_id])
+        INTO out_geoms, out_dirs
+        FROM (
+            SELECT p.run_id, ST_UnaryUnion(ST_Collect(p.geom ORDER BY p.piece_id)) AS geom
+            FROM _abs_piece p
+            GROUP BY p.run_id
+        ) g
+        CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(g.geom, 3)) dp
+        WHERE ST_Area(dp.geom) > 0;
+    EXCEPTION WHEN internal_error THEN
         RETURN;
-    END IF;
+    END;
 
     RETURN QUERY
-    SELECT
-        dp.geom,
-        run_dirs[g.run_id]
-    FROM (
-        SELECT p.run_id, ST_UnaryUnion(ST_Collect(p.geom ORDER BY p.piece_id)) AS geom
-        FROM _abs_piece p
-        GROUP BY p.run_id
-    ) g
-    CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(g.geom, 3)) dp
-    WHERE ST_Area(dp.geom) > 0;
+    SELECT o.geom, o.direction
+    FROM unnest(out_geoms, out_dirs) WITH ORDINALITY AS o(geom, direction, ord)
+    ORDER BY o.ord;
 END;
 $$;
 

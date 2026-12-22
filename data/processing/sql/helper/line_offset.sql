@@ -10,7 +10,9 @@
 --
 -- Tangent per vertex: first/last segment direction at the ends, otherwise
 -- the bisector of the adjacent unit segments (falls back to the next
--- segment on a 180° turn). Normal = tangent rotated clockwise, so a
+-- segment on a 180° turn). Zero-length segments (repeated vertices) are
+-- skipped when looking for the adjacent segments; a line of total length 0
+-- returns NULL. Normal = tangent rotated clockwise, so a
 -- positive offset shifts to the right of the line direction.
 -- The transition is applied linearly along the line: vertex position =
 -- cumulative length / total length.
@@ -59,6 +61,10 @@ DECLARE
     tx double precision;
     ty double precision;
     d double precision;
+    sx double precision[];
+    sy double precision[];
+    sp integer;
+    sn integer;
 BEGIN
     IF geom IS NULL THEN
         RETURN NULL;
@@ -77,38 +83,50 @@ BEGIN
     bo := metres(base_offset);
     tr := metres(transition);
 
+    -- unit vector per segment; NULL for zero-length segments (repeated
+    -- vertices), which take the direction of the nearest non-degenerate
+    -- segment instead (a division by zero would abort the pipeline)
     cum := array_fill(0.0::double precision, ARRAY[n]);
-    FOR i IN 2 .. n LOOP
-        cum[i] := cum[i - 1]
-            + sqrt((xs[i] - xs[i - 1]) ^ 2 + (ys[i] - ys[i - 1]) ^ 2);
+    sx := array_fill(NULL::double precision, ARRAY[n - 1]);
+    sy := array_fill(NULL::double precision, ARRAY[n - 1]);
+    FOR i IN 1 .. n - 1 LOOP
+        dx := xs[i + 1] - xs[i];
+        dy := ys[i + 1] - ys[i];
+        l := sqrt(dx * dx + dy * dy);
+        cum[i + 1] := cum[i]
+            + sqrt((xs[i + 1] - xs[i]) ^ 2 + (ys[i + 1] - ys[i]) ^ 2);
+        IF l > 0 THEN
+            sx[i] := dx / l;
+            sy[i] := dy / l;
+        END IF;
     END LOOP;
     total := cum[n];
+    IF total = 0 THEN
+        RETURN NULL;
+    END IF;
 
     pts := array_fill(NULL::geometry, ARRAY[n]);
     FOR i IN 1 .. n LOOP
-        IF i = 1 THEN
-            dx := xs[2] - xs[1];
-            dy := ys[2] - ys[1];
-            l := sqrt(dx * dx + dy * dy);
-            tx := dx / l;
-            ty := dy / l;
-        ELSIF i = n THEN
-            dx := xs[n] - xs[n - 1];
-            dy := ys[n] - ys[n - 1];
-            l := sqrt(dx * dx + dy * dy);
-            tx := dx / l;
-            ty := dy / l;
+        -- previous segment (ending at vertex i) / next segment (starting at i)
+        sp := i - 1;
+        WHILE sp >= 1 AND sx[sp] IS NULL LOOP
+            sp := sp - 1;
+        END LOOP;
+        sn := i;
+        WHILE sn <= n - 1 AND sx[sn] IS NULL LOOP
+            sn := sn + 1;
+        END LOOP;
+        IF sp < 1 THEN
+            tx := sx[sn];
+            ty := sy[sn];
+        ELSIF sn > n - 1 THEN
+            tx := sx[sp];
+            ty := sy[sp];
         ELSE
-            dx := xs[i] - xs[i - 1];
-            dy := ys[i] - ys[i - 1];
-            l := sqrt(dx * dx + dy * dy);
-            u1x := dx / l;
-            u1y := dy / l;
-            dx := xs[i + 1] - xs[i];
-            dy := ys[i + 1] - ys[i];
-            l := sqrt(dx * dx + dy * dy);
-            u2x := dx / l;
-            u2y := dy / l;
+            u1x := sx[sp];
+            u1y := sy[sp];
+            u2x := sx[sn];
+            u2y := sy[sn];
             dx := u1x + u2x;
             dy := u1y + u2y;
             l := sqrt(dx * dx + dy * dy);

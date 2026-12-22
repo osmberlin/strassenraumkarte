@@ -3,6 +3,7 @@
 -- Output: road_marking_way (crossing_edge); dasharray update on all road_marking_way rows
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 
 ----------------------------------------------------------------------
@@ -309,8 +310,7 @@ WHERE NOT EXISTS (
       AND NOT ST_IsEmpty(rm.geom)
       AND ST_GeometryType(rm.geom) = 'ST_LineString'
       AND rm.geom && s.geom
-      AND ST_Intersects(rm.geom, s.geom)
-      AND ST_Covers(rm.geom, s.geom)
+      AND geos_safe_pred('covers', rm.geom, s.geom)
 )
   AND NOT EXISTS (
     SELECT 1

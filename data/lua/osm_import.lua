@@ -771,6 +771,18 @@ tables.highway_steps_tags = osm2pgsql.define_table({
     }
 })
 
+-- Administrative boundary relations. Not rendered; render_clip.sql uses one
+-- of them (--clip-relation) to limit the map to that area.
+tables.boundary = osm2pgsql.define_table({
+    name = 'boundary',
+    ids = { type = 'relation', id_column = 'osm_id' },
+    columns = {
+        { column = 'name', type = 'text' },
+        { column = 'admin_level', type = 'text' },
+        { column = 'geom', type = 'multipolygon', projection = crs, not_null = true },
+    }
+})
+
 
 
 --------------------------------------------------------------------------------------
@@ -2580,6 +2592,16 @@ end
 
 -- relations/polygons
 function osm2pgsql.process_relation(object)
+
+    -- administrative boundaries (for the optional map clip)
+    if object.tags.type == 'boundary' and object.tags.boundary == 'administrative' then
+        tables.boundary:insert({
+            name = object.tags.name,
+            admin_level = object.tags.admin_level,
+            geom = object:as_multipolygon()
+        })
+        return
+    end
 
     -- exclude underground and indoor features
     if is_in(object.tags.location, {'indoor', 'underground'}) or tag_present(object.tags.indoor) then

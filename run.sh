@@ -2,9 +2,9 @@
 #
 # Usage:
 #   ./run.sh --data <url|path> [--bbox xmin,ymin,xmax,ymax] [--crs EPSG] [--refresh] [--skip-processing]
-#            [--parking <tilda-region>] [--parking-table <table>]
+#            [--parking <tilda-region>] [--parking-table <table>] [--clip-relation <id> [--clip-fade <m>] [--clip-line]]
 #            [--skip-render] [--render-only] [--setup-db] [--project path] [--out dir] [--zmin N] [--zmax N]
-#            [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside]
+#            [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--no-clip]
 #            [--image WxH [--image-dpi N] [--image-name NAME]]
 #
 #   ./run.sh --check            # verify tools + database connectivity
@@ -49,6 +49,10 @@ QUALITY=""
 JOBS=""
 RESUME="false"
 INSIDE="false"
+CLIP_RELATION=""
+CLIP_FADE=""
+CLIP_LINE="false"
+NO_CLIP="false"
 IMAGE=""
 IMAGE_DPI=""
 IMAGE_NAME=""
@@ -110,6 +114,13 @@ Optional:
   --parking <tilda-region>       Download street parking from TILDA first (e.g. parkraum-berlin-euvm;
                                  needs TILDA_API_KEY in env or data/.env, see data/.env.example)
   --parking-table <table>        TILDA export table for --parking (default: parkings)
+  --clip-relation <id>           Limit the map to this administrative boundary (OSM relation id, e.g.
+                                 62422 = Berlin): data outside boundary + fade is dropped, labels are
+                                 cut to the boundary, only tiles touching that area are written and the
+                                 map fades into the background outside the boundary. Without --bbox the
+                                 import extract and the tile/image extent are the boundary + fade.
+  --clip-fade <metres>           Fade width outside the boundary (default: 250; 0 = hard edge)
+  --clip-line                    Also draw the boundary as a red dash-dot line on the map
   --skip-render                  Skip tile rendering after data preparation
   --render-only                  Skip import and SQL processing; render from the existing DB
   --setup-db                     Create database + enable PostGIS if missing
@@ -126,8 +137,9 @@ Optional:
   --jobs N|dynamic               QGIS workers (default: dynamic; 1 = sequential)
   --resume                       Skip metatiles whose tiles are already in --out
   --inside                       Write only tiles fully inside the bbox
+  --no-clip                      Render without the boundary clip stored in the DB (all tiles, no fade)
 
-Image export (instead of tiles; needs --bbox):
+Image export (instead of tiles; needs --bbox or a boundary clip):
   --image WxH                    Render the bbox as one image of W×H pixels (QGIS at print DPI);
                                  the bbox is widened to the image aspect ratio
   --image-dpi N                  Print resolution of the image (default: 300)
@@ -206,6 +218,31 @@ check_database() {
     return 1
   fi
   log INFO "PostGIS extension is enabled."
+
+  # platform.sql needs directed line merging (ST_LineMerge(geom, true)), which
+  # PostGIS only offers when built against GEOS >= 3.11.
+  local geos geos_major geos_minor
+  geos=$(psql_base -d "$DB_NAME" -Atc "SELECT split_part(postgis_geos_version(), '-', 1)" 2>/dev/null)
+  IFS=. read -r geos_major geos_minor _ <<< "$geos"
+  if ! [[ "$geos_major" =~ ^[0-9]+$ && "$geos_minor" =~ ^[0-9]+$ ]]; then
+    log ERROR "Could not determine the GEOS version of PostGIS (postgis_geos_version() returned '${geos}')."
+    return 1
+  fi
+  if (( geos_major < 3 || (geos_major == 3 && geos_minor < 11) )); then
+    log ERROR "PostGIS is built against GEOS ${geos}; GEOS >= 3.11 is required (directed line merging in platform.sql)."
+    log ERROR "Install a newer PostGIS build or use a recent PostGIS Docker image. See README.md (Requirements)."
+    return 1
+  fi
+  log INFO "PostGIS uses GEOS ${geos}."
+
+  # SFCGAL is needed by the processing (CG_StraightSkeleton, CG_ApproximateMedialAxis);
+  # data_preparation.sh enables it, so here it only has to be installable.
+  if ! psql_base -d "$DB_NAME" -Atc "SELECT 1 FROM pg_available_extensions WHERE name='postgis_sfcgal'" 2>/dev/null | grep -q 1; then
+    log ERROR "PostGIS SFCGAL extension (postgis_sfcgal) is not installed on the server."
+    log ERROR "Install PostGIS with SFCGAL support (e.g. Debian/Ubuntu: postgresql-<version>-postgis-3 with SFCGAL). See README.md (Requirements)."
+    return 1
+  fi
+  log INFO "PostGIS SFCGAL extension is available."
   return 0
 }
 
@@ -233,7 +270,11 @@ setup_database() {
   fi
 
   log INFO "Ensuring PostGIS extension..."
-  psql_base -d "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+  psql_base -d "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS postgis;" \
+    || { log ERROR "Could not enable PostGIS. See README.md (Requirements)."; exit 1; }
+  log INFO "Ensuring PostGIS SFCGAL extension..."
+  psql_base -d "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS postgis_sfcgal;" \
+    || { log ERROR "Could not enable postgis_sfcgal (PostGIS SFCGAL support not installed?). See README.md (Requirements)."; exit 1; }
   log INFO "Database setup completed."
 }
 
@@ -352,6 +393,24 @@ while [[ $# -gt 0 ]]; do
       INSIDE="true"
       shift
       ;;
+    --clip-relation)
+      [[ "${2:-}" =~ ^[0-9]+$ ]] || { log ERROR "--clip-relation requires an OSM relation id (number)"; usage; exit 1; }
+      CLIP_RELATION="$2"
+      shift 2
+      ;;
+    --clip-fade)
+      [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { log ERROR "--clip-fade requires a width in metres (>= 0)"; usage; exit 1; }
+      CLIP_FADE="$2"
+      shift 2
+      ;;
+    --clip-line)
+      CLIP_LINE="true"
+      shift
+      ;;
+    --no-clip)
+      NO_CLIP="true"
+      shift
+      ;;
     --image)
       [[ -z "${2:-}" || "$2" == --* ]] && { log ERROR "--image requires WIDTHxHEIGHT in pixels"; usage; exit 1; }
       IMAGE="$2"
@@ -429,8 +488,8 @@ if [[ -n "$IMAGE" ]]; then
     log ERROR "Invalid --image-dpi: $IMAGE_DPI"
     exit 1
   fi
-  if [[ -z "$BBOX" ]]; then
-    log ERROR "--image needs --bbox (the map extent of the image)."
+  if [[ -z "$BBOX" && ( "$NO_CLIP" = "true" || ( -z "$CLIP_RELATION" && "$RENDER_ONLY" != "true" ) ) ]]; then
+    log ERROR "--image needs --bbox (the map extent of the image) or a boundary clip (--clip-relation)."
     exit 1
   fi
   if [[ ! -f "$EXPORT_SCRIPT" ]]; then
@@ -463,6 +522,9 @@ if [[ "$RENDER_ONLY" = "true" ]]; then
   [[ "$REFRESH" = "true" ]] && ignored+=("--refresh")
   [[ "$SKIP_PROCESSING" = "true" ]] && ignored+=("--skip-processing")
   [[ -n "$PARKING" ]] && ignored+=("--parking")
+  [[ -n "$CLIP_RELATION" ]] && ignored+=("--clip-relation (the clip is set during data preparation; the stored one is used)")
+  [[ -n "$CLIP_FADE" ]] && ignored+=("--clip-fade")
+  [[ "$CLIP_LINE" = "true" ]] && ignored+=("--clip-line")
   if [[ ${#ignored[@]} -gt 0 ]]; then
     log INFO "Ignoring with --render-only: ${ignored[*]}"
   fi
@@ -475,6 +537,9 @@ else
   [[ "$SKIP_PROCESSING" = "true" ]] && PREP_ARGS+=(--skip-processing)
   [[ -n "$PARKING" ]] && PREP_ARGS+=(--parking "$PARKING")
   [[ -n "$PARKING_TABLE" ]] && PREP_ARGS+=(--parking-table "$PARKING_TABLE")
+  [[ -n "$CLIP_RELATION" ]] && PREP_ARGS+=(--clip-relation "$CLIP_RELATION")
+  [[ -n "$CLIP_FADE" ]] && PREP_ARGS+=(--clip-fade "$CLIP_FADE")
+  [[ "$CLIP_LINE" = "true" ]] && PREP_ARGS+=(--clip-line)
 
   log INFO "Running data preparation..."
   PHASE="data preparation"
@@ -499,6 +564,20 @@ if [[ -n "$IMAGE" ]]; then
   if [[ ${#ignored[@]} -gt 0 ]]; then
     log INFO "Ignoring with --image: ${ignored[*]}"
   fi
+  if [[ -z "$BBOX" ]]; then
+    # Boundary clip from data preparation (render_clip): boundary + fade is the extent.
+    BBOX=$(psql_base -d "$DB_NAME" -At -v ON_ERROR_STOP=1 -c "
+      SELECT format('%s,%s,%s,%s',
+                    round(ST_XMin(e)::numeric, 6), round(ST_YMin(e)::numeric, 6),
+                    round(ST_XMax(e)::numeric, 6), round(ST_YMax(e)::numeric, 6))
+      FROM (SELECT ST_Transform(clip, 4326)::box2d AS e FROM public.render_clip
+            WHERE to_regclass('public.render_clip') IS NOT NULL LIMIT 1) s" 2>/dev/null || true)
+    if [[ -z "$BBOX" ]]; then
+      log ERROR "--image without --bbox needs a boundary clip in the database (--clip-relation)."
+      exit 1
+    fi
+    log INFO "No --bbox given; image extent is the boundary clip area: $BBOX"
+  fi
   EXPORT_ARGS=(--bbox "$BBOX" --size "$IMAGE")
   [[ -n "$IMAGE_DPI" ]] && EXPORT_ARGS+=(--dpi "$IMAGE_DPI")
   [[ -n "$IMAGE_NAME" ]] && EXPORT_ARGS+=(--name "$IMAGE_NAME")
@@ -508,6 +587,7 @@ if [[ -n "$IMAGE" ]]; then
   [[ -n "$FORMAT" ]] && EXPORT_ARGS+=(--format "$FORMAT")
   [[ -n "$QUALITY" ]] && EXPORT_ARGS+=(--quality "$QUALITY")
   [[ -n "$JOBS" ]] && EXPORT_ARGS+=(--jobs "$JOBS")
+  [[ "$NO_CLIP" = "true" ]] && EXPORT_ARGS+=(--no-clip)
 
   log INFO "Running image export..."
   PHASE="image export"
@@ -532,6 +612,7 @@ fi
 [[ -n "$JOBS" ]] && RENDER_ARGS+=(--jobs "$JOBS")
 [[ "$RESUME" = "true" ]] && RENDER_ARGS+=(--resume)
 [[ "$INSIDE" = "true" ]] && RENDER_ARGS+=(--inside)
+[[ "$NO_CLIP" = "true" ]] && RENDER_ARGS+=(--no-clip)
 
 log INFO "Running tile rendering..."
 PHASE="render"

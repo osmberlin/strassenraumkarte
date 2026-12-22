@@ -21,6 +21,7 @@
 -- Parameters: processing/sql/params/params.sql
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 
 BEGIN;
 
@@ -470,7 +471,7 @@ area_diff AS (
         WHERE d.diff_geom IS NOT NULL
           AND NOT ST_IsEmpty(d.diff_geom)
           AND d.diff_geom && a.geom
-          AND ST_Intersects(d.diff_geom, a.geom)
+          AND geos_safe_pred('intersects', d.diff_geom, a.geom)
           AND COALESCE(d.layer, 0) = a.layer
     ) areas ON true
 )

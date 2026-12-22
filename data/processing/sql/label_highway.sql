@@ -603,6 +603,19 @@ CREATE TEMP TABLE dissolved_z1 AS
         WHERE jf.frac * l.len > 1.0
           AND (1.0 - jf.frac) * l.len > 1.0
     ),
+    -- nearest junction within 200 m per ideal cut, as a set-based join (a correlated
+    -- scalar subquery would re-run the junction_fracs intersection per cut)
+    nearest_junction AS (
+        SELECT DISTINCT ON (ic.lid, ic.cut_i)
+            ic.lid,
+            ic.cut_i,
+            jf.frac
+        FROM ideal_cuts ic
+        JOIN junction_fracs_ok jf
+          ON jf.lid = ic.lid
+         AND abs(jf.frac - ic.ideal_frac) * ic.len <= metres(200)
+        ORDER BY ic.lid, ic.cut_i, abs(jf.frac - ic.ideal_frac), jf.frac
+    ),
     snapped_cuts AS (
         SELECT
             ic.lid,
@@ -612,18 +625,11 @@ CREATE TEMP TABLE dissolved_z1 AS
             ic.geom,
             ic.len,
             ic.cut_i,
-            COALESCE(
-                (
-                    SELECT jf.frac
-                    FROM junction_fracs_ok jf
-                    WHERE jf.lid = ic.lid
-                      AND abs(jf.frac - ic.ideal_frac) * ic.len <= metres(200)
-                    ORDER BY abs(jf.frac - ic.ideal_frac)
-                    LIMIT 1
-                ),
-                ic.ideal_frac
-            ) AS cut_frac
+            COALESCE(nj.frac, ic.ideal_frac) AS cut_frac
         FROM ideal_cuts ic
+        LEFT JOIN nearest_junction nj
+          ON nj.lid = ic.lid
+         AND nj.cut_i = ic.cut_i
     ),
     cut_fracs AS (
         SELECT DISTINCT ON (lid, round((cut_frac * len)::numeric, 0))
@@ -779,6 +785,19 @@ CREATE TEMP TABLE dissolved_z2 AS
         WHERE jf.frac * l.len > 1.0
           AND (1.0 - jf.frac) * l.len > 1.0
     ),
+    -- nearest junction within 200 m per ideal cut, as a set-based join (a correlated
+    -- scalar subquery would re-run the junction_fracs intersection per cut)
+    nearest_junction AS (
+        SELECT DISTINCT ON (ic.lid, ic.cut_i)
+            ic.lid,
+            ic.cut_i,
+            jf.frac
+        FROM ideal_cuts ic
+        JOIN junction_fracs_ok jf
+          ON jf.lid = ic.lid
+         AND abs(jf.frac - ic.ideal_frac) * ic.len <= metres(200)
+        ORDER BY ic.lid, ic.cut_i, abs(jf.frac - ic.ideal_frac), jf.frac
+    ),
     snapped_cuts AS (
         SELECT
             ic.lid,
@@ -788,18 +807,11 @@ CREATE TEMP TABLE dissolved_z2 AS
             ic.geom,
             ic.len,
             ic.cut_i,
-            COALESCE(
-                (
-                    SELECT jf.frac
-                    FROM junction_fracs_ok jf
-                    WHERE jf.lid = ic.lid
-                      AND abs(jf.frac - ic.ideal_frac) * ic.len <= metres(200)
-                    ORDER BY abs(jf.frac - ic.ideal_frac)
-                    LIMIT 1
-                ),
-                ic.ideal_frac
-            ) AS cut_frac
+            COALESCE(nj.frac, ic.ideal_frac) AS cut_frac
         FROM ideal_cuts ic
+        LEFT JOIN nearest_junction nj
+          ON nj.lid = ic.lid
+         AND nj.cut_i = ic.cut_i
     ),
     cut_fracs AS (
         SELECT DISTINCT ON (lid, round((cut_frac * len)::numeric, 0))

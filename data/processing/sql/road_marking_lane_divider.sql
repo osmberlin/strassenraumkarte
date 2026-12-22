@@ -4,6 +4,7 @@
 -- Output: road_marking_way (lane_divider, barred_area lines)
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 \i 'processing/sql/helper/highway_road_area.sql'
 
@@ -313,8 +314,8 @@ buffer_with_edge_clipped AS (
         WHERE bwe.layer IS NOT DISTINCT FROM o.layer
           AND o.geom && bwe.lane_geom
           AND (
-              ST_Crosses(bwe.lane_geom, o.geom)
-              OR ST_Touches(bwe.lane_geom, o.geom)
+              geos_safe_pred('crosses', bwe.lane_geom, o.geom)
+              OR geos_safe_pred('touches', bwe.lane_geom, o.geom)
           )
     ) cz ON cz.zone_geom IS NOT NULL
        AND NOT ST_IsEmpty(cz.zone_geom)
@@ -578,14 +579,18 @@ pass_through AS (
         m.geom,
         NULL::text AS preset_dasharray
     FROM _markings_raw m
-    WHERE m.marking_kind IS DISTINCT FROM 'barred_area'
-       OR NOT EXISTS (
-           SELECT 1
-           FROM crossing_candidates cc
-           WHERE cc.osm_id = m.osm_id
-             AND cc.lane_index = m.lane_index
-             AND cc.side = m.side
-       )
+    -- anti-join instead of "... OR NOT EXISTS (...)": under OR the planner keeps a
+    -- per-row subplan, which rescans crossing_candidates per marking once the
+    -- hashed variant no longer fits into work_mem (quadratic on large extents)
+    LEFT JOIN (
+        SELECT DISTINCT osm_id, lane_index, side
+        FROM crossing_candidates
+    ) cc
+      ON m.marking_kind = 'barred_area'
+     AND cc.osm_id = m.osm_id
+     AND cc.lane_index = m.lane_index
+     AND cc.side = m.side
+    WHERE cc.osm_id IS NULL
 ),
 inside_parts AS (
     SELECT

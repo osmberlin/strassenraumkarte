@@ -76,7 +76,10 @@ AS $$
                     ST_MakePolygon(ST_AddPoint(ST_MakeLine(geom, ST_Reverse(ST_Translate(geom, dx, dy))), ST_StartPoint(geom)))
                 FROM chain_lines
             )
-            SELECT ST_MakeValid(ST_UnaryUnion(ST_Collect(geom)))
+            -- the union leaves vertices nanometres apart, on which GEOS relate
+            -- predicates fail (side location conflict): merge them (< 1 mm)
+            SELECT ST_MakeValid(ST_RemoveRepeatedPoints(
+                ST_MakeValid(ST_UnaryUnion(ST_Collect(geom))), metres(0.001)))
             FROM pieces
         )
     END

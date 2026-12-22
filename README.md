@@ -28,7 +28,7 @@ The following tools are required to run the data pipeline and tile rendering (pa
 | ----------------------------------- | ------------------------------------------------------------------------------ |
 | **PostgreSQL** + client (`psql`)    | Database server and CLI                                                        |
 | **PostGIS** (built against **GEOS ≥ 3.11**) | Spatial types/functions used by import and SQL processing (`platform.sql` needs directed line merging from GEOS 3.11) |
-| **SFCGAL** (`postgis_sfcgal` extension) | Straight skeletons for roof shapes and medial axes for labels on dual carriageways |
+| **PostGIS SFCGAL** (`postgis_sfcgal`) | Straight skeleton / medial axis functions used by SQL processing (labels, roof shapes) |
 | **osm2pgsql**                       | OSM import into PostGIS                                                        |
 | **osmium-tool** (`osmium`)          | Optional bbox extracts from a PBF                                              |
 | **QGIS** (PyQGIS / Python bindings) | Render XYZ tiles from `style/strassenraumkarte.qgz` via a custom metatile loop |
@@ -70,7 +70,7 @@ Shared defaults live in `data/db_config.sh`.
      postgis/postgis:18-3.6
    ```
    `trust` skips passwords, so keep the port bound to `127.0.0.1`. Older images such as `postgis/postgis:17-3.5` are built against GEOS 3.9 and fail in `platform.sql`.
-3. **Create the database and enable PostGIS** (if missing):
+3. **Create the database and enable PostGIS + SFCGAL** (if missing):
    ```bash
    ./run.sh --setup-db
    ```
@@ -147,11 +147,15 @@ Both steps can also be run separately, e.g. to look at the data in QGIS first, o
 | ------------------- | ----------------------------------------------------------------------------- |
 | `--data`            | Geofabrik URL or local `.osm.pbf` (not needed with `--render-only`)           |
 | `--bbox`            | Extent `xmin,ymin,xmax,ymax` in WGS84                                         |
-| `--setup-db`        | Create the database and enable PostGIS if missing                             |
+| `--setup-db`        | Create the database and enable PostGIS + SFCGAL if missing                          |
 | `--check`           | Only check tools and database connection                                      |
 | `--refresh`         | Drop and recreate the database schema before the import                       |
 | `--skip-processing` | Import only, without SQL processing                                           |
 | `--parking`         | Download street parking from TILDA (see [Street parking](#street-parking-optional)) |
+| `--clip-relation`   | Limit the map to an administrative boundary (OSM relation id, see [Limit to a boundary](#limit-to-a-boundary-optional)) |
+| `--clip-fade`       | Fade width outside the boundary in metres (default: 250; 0 = hard edge)      |
+| `--clip-line`       | Also draw the boundary as a red dash-dot line on the map                     |
+| `--no-clip`         | Render without the boundary clip stored in the database                       |
 | `--skip-render`     | Stop after data preparation                                                   |
 | `--render-only`     | Render from the existing database, without import and processing             |
 | `--zmin` / `--zmax` | Zoom range (default: 15 / 20)                                                 |
@@ -181,6 +185,23 @@ Processing looks for these files in that order (GPKG first). If none exist, stre
 
 When present, these lines are snapped generically to carriageway edges during processing and turned into individual vehicles for rendering. Depending on mapping quality and possible processing errors, the result does not always match the real parking layout at a given place.
 
+### Limit to a boundary (optional)
+
+A map of a whole city does not need the area outside its border. With `--clip-relation <OSM relation id>` (e.g. `62422` = Berlin) the pipeline:
+
+- drops all data outside the boundary plus a fade margin, and cuts the street, waterway and place labels to the boundary,
+- writes only tiles that touch the boundary plus that margin (for Berlin about half the tiles of its bounding box),
+- fades the map into the background colour over `--clip-fade` metres outside the boundary (default 250; `0` = hard edge);
+- with `--clip-line` also draws the boundary itself as a red dash-dot line on top of the map.
+
+```bash
+# whole Berlin, limited to the city boundary
+./run.sh --data https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf \
+  --clip-relation 62422 --clip-line --zmin 12 --zmax 20
+```
+
+The boundary relation must be in the data (`boundary=administrative`); with `--bbox` it is added to the extract complete. Without `--bbox` the bbox is taken from the relation: the import extract, the tile extent and an image export cover the boundary plus the fade. The clip is stored in the database (table `render_clip`), so later `--render-only` runs, image exports and tile updates use it too; `--no-clip` renders without it. Without `--clip-relation` nothing changes. Tiles outside the boundary are not written, so a web map should use the tile background colour (`#ededed`) as its own background.
+
 ### Interactive preview
 
 The preview server shows the rendered tiles on a map and can also start new runs from there:
@@ -196,7 +217,8 @@ In the browser you can:
 - **Start a run:** Draw a bounding box on the map, pick a local PBF from `data/osm` or a Geofabrik region, set the options (zoom range, `--render-only`, `--resume`, …) and start `run.sh`. The log is shown live.
 - **Image export:** Render the bounding box as one image file instead of tiles (see below).
 - **Presets:** Save the current bounding box, data source, zoom range and image settings as a preset.
-- **Tile updates:** Define update areas (bounding box, data source, zoom range) and start an update for them. Only tiles whose pixels changed are rendered again and uploaded to the tile server; the run history shows the updated tiles on the map (see [Incremental tile updates](#incremental-tile-updates)).
+- **Boundary clip:** `--clip-relation` / `--clip-fade` in the run form and in presets; `--clip-line` as a checkbox. The clip relation of the form (and, with *Areas* on in the tile update panel, the one of the selected update area) is shown as a dash-dot outline, taken from the local PBF of the data source or else from the OSM API.
+- **Tile updates:** Define update areas (bounding box, data source, zoom range, optional boundary clip) and start an update for them. Only tiles whose pixels changed are rendered again and uploaded to the tile server; the run history shows the updated tiles on the map (see [Incremental tile updates](#incremental-tile-updates)).
 
 To only view tiles without the run controls, a plain web server is enough: `cd render && python3 -m http.server 8000`, then open http://127.0.0.1:8000/preview.html.
 
@@ -223,6 +245,7 @@ Options:
 
 - **Areas:** `update/areas.json`, easiest to edit in the [preview](#interactive-preview).
 - **Tile server:** FTP access in `update/.env` (see `update/.env.example`).
+- **Boundary clip:** `"clip": {"relation": 62422, "fade_m": 250, "line": true}` in an area limits it to that boundary (see [Limit to a boundary](#limit-to-a-boundary-optional)); set its `bbox` to the boundary plus the fade. `"line": true` draws the boundary as a dash-dot line (`--clip-line`). Changing the clip needs `--rebuild`.
 
 ```bash
 update/update.py --area berlin

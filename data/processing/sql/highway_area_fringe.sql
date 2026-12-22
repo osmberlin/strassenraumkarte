@@ -75,15 +75,16 @@ RETURNS double precision
 LANGUAGE sql
 IMMUTABLE
 AS $$
+    -- One expression without FROM, so the planner inlines it into the caller.
+    -- With a subquery every call runs through the SQL function executor
+    -- (~20 µs; two calls per ring edge, millions of edges on a city).
     SELECT
-        pg_temp.fringe_unit(i, salt) * (1.0 - u)
-        + pg_temp.fringe_unit(i + 1, salt) * u
-    FROM (
-        SELECT
-            floor(s / period)::integer AS i,
-            f * f * (3.0 - 2.0 * f) AS u
-        FROM (SELECT s / period - floor(s / period) AS f) t
-    ) q;
+        pg_temp.fringe_unit(floor(s / period)::integer, salt)
+            * (1.0 - (s / period - floor(s / period)) * (s / period - floor(s / period))
+                     * (3.0 - 2.0 * (s / period - floor(s / period))))
+        + pg_temp.fringe_unit(floor(s / period)::integer + 1, salt)
+            * ((s / period - floor(s / period)) * (s / period - floor(s / period))
+               * (3.0 - 2.0 * (s / period - floor(s / period))));
 $$;
 
 -- Integral of fringe_noise from 0 to s. Smoothstep value noise, so each bin
@@ -219,6 +220,14 @@ DECLARE
     edge_nx double precision[];
     edge_ny double precision[];
     moved geometry[];
+    near_d double precision[];
+    hit_i bigint[];
+    hit_d double precision[];
+    hit_p double precision;
+    hit_n double precision;
+    -- Every ring vertex lies within touch_m of a piece (the ring is their
+    -- union with hairline gaps closed); the bbox lookup searches this far.
+    reach_m double precision := touch_m + 0.5;
     v_srid integer;
 BEGIN
     IF ring IS NULL OR ST_IsEmpty(ring) THEN
@@ -265,29 +274,51 @@ BEGIN
         pk := array_fill(u_peak, ARRAY[npts]);
         ins := array_fill(u_inset, ARRAY[npts]);
     ELSE
-        SELECT array_agg(n.peak ORDER BY q.qi), array_agg(n.inset ORDER BY q.qi)
-        INTO raw_p, raw_i
-        FROM unnest(xs, ys) WITH ORDINALITY AS q(qx, qy, qi)
-        CROSS JOIN LATERAL (
-            SELECT ST_SetSRID(ST_MakePoint(q.qx, q.qy), v_srid) AS pt
-        ) p
-        -- Nearest distance via the GiST index (KNN). A second ORDER BY key
-        -- would turn this into a full scan + sort per vertex (~500x slower).
-        CROSS JOIN LATERAL (
-            SELECT m.geom <-> p.pt AS d
+        -- Nearest piece per vertex. Ring vertices often touch several pieces
+        -- at distance 0: break the tie by geometry among the pieces at that
+        -- distance only. One bbox join for the whole ring instead of a KNN
+        -- scan per vertex (~100 µs each, millions of vertices on a city).
+        raw_p := array_fill(NULL::double precision, ARRAY[npts]);
+        raw_i := array_fill(NULL::double precision, ARRAY[npts]);
+        FOR j, hit_p, hit_n IN
+            SELECT DISTINCT ON (c.qi) c.qi, c.peak, c.inset
+            FROM (
+                SELECT q.qi, m.peak, m.inset, m.geom, dd.d,
+                       min(dd.d) OVER (PARTITION BY q.qi) AS d0
+                FROM unnest(xs, ys) WITH ORDINALITY AS q(qx, qy, qi)
+                CROSS JOIN LATERAL (
+                    SELECT ST_SetSRID(ST_MakePoint(q.qx, q.qy), v_srid) AS pt
+                ) p
+                JOIN _fringe_memb m
+                  ON m.geom && ST_Expand(p.pt, reach_m * scale)
+                CROSS JOIN LATERAL (SELECT ST_Distance(m.geom, p.pt) AS d) dd
+            ) c
+            -- the tie band must lie inside the searched reach, else fall back
+            WHERE c.d <= c.d0 + 1e-6
+              AND c.d0 + 1e-6 <= reach_m * scale
+            ORDER BY c.qi, c.d, ST_AsEWKB(c.geom)
+        LOOP
+            raw_p[j] := hit_p;
+            raw_i[j] := hit_n;
+        END LOOP;
+        -- Fallback (not expected): no piece within reach_m.
+        FOR i IN 1..npts LOOP
+            CONTINUE WHEN raw_p[i] IS NOT NULL OR raw_i[i] IS NOT NULL;
+            pt := ST_SetSRID(ST_MakePoint(xs[i], ys[i]), v_srid);
+            -- KNN via the GiST index. A second ORDER BY key would turn this
+            -- into a full scan + sort per vertex (~500x slower).
+            SELECT m.geom <-> pt INTO dist_m
             FROM _fringe_memb m
-            ORDER BY m.geom <-> p.pt
-            LIMIT 1
-        ) d0
-        -- Ring vertices often touch several pieces at distance 0: break the
-        -- tie by geometry among the pieces at that distance only.
-        CROSS JOIN LATERAL (
-            SELECT m.peak, m.inset
+            ORDER BY m.geom <-> pt
+            LIMIT 1;
+            SELECT m.peak, m.inset INTO hit_p, hit_n
             FROM _fringe_memb m
-            WHERE ST_DWithin(m.geom, p.pt, d0.d + 1e-6)
-            ORDER BY m.geom <-> p.pt, ST_AsEWKB(m.geom)
-            LIMIT 1
-        ) n;
+            WHERE ST_DWithin(m.geom, pt, dist_m + 1e-6)
+            ORDER BY m.geom <-> pt, ST_AsEWKB(m.geom)
+            LIMIT 1;
+            raw_p[i] := hit_p;
+            raw_i[i] := hit_n;
+        END LOOP;
 
         pk := ARRAY[]::double precision[];
         ins := ARRAY[]::double precision[];
@@ -335,6 +366,32 @@ BEGIN
     -- Offset per edge. The phase is integrated along the ring (stations are
     -- shifted by blend_m), and the last blend_m fade into the start value so
     -- the ring closes without a step.
+    -- Distance (m) from each edge midpoint to the nearest area that is not
+    -- fringed; NULL when none lies within touch_m + taper_m. One query for
+    -- the whole ring instead of one per edge (statement overhead ~100 µs).
+    IF has_others THEN
+        near_d := array_fill(NULL::double precision, ARRAY[npts]);
+        SELECT array_agg(h.qi ORDER BY h.qi), array_agg(h.dist ORDER BY h.qi)
+        INTO hit_i, hit_d
+        FROM (
+            SELECT q.qi, min(ST_Distance(o.geom, q.pt)) / scale AS dist
+            FROM (
+                SELECT e.qi,
+                       ST_SetSRID(ST_MakePoint(
+                           (xs[e.qi] + xs[CASE WHEN e.qi = npts THEN 1 ELSE e.qi + 1 END]) / 2.0,
+                           (ys[e.qi] + ys[CASE WHEN e.qi = npts THEN 1 ELSE e.qi + 1 END]) / 2.0
+                       ), v_srid) AS pt
+                FROM generate_series(1, npts) AS e(qi)
+            ) q
+            JOIN _fringe_others o
+              ON o.geom && ST_Expand(q.pt, (touch_m + taper_m) * scale)
+            GROUP BY q.qi
+        ) h;
+        FOR j IN 1..coalesce(array_length(hit_i, 1), 0) LOOP
+            near_d[hit_i[j]] := hit_d[j];
+        END LOOP;
+    END IF;
+
     blend_m := least(3.0, len_m / 3.0);
     phase := NULL;
     edge_d := ARRAY[]::double precision[];
@@ -384,11 +441,7 @@ BEGIN
         my := (ys[i] + ys[next_i]) / 2.0;
         mask := 1.0;
         IF has_others THEN
-            pt := ST_SetSRID(ST_MakePoint(mx, my), v_srid);
-            SELECT min(ST_Distance(o.geom, pt)) / scale
-            INTO dist_m
-            FROM _fringe_others o
-            WHERE o.geom && ST_Expand(pt, (touch_m + taper_m) * scale);
+            dist_m := near_d[i];
             IF dist_m IS NULL THEN
                 mask := 1.0;
             ELSIF dist_m <= touch_m THEN
@@ -751,6 +804,16 @@ CREATE TEMP TABLE _fringe_others (
 );
 CREATE INDEX ON _fringe_others USING gist (geom);
 
+-- A large group outline (merged, then waved) cut into small parts, so each
+-- lookup against it only touches the parts nearby. Against the whole outline
+-- every distance test and every cut costs time in its full vertex count,
+-- which made a large track network quadratic.
+DROP TABLE IF EXISTS _fringe_sub;
+CREATE TEMP TABLE _fringe_sub (
+    geom geometry NOT NULL
+);
+CREATE INDEX ON _fringe_sub USING gist (geom);
+
 
 CREATE FUNCTION pg_temp.fringe_run(
     p_sample double precision,
@@ -803,6 +866,10 @@ DECLARE
     n_groups integer := 0;
     n_kept integer := 0;
     n_grass integer := 0;
+    -- Groups with more outline vertices than this use _fringe_sub.
+    v_sub_min_pts integer := 2000;
+    v_sub_max_pts integer := 256;
+    v_large boolean;
 BEGIN
     -- concrete:lanes on anything but a grade2–grade5 track keeps a sharp
     -- kerb, even when the way is also informal=yes. Only the median waves.
@@ -925,14 +992,34 @@ BEGIN
             INTO v_u_peak, v_u_inset
             FROM _fringe_memb;
 
+            v_large := ST_NPoints(v_merged) > v_sub_min_pts;
             TRUNCATE _fringe_others;
-            INSERT INTO _fringe_others (geom)
-            SELECT ST_Subdivide(ha.geom, 64)
-            FROM highway_area ha
-            WHERE ha.layer IS NOT DISTINCT FROM grp.layer
-              AND NOT (ha.ctid = ANY (grp.ctids))
-              AND ha.geom && ST_Expand(v_merged, v_reach * v_scale)
-              AND ST_DWithin(ha.geom, v_merged, v_reach * v_scale);
+            IF v_large THEN
+                TRUNCATE _fringe_sub;
+                INSERT INTO _fringe_sub (geom)
+                SELECT ST_Subdivide(v_merged, v_sub_max_pts);
+                ANALYZE _fringe_sub;
+                INSERT INTO _fringe_others (geom)
+                SELECT ST_Subdivide(ha.geom, 64)
+                FROM highway_area ha
+                WHERE ha.layer IS NOT DISTINCT FROM grp.layer
+                  AND NOT (ha.ctid = ANY (grp.ctids))
+                  AND ha.geom && ST_Expand(v_merged, v_reach * v_scale)
+                  AND EXISTS (
+                      SELECT 1
+                      FROM _fringe_sub s
+                      WHERE s.geom && ST_Expand(ha.geom, v_reach * v_scale)
+                        AND ST_DWithin(ha.geom, s.geom, v_reach * v_scale)
+                  );
+            ELSE
+                INSERT INTO _fringe_others (geom)
+                SELECT ST_Subdivide(ha.geom, 64)
+                FROM highway_area ha
+                WHERE ha.layer IS NOT DISTINCT FROM grp.layer
+                  AND NOT (ha.ctid = ANY (grp.ctids))
+                  AND ha.geom && ST_Expand(v_merged, v_reach * v_scale)
+                  AND ST_DWithin(ha.geom, v_merged, v_reach * v_scale);
+            END IF;
             v_has_others := EXISTS (SELECT 1 FROM _fringe_others LIMIT 1);
 
             v_parts := ARRAY[]::geometry[];
@@ -950,10 +1037,29 @@ BEGIN
             v_waved := ST_CollectionExtract(ST_MakeValid(ST_Collect(v_parts)), 3);
 
             -- Cut back into the pieces. All are cut from the same outline, so
-            -- they meet exactly.
-            UPDATE _fringe_cand c
-            SET final = ST_CollectionExtract(ST_MakeValid(ST_Intersection(v_waved, c.geom)), 3)
-            WHERE c.ha_ctid = ANY (grp.ctids);
+            -- they meet exactly. A large group is cut from the union of the
+            -- waved parts near each piece only (same outline, the subdivision
+            -- seams dissolve in the union).
+            IF v_large THEN
+                TRUNCATE _fringe_sub;
+                INSERT INTO _fringe_sub (geom)
+                SELECT ST_Subdivide(v_waved, v_sub_max_pts);
+                ANALYZE _fringe_sub;
+                UPDATE _fringe_cand c
+                SET final = ST_CollectionExtract(ST_MakeValid(ST_Intersection(
+                    (
+                        SELECT ST_UnaryUnion(ST_Collect(s.geom))
+                        FROM _fringe_sub s
+                        WHERE s.geom && c.geom
+                    ),
+                    c.geom
+                )), 3)
+                WHERE c.ha_ctid = ANY (grp.ctids);
+            ELSE
+                UPDATE _fringe_cand c
+                SET final = ST_CollectionExtract(ST_MakeValid(ST_Intersection(v_waved, c.geom)), 3)
+                WHERE c.ha_ctid = ANY (grp.ctids);
+            END IF;
 
             -- Wave beyond every original piece (narrow way, closed hairline
             -- gap) goes to the piece it borders most.
@@ -1161,5 +1267,6 @@ DROP TABLE IF EXISTS _fringe_ins;
 DROP TABLE IF EXISTS _fringe_del;
 DROP TABLE IF EXISTS _fringe_memb;
 DROP TABLE IF EXISTS _fringe_others;
+DROP TABLE IF EXISTS _fringe_sub;
 
 ANALYZE highway_area;
