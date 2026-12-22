@@ -32,6 +32,8 @@ export type DataFacts = {
   dashes: Record<string, string[]>
   /** template → bucket → highest `_level` (see `STACKED`). */
   levels: Record<string, Record<string, number>>
+  /** ordered template → rule → mean place in the drawing order, 0..1. */
+  places: Record<string, Record<string, number>>
 }
 export const DATA_FACTS = dataFacts as unknown as DataFacts
 
@@ -407,7 +409,13 @@ class Compiler {
     return e('match', e('get', col.column), ...values.flatMap((v) => [v, e('literal', v.split(',').map(Number))]), e('literal', solid))
   }
 
+  /** Condition for drawing a rule; without the features that a later rule covers completely. */
   ruleFilter(t: QgisTemplate, ri: number): Expr {
+    const covering = (DATA_FACTS.overlaps[t.name] ?? []).filter(([a, b]) => a === ri && covers(t, a, b)).map(([, b]) => this.ownFilter(t, b))
+    return covering.length ? all([this.ownFilter(t, ri), not(any(covering))]) : this.ownFilter(t, ri)
+  }
+
+  ownFilter(t: QgisTemplate, ri: number): Expr {
     const r = t.renderer!.rules[ri]!
     const attr = t.renderer!.attr
     const rules = t.renderer!.rules
@@ -496,7 +504,9 @@ class Compiler {
         const flat = FLATTENED.has(source)
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
         const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(g[0]!.fixed.suffix))
-        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b))
+        // Rules that cannot share a layer: those drawn earlier on average go first.
+        const place = (g: Piece[]) => g.reduce((sum, p) => sum + (DATA_FACTS.places?.[t.name]?.[p.rule] ?? 0), 0) / g.length
+        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || place(a) - place(b))
         const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
           const spreads = ['glow', 'cover'].includes(g[0]!.fixed.suffix) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
@@ -584,7 +594,7 @@ class Compiler {
   }
 
   lanes(t: QgisTemplate, live: number[]): { lane: number[]; zooms: { minzoom?: number; maxzoom?: number } }[] {
-    const clash = new Set((DATA_FACTS.overlaps[t.name] ?? []).map(([a, b]) => `${a}/${b}`))
+    const clash = new Set((DATA_FACTS.overlaps[t.name] ?? []).filter(([a, b]) => !covers(t, a, b)).map(([a, b]) => `${a}/${b}`))
     const out: { lane: number[]; key: string; zooms: { minzoom?: number; maxzoom?: number } }[] = []
     for (const i of live) {
       const r = t.renderer!.rules[i]!
@@ -601,6 +611,15 @@ class Compiler {
     }
     return out
   }
+}
+
+/** Rule `b`, drawn after `a` on the same feature, hides it: both are nothing but an opaque area. */
+function covers(t: QgisTemplate, a: number, b: number): boolean {
+  return [a, b].every((i) => {
+    const { alpha, layers, dd } = t.renderer!.rules[i]!.symbol
+    const l = layers[0]!
+    return alpha === 1 && !dd?.alpha && layers.length === 1 && l.class === 'SimpleFill' && l.props.style === 'solid' && !l.effects?.length && !l.dd?.fillStyle && !l.dd?.enabled
+  })
 }
 
 /** The hatch image has its stroke in the middle, QGIS draws the first one at the edge of the box. */

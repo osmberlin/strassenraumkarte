@@ -474,9 +474,9 @@ async function main() {
   for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
 
   // Compile without facts: the full style tells which attributes and icons are needed.
-  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {}, levels: {} })}\n`)
+  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {}, levels: {}, places: {} })}\n`)
   const compiled = compileQgisStyle()
-  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {}, levels: {} }
+  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {}, levels: {}, places: {} }
   const tables = [...new Set([...templateByName.values()].filter((t) => t.renderer).map((t) => t.table))].sort()
 
   for (const table of tables) {
@@ -489,11 +489,16 @@ async function main() {
       const overlaps = new Set<string>()
       const slots = compiled.markers.filter((m) => m.template === t.name)
       if (t.renderer!.rules.some((r) => r.symbol.type !== 'marker' && r.symbol.layers.some((l) => !isMarkerLayer(l)))) drawnDirectly = true
-      for (const row of orderRows(t, rows)) {
+      const places = new Map<number, { sum: number; n: number }>()
+      for (const [place, row] of orderRows(t, rows).entries()) {
         if (!passesTable(t, row)) continue
         const hit = matchingRules(t, envOf(row))
         const bucket = t.buckets.length ? bucketOf(row.props.layer) : ''
-        for (const i of hit) (buckets[bucket] ??= new Set()).add(i)
+        for (const i of hit) {
+          (buckets[bucket] ??= new Set()).add(i)
+          const p = places.get(i) ?? { sum: 0, n: 0 }
+          places.set(i, { sum: p.sum + place / rows.length, n: p.n + 1 })
+        }
         for (const a of hit) for (const b of hit) if (a < b) overlaps.add(`${a},${b}`)
         for (const m of slots) for (const i of hit) if (m.rules.includes(i)) markers(t, m.slot, i, row)
       }
@@ -502,6 +507,7 @@ async function main() {
         for (const r of rows) max[bucketOf(r.props.layer)] = Math.max(max[bucketOf(r.props.layer)] ?? 0, Number(r.props._level ?? 0))
       }
       facts.rules[t.name] = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
+      if (t.renderer!.orderBy.length) facts.places[t.name] = Object.fromEntries([...places].map(([i, p]) => [i, +(p.sum / p.n).toFixed(3)]))
       if (overlaps.size) facts.overlaps[t.name] = [...overlaps].map((x) => x.split(',').map(Number) as [number, number])
     }
     if (!drawnDirectly) continue
