@@ -1,0 +1,41 @@
+{
+  "presets": [
+    {
+      "id": "neukoelln",
+      "label": "Neukölln",
+      "bbox": "13.3924,52.4543,13.4859,52.5009",
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf"
+    },
+    {
+      "id": "berlin-city-center",
+      "label": "Berlin City Center",
+      "bbox": "13.229942,52.418283,13.542366,52.582609",
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      "zmin": 12,
+      "zmax": 20
+    },
+    {
+      "id": "berlin-and-surroundings",
+      "label": "Berlin and surroundings",
+      "bbox": "13.008499,52.334460,13.813934,52.707595",
+      "data": "https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf",
+      "zmin": 12,
+      "zmax": 20
+    },
+    {
+      "id": "berlin-clipped",
+      "label": "Berlin (clipped to city boundary)",
+      "bbox": "13.084654,52.335992,13.764851,52.677746",
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      "clip": {
+        "relation": 62422,
+        "fade_m": 250,
+        "line": true
+      },
+      "parking": "parkraum-berlin-euvm",
+      "zmin": 11,
+      "zmax": 20
+    }
+  ],
+  "image_formats": []
+}

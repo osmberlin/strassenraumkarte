@@ -4,7 +4,7 @@
 #   ./render/render_tiles.sh …
 #
 # Override the app bundle with QGIS_APP if needed:
-#   export QGIS_APP=/Applications/QGIS-final-4_0_2.app
+#   export QGIS_APP=/Applications/QGIS-final-4_4_0.app
 #
 
 # Avoid re-sourcing stacking PATH repeatedly in the same shell.
@@ -13,9 +13,12 @@ if [[ -n "${_STRASSENRAUMKARTE_QGIS_ENV:-}" ]]; then
 fi
 _STRASSENRAUMKARTE_QGIS_ENV=1
 
-QGIS_APP="${QGIS_APP:-/Applications/QGIS-final-4_0_2.app}"
+# Default: the newest installed QGIS 4 app bundle.
+if [[ -z "${QGIS_APP:-}" ]]; then
+  QGIS_APP=$(ls -d /Applications/QGIS*4_*.app 2>/dev/null | sort -V | tail -1 || true)
+fi
 
-if [[ ! -d "$QGIS_APP" ]]; then
+if [[ -z "$QGIS_APP" || ! -d "$QGIS_APP" ]]; then
   # Host without this QGIS.app (e.g. tools container): leave PYTHON unset for caller fallback.
   return 0 2>/dev/null || true
 fi

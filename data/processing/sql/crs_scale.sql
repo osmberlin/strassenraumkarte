@@ -7,8 +7,11 @@
 -- psql variables (optional, set by data_preparation.sh):
 --   :crs            EPSG code (default 3857)
 --   :bbox_mid_lat   WGS84 mid-latitude from --bbox (empty = derive from data)
+--   :driving_side   right or left (db_config.sh DRIVING_SIDE).
+--                   Empty or unset means right. Any other value aborts.
 --
--- Creates public._processing_crs and metres() (via helper/metres.sql).
+-- Creates public._processing_crs (including driving_side) and metres()
+-- (via helper/metres.sql).
 ----------------------------------------------------------------------
 
 \if :{?crs}
@@ -21,20 +24,29 @@
 \set bbox_mid_lat ''
 \endif
 
+\if :{?driving_side}
+\else
+\set driving_side ''
+\endif
+
 DROP TABLE IF EXISTS public._processing_crs;
 
 CREATE TABLE public._processing_crs (
-    epsg         integer          NOT NULL,
-    latitude     double precision,
-    scale_factor double precision NOT NULL,
-    source       text             NOT NULL
+    epsg          integer          NOT NULL,
+    latitude      double precision,
+    scale_factor  double precision NOT NULL,
+    source        text             NOT NULL,
+    driving_side  text             NOT NULL
 );
 
--- Body lives in a function so :'crs' / :'bbox_mid_lat' can be substituted
--- by psql on the CALL site (variables are not expanded inside DO $$ blocks).
-CREATE OR REPLACE FUNCTION public._init_processing_crs(
+-- Body lives in a function so :'crs' / :'bbox_mid_lat' / :'driving_side' can be
+-- substituted by psql on the CALL site (variables are not expanded inside DO blocks).
+DROP FUNCTION IF EXISTS public._init_processing_crs(integer, text);
+DROP FUNCTION IF EXISTS public._init_processing_crs(integer, text, text);
+CREATE FUNCTION public._init_processing_crs(
     p_epsg integer,
-    p_bbox_mid_lat text
+    p_bbox_mid_lat text,
+    p_driving_side text
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -46,7 +58,16 @@ DECLARE
     v_table  text;
     v_sql    text;
     v_bbox   text := NULLIF(trim(p_bbox_mid_lat), '');
+    v_side   text := NULLIF(trim(p_driving_side), '');
 BEGIN
+    IF v_side IS NULL THEN
+        v_side := 'right';
+    ELSIF v_side NOT IN ('right', 'left') THEN
+        RAISE EXCEPTION
+            'driving_side must be right or left (db_config.sh DRIVING_SIDE), got %',
+            v_side;
+    END IF;
+
     TRUNCATE public._processing_crs;
 
     IF v_bbox IS NOT NULL THEN
@@ -104,14 +125,14 @@ BEGIN
         v_source := 'fallback';
     END IF;
 
-    INSERT INTO public._processing_crs (epsg, latitude, scale_factor, source)
-    VALUES (p_epsg, v_lat, v_scale, v_source);
+    INSERT INTO public._processing_crs (epsg, latitude, scale_factor, source, driving_side)
+    VALUES (p_epsg, v_lat, v_scale, v_source, v_side);
 END;
 $fn$;
 
-SELECT public._init_processing_crs(:'crs'::integer, :'bbox_mid_lat');
+SELECT public._init_processing_crs(:'crs'::integer, :'bbox_mid_lat', :'driving_side');
 
-DROP FUNCTION public._init_processing_crs(integer, text);
+DROP FUNCTION public._init_processing_crs(integer, text, text);
 
 \echo
 \echo '=== Processing CRS scale ==='
@@ -119,7 +140,8 @@ SELECT
     epsg,
     round(latitude::numeric, 5) AS latitude,
     round(scale_factor::numeric, 6) AS scale_factor,
-    source
+    source,
+    driving_side
 FROM public._processing_crs;
 \echo
 

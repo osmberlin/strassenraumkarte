@@ -3,6 +3,7 @@
 -- Output: road_marking_way (crossing_edge); dasharray update on all road_marking_way rows
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 
 ----------------------------------------------------------------------
@@ -32,6 +33,7 @@ WITH lane_base AS (
         l.next_lane_index,
         lc.width AS lane_width,
         lc.layer,
+        l.temporary,
         lc.marking_left,
         lc.marking_right,
         lc.geom AS lane_geom
@@ -150,6 +152,7 @@ lane_marking_sides AS (
         direction,
         lane_width,
         layer,
+        temporary,
         lane_geom_extended AS lane_geom,
         'left'::text AS side,
         marking_left AS marking_value
@@ -166,6 +169,7 @@ lane_marking_sides AS (
         direction,
         lane_width,
         layer,
+        temporary,
         lane_geom_extended AS lane_geom,
         'right'::text AS side,
         marking_right AS marking_value
@@ -181,6 +185,7 @@ edge_markings AS (
         direction,
         lane_width,
         layer,
+        temporary,
         side,
         CASE
             WHEN marking_value LIKE '%line%' THEN regexp_replace(marking_value, '_line', '', 'g')
@@ -197,7 +202,10 @@ SELECT
     layer,
     COALESCE(stroke, 'dashed'::text) AS stroke,
     :'wide_stroke_width'::numeric AS width,
-    :'road_marking_default_colour'::text AS colour,
+    CASE
+        WHEN temporary = 'yes' THEN :'road_marking_temporary_colour'::text
+        ELSE :'road_marking_default_colour'::text
+    END AS colour,
     CASE
         WHEN direction = 'backward' THEN ST_Reverse(
             line_offset(
@@ -302,8 +310,7 @@ WHERE NOT EXISTS (
       AND NOT ST_IsEmpty(rm.geom)
       AND ST_GeometryType(rm.geom) = 'ST_LineString'
       AND rm.geom && s.geom
-      AND ST_Intersects(rm.geom, s.geom)
-      AND ST_Covers(rm.geom, s.geom)
+      AND geos_safe_pred('covers', rm.geom, s.geom)
 )
   AND NOT EXISTS (
     SELECT 1
@@ -360,6 +367,7 @@ SELECT DISTINCT ON (d.osm_type, d.osm_id, d.layer, ST_AsBinary((frag).geom))
     d.osm_type,
     d.osm_id,
     d.layer,
+    cycle.temporary,
     (frag).geom::geometry(LineString) AS geom
 FROM _cycleway_boundary_merged d
 INNER JOIN highway_area cycle
@@ -370,7 +378,7 @@ INNER JOIN highway_area cycle
 CROSS JOIN LATERAL (
     SELECT ST_Union(ST_Boundary(other.geom)) AS other_boundary
     FROM highway_area other
-    WHERE (other.type IS NULL OR other.type IS DISTINCT FROM 'junction')
+    WHERE (other.role IS NULL OR other.role IS DISTINCT FROM 'junction')
       AND other.geom IS NOT NULL
       AND NOT ST_IsEmpty(other.geom)
       AND other.geom && cycle.geom
@@ -391,11 +399,11 @@ WHERE (frag).geom IS NOT NULL
   AND ST_GeometryType((frag).geom) = 'ST_LineString'
   AND ST_Length((frag).geom) > metres(:'cycleway_boundary_min_length'::numeric)
   AND (
-      cycle.type = 'junction'
+      cycle.role = 'junction'
       OR EXISTS (
           SELECT 1
           FROM highway_area ha
-          WHERE ha.type = 'junction'
+          WHERE ha.role = 'junction'
             AND ha.geom IS NOT NULL
             AND NOT ST_IsEmpty(ha.geom)
             AND ha.geom && cycle.geom
@@ -407,7 +415,7 @@ WHERE (frag).geom IS NOT NULL
   AND NOT EXISTS (
       SELECT 1
       FROM highway_area other
-      WHERE (other.type IS NULL OR other.type IS DISTINCT FROM 'junction')
+      WHERE (other.role IS NULL OR other.role IS DISTINCT FROM 'junction')
         AND other.geom IS NOT NULL
         AND NOT ST_IsEmpty(other.geom)
         AND other.geom && cycle.geom
@@ -497,7 +505,10 @@ SELECT
     NULL::text,
     :'wide_stroke_width'::real,
     NULL::real,
-    :'road_marking_default_colour'::text,
+    CASE
+        WHEN temporary = 'yes' THEN :'road_marking_temporary_colour'::text
+        ELSE :'road_marking_default_colour'::text
+    END,
     NULL::real,
     'bicycle'::text,
     NULL::text,

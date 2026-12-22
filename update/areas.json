@@ -1,0 +1,28 @@
+{
+  "areas": [
+    {
+      "id": "berlin",
+      "name": "Berliner Straßenraumkarte",
+      "enabled": true,
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      "bbox": "13.084654,52.335992,13.764851,52.677746",
+      "clip": {
+        "relation": 62422,
+        "fade_m": 250,
+        "line": true
+      },
+      "parking": "parkraum-berlin-euvm",
+      "zmin": 11,
+      "zmax": 20,
+      "format": "webp",
+      "quality": 90,
+      "metatile": "8,18:16",
+      "gutter": 1,
+      "buffer_m": 15,
+      "buffer_px": 32,
+      "remote_dir": "/strassenraumkarte/v2",
+      "public_url": "https://tiles.osm-berlin.org/strassenraumkarte/v2",
+      "local_tiles": "render/tiles"
+    }
+  ]
+}

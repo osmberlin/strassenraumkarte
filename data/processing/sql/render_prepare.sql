@@ -1,54 +1,11 @@
 -- Final render-table pass, idempotent.
 -- * GIST index on the geometry column when none exists
--- * stable tid bigint identity, as primary key when the table has none,
---   otherwise as a unique column (QGIS datasource key='tid')
+-- * tid bigint: rank in a fixed spatial/content order (see below), as primary
+--   key when the table has none, otherwise as a unique column (QGIS
+--   datasource key='tid'; last drawing-order key of every layer)
 -- * VACUUM ANALYZE so the planner sees the real row counts
 
-CREATE TEMP TABLE render_prepare_tables (table_name text PRIMARY KEY);
-INSERT INTO render_prepare_tables (table_name) VALUES
-    ('highway_area'),
-    ('feature_polygon'),
-    ('feature_way'),
-    ('highway'),
-    ('railway_way'),
-    ('feature_node'),
-    ('landuse'),
-    ('playground_polygon'),
-    ('barrier_node'),
-    ('barrier_polygon'),
-    ('barrier_way'),
-    ('bridge'),
-    ('bridge_shade'),
-    ('highway_service'),
-    ('highway_oneway'),
-    ('street_parking'),
-    ('street_parking_point'),
-    ('playground_node'),
-    ('playground_way'),
-    ('railway_node'),
-    ('road_marking_node'),
-    ('road_marking_polygon'),
-    ('road_marking_way'),
-    ('separation'),
-    ('tactile_paving'),
-    ('tunnel_entrance'),
-    ('tree'),
-    ('water_body_dissolved'),
-    ('pitch'),
-    ('water_body'),
-    ('building_lines'),
-    ('building_parts_dissolved_height'),
-    ('building_shade'),
-    ('housenumber'),
-    ('label_highway'),
-    ('label_waterway'),
-    ('landscape_node'),
-    ('landscape_way'),
-    ('pitch_markings'),
-    ('place_node'),
-    ('place_polygon'),
-    ('building'),
-    ('waterway_clipped');
+\i 'processing/sql/helper/render_tables.sql'
 
 DO $$
 DECLARE
@@ -58,7 +15,6 @@ DECLARE
     rel regclass;
     has_gist boolean;
     has_tid boolean;
-    tid_unique boolean;
     has_pk boolean;
 BEGIN
     FOR r IN
@@ -106,6 +62,15 @@ BEGIN
                 RAISE NOTICE 'skip GIST for % (no geometry column)', r.table_name;
             END IF;
 
+            -- tid: rank in a fixed order (north to south, west to east, then
+            -- geometry and row content), not in physical row order. QGIS draws
+            -- overlapping features of a layer in tid order (as last "order by"
+            -- key), so unchanged features keep their drawing order when other
+            -- rows are added or removed; otherwise tiles far from any data change
+            -- look different after an update (incremental tile updates).
+            -- Row content tie-break as record text (x::text, geometry as hex
+            -- EWKB), not to_jsonb(x)::text: PostGIS casts geometry to jsonb
+            -- via ST_AsGeoJSON, which made this step ~8x slower.
             SELECT EXISTS (
                 SELECT 1
                 FROM pg_attribute a
@@ -114,48 +79,60 @@ BEGIN
                   AND a.attnum > 0
                   AND NOT a.attisdropped
             ) INTO has_tid;
+            IF has_tid THEN
+                EXECUTE format('ALTER TABLE public.%I DROP COLUMN tid CASCADE', r.table_name);
+            END IF;
+            EXECUTE format('ALTER TABLE public.%I ADD COLUMN tid bigint', r.table_name);
+            IF geomcol IS NOT NULL THEN
+                EXECUTE format(
+                    'UPDATE public.%1$I t SET tid = s.rn
+                     FROM (
+                         SELECT x.ctid AS c,
+                                row_number() OVER (
+                                    ORDER BY ST_YMax(x.%2$I) DESC NULLS LAST, ST_XMin(x.%2$I),
+                                             ST_AsEWKB(x.%2$I), x::text
+                                ) AS rn
+                         FROM public.%1$I x
+                     ) s
+                     WHERE t.ctid = s.c',
+                    r.table_name, geomcol
+                );
+            ELSE
+                EXECUTE format(
+                    'UPDATE public.%1$I t SET tid = s.rn
+                     FROM (SELECT x.ctid AS c, row_number() OVER (ORDER BY x::text) AS rn FROM public.%1$I x) s
+                     WHERE t.ctid = s.c',
+                    r.table_name
+                );
+            END IF;
+            EXECUTE format('ALTER TABLE public.%I ALTER COLUMN tid SET NOT NULL', r.table_name);
 
             SELECT EXISTS (
                 SELECT 1 FROM pg_index i WHERE i.indrelid = rel AND i.indisprimary
             ) INTO has_pk;
-
-            IF NOT has_tid THEN
-                IF NOT has_pk THEN
-                    RAISE NOTICE 'ADD PRIMARY KEY tid ON %', r.table_name;
-                    EXECUTE format(
-                        'ALTER TABLE public.%I ADD COLUMN tid bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY',
-                        r.table_name
-                    );
-                ELSE
-                    RAISE NOTICE 'ADD UNIQUE tid ON % (table already has a primary key)', r.table_name;
-                    EXECUTE format(
-                        'ALTER TABLE public.%I ADD COLUMN tid bigint GENERATED ALWAYS AS IDENTITY',
-                        r.table_name
-                    );
-                    EXECUTE format(
-                        'CREATE UNIQUE INDEX %I ON public.%I (tid)',
-                        r.table_name || '_tid_key', r.table_name
-                    );
-                END IF;
+            IF NOT has_pk THEN
+                EXECUTE format('ALTER TABLE public.%I ADD PRIMARY KEY (tid)', r.table_name);
             ELSE
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM pg_index i
-                    JOIN pg_attribute a
-                      ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
-                    WHERE i.indrelid = rel
-                      AND i.indisunique
-                      AND a.attname = 'tid'
-                      AND i.indnkeyatts = 1
-                ) INTO tid_unique;
-                IF NOT tid_unique THEN
-                    RAISE NOTICE 'CREATE UNIQUE INDEX on existing tid of %', r.table_name;
-                    EXECUTE format(
-                        'CREATE UNIQUE INDEX %I ON public.%I (tid)',
-                        r.table_name || '_tid_key', r.table_name
-                    );
-                END IF;
+                EXECUTE format(
+                    'CREATE UNIQUE INDEX %I ON public.%I (tid)',
+                    r.table_name || '_tid_key', r.table_name
+                );
             END IF;
+
+            -- Store rows physically in tid order. QGIS registers labels in
+            -- fetch (= physical) order and resolves label collisions with
+            -- that order as tie-break, so without this the same data in
+            -- another row order places labels differently.
+            EXECUTE format(
+                'CLUSTER public.%I USING %s',
+                r.table_name,
+                (SELECT i.indexrelid::regclass::text
+                   FROM pg_index i
+                   JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+                  WHERE i.indrelid = rel AND i.indisunique AND i.indnatts = 1
+                    AND a.attname = 'tid'
+                  LIMIT 1)
+            );
         EXCEPTION WHEN OTHERS THEN
             RAISE WARNING 'render_prepare failed for %: %', r.table_name, SQLERRM;
         END;

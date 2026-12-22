@@ -15,6 +15,15 @@
 -- 1) Turn-lane segments from lanes_clipped_for_arrows → _markings_raw
 ----------------------------------------------------------------------
 
+DROP TABLE IF EXISTS _arrow_non_bike_ways;
+CREATE TEMP TABLE _arrow_non_bike_ways AS
+SELECT DISTINCT osm_id
+FROM lanes
+WHERE type IS DISTINCT FROM 'bicycle';
+
+CREATE INDEX _arrow_non_bike_ways_idx ON _arrow_non_bike_ways (osm_id);
+ANALYZE _arrow_non_bike_ways;
+
 DROP TABLE IF EXISTS _markings_raw;
 CREATE TEMP TABLE _markings_raw AS
 SELECT
@@ -33,7 +42,7 @@ SELECT
     NULL::numeric AS width,
     l.turn AS arrow,
     CASE
-        WHEN hr."lane_markings:temporary" = 'yes' THEN :'road_marking_temporary_colour'::text
+        WHEN l.temporary = 'yes' THEN :'road_marking_temporary_colour'::text
         ELSE :'road_marking_default_colour'::text
     END AS colour,
     lc.layer,
@@ -43,22 +52,33 @@ SELECT
         ELSE lc.geom
     END::geometry(LineString) AS geom
 FROM lanes_clipped_for_arrows lc
-INNER JOIN lanes l
-    ON l.osm_id = lc.osm_id
-   AND l.lane_index = lc.lane_index
-INNER JOIN highway hr
-    ON hr.osm_id = lc.osm_id
+INNER JOIN LATERAL (
+    -- Spatial match to the source lane fragment (osm_id + lane_index is
+    -- not unique after segment split; a plain join exploded rows).
+    SELECT
+        l.direction,
+        l.turn,
+        l.type,
+        l.temporary,
+        l.prev_osm_id,
+        l.prev_lane_index,
+        l.next_osm_id,
+        l.next_lane_index
+    FROM lanes l
+    WHERE l.osm_id = lc.osm_id
+      AND l.lane_index = lc.lane_index
+      AND l.geom && ST_Expand(lc.geom, metres(0.001))
+      AND ST_DWithin(l.geom, lc.geom, metres(0.001))
+    ORDER BY
+        ST_Length(ST_Intersection(l.geom, lc.geom)) DESC NULLS LAST,
+        ST_Length(l.geom) DESC,
+        l.lane_index
+    LIMIT 1
+) l ON true
+LEFT JOIN _arrow_non_bike_ways nb ON nb.osm_id = lc.osm_id
 WHERE l.turn IS NOT NULL
   AND l.turn NOT IN ('no', 'none')
-  AND NOT (
-      l.type = 'bicycle'
-      AND EXISTS (
-          SELECT 1
-          FROM lanes l2
-          WHERE l2.osm_id = l.osm_id
-            AND l2.type IS DISTINCT FROM 'bicycle'
-      )
-  )
+  AND NOT (l.type = 'bicycle' AND nb.osm_id IS NOT NULL)
   AND lc.geom IS NOT NULL
   AND NOT ST_IsEmpty(lc.geom)
   AND ST_GeometryType(lc.geom) = 'ST_LineString'
@@ -136,6 +156,7 @@ WHERE w.road_marking = 'stop_line'
   AND ST_Length(w.geom) > metres(0.01);
 
 CREATE INDEX _stop_lines_generic_geom_idx ON _stop_lines_generic USING GIST (geom);
+ANALYZE _stop_lines_generic;
 
 DROP TABLE IF EXISTS _arrow_end;
 CREATE TEMP TABLE _arrow_end AS
@@ -149,10 +170,16 @@ FROM road_marking_arrow_line;
 CREATE INDEX _arrow_end_geom_idx ON _arrow_end USING GIST (geom);
 CREATE INDEX _arrow_end_end_pt_idx ON _arrow_end USING GIST (end_pt);
 CREATE INDEX _arrow_end_osm_id_idx ON _arrow_end (osm_id);
+ANALYZE _arrow_end;
+
+SELECT
+    metres(:'stop_line_candidate_max_dist'::double precision) AS _sl_cand_dist
+\gset
 
 WITH
 candidates_pre AS (
-    -- Pre-selection: touch arrow, touch sibling arrow (same osm_id), or within 7.5 m of end
+    -- Same three pre-filters as before, each as an indexable join (OR in
+    -- ON prevented a GiST path and became |arrows| × |stop_lines|).
     SELECT
         a.arrow_id,
         a.end_pt,
@@ -161,15 +188,32 @@ candidates_pre AS (
         sl.stop_direction
     FROM _arrow_end a
     INNER JOIN _stop_lines_generic sl
-        ON ST_Intersects(sl.geom, a.geom)
-        OR ST_DWithin(a.end_pt, sl.geom, metres(:'stop_line_candidate_max_dist'::double precision))
-        OR EXISTS (
-            SELECT 1
-            FROM road_marking_arrow_line a2
-            WHERE a2.osm_id = a.osm_id
-              AND a2.id <> a.arrow_id
-              AND ST_Intersects(sl.geom, a2.geom)
-        )
+        ON sl.geom && a.geom
+       AND ST_Intersects(sl.geom, a.geom)
+    UNION
+    SELECT
+        a.arrow_id,
+        a.end_pt,
+        sl.sl_id,
+        sl.geom,
+        sl.stop_direction
+    FROM _arrow_end a
+    INNER JOIN _stop_lines_generic sl
+        ON ST_DWithin(a.end_pt, sl.geom, :'_sl_cand_dist'::double precision)
+    UNION
+    SELECT
+        a.arrow_id,
+        a.end_pt,
+        sl.sl_id,
+        sl.geom,
+        sl.stop_direction
+    FROM _arrow_end a
+    INNER JOIN road_marking_arrow_line a2
+        ON a2.osm_id = a.osm_id
+       AND a2.id <> a.arrow_id
+    INNER JOIN _stop_lines_generic sl
+        ON sl.geom && a2.geom
+       AND ST_Intersects(sl.geom, a2.geom)
 ),
 candidates AS (
     -- Exclude stop_lines far from this arrow's end (e.g. sibling touch only, elsewhere on the way)
@@ -462,7 +506,12 @@ SELECT
     (-(abs(hashtext(az.arrow_id::text || ':' || az.pt_kind || ':' || az.seq_k::text))) % 2147483647)::bigint,
     az.pt
 FROM arrow_azimuth az
-INNER JOIN highway hr ON hr.osm_id = az.osm_id;
+LEFT JOIN LATERAL (
+    SELECT h.osm_type
+    FROM highway h
+    WHERE h.osm_id = az.osm_id
+    LIMIT 1
+) hr ON true;
 
 
 ----------------------------------------------------------------------
@@ -555,6 +604,12 @@ WHERE source IN (
 DROP TABLE IF EXISTS _markings_raw;
 DROP TABLE IF EXISTS _markings_raw_seg;
 DROP TABLE IF EXISTS _markings_endpoints;
+DROP TABLE IF EXISTS _markings_snapped;
 DROP TABLE IF EXISTS _markings_merged;
 DROP TABLE IF EXISTS _stop_lines_generic;
 DROP TABLE IF EXISTS _arrow_end;
+DROP TABLE IF EXISTS _arrow_non_bike_ways;
+
+DROP TABLE IF EXISTS road_marking_arrow_line;
+-- lanes_clipped_for_arrows (road_marking_lanes_prepare.sql): this is its last consumer.
+DROP TABLE IF EXISTS lanes_clipped_for_arrows;

@@ -9,10 +9,11 @@ DO $$
 DECLARE
     cols text;
 BEGIN
-    SELECT string_agg(quote_ident(column_name), ', ')
+    -- fixed column order and only public.waterway (other schemas may have one too)
+    SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
     INTO cols
     FROM information_schema.columns
-    WHERE table_name = 'waterway' AND column_name != 'geom';
+    WHERE table_schema = 'public' AND table_name = 'waterway' AND column_name != 'geom';
 
     EXECUTE format('
         CREATE TABLE waterway_clipped AS

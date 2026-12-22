@@ -1,6 +1,9 @@
 -- Calculates the direction of street, landuse (paving_stones/sett) and road marking
 -- area polygons for a better rendering of the surface texture.
 -- Only rows with direction IS NULL are updated (OSM direction tags are preserved).
+-- Rows are matched by ctid: osm_id is shared by all pieces of a way (centerline
+-- runs, junctions), so matching by osm_id gave each piece an arbitrary piece's
+-- direction and also reached rows that already had a direction.
 -- Parking polygons: street parking in highway_area; off-street parking in landuse.
 --
 -- Temp table _area_envelope_direction also stores nearest_road_azimuth (degrees) for
@@ -34,7 +37,7 @@
 \i 'processing/sql/params/params.sql'
 
 CREATE TEMP TABLE _area_direction_roads AS
-SELECT geom
+SELECT segment_id, geom
 FROM highway_transformed
 WHERE type IN ('road', 'motorway')
   AND geom IS NOT NULL
@@ -47,16 +50,16 @@ CREATE INDEX _area_direction_roads_geom_idx
 
 CREATE TEMP TABLE _area_envelope_direction AS
 WITH areas AS (
-    SELECT 'highway_area'::text AS target, osm_id, geom, NULL::text AS pattern, NULL::text AS road_marking
+    SELECT 'highway_area'::text AS target, ctid AS rid, osm_id, geom, NULL::text AS pattern, NULL::text AS road_marking
     FROM highway_area
     WHERE direction IS NULL
     UNION ALL
-    SELECT 'landuse', osm_id, geom, NULL::text, NULL::text
+    SELECT 'landuse', ctid, osm_id, geom, NULL::text, NULL::text
     FROM landuse
     WHERE direction IS NULL
       AND surface IN ('paving_stones', 'sett')
     UNION ALL
-    SELECT 'road_marking_polygon', osm_id, geom, pattern, road_marking
+    SELECT 'road_marking_polygon', ctid, osm_id, geom, pattern, road_marking
     FROM road_marking_polygon
     WHERE direction IS NULL
       AND source NOT IN ('lane_colour', 'highway_area_colour')
@@ -64,6 +67,7 @@ WITH areas AS (
 envelope AS (
     SELECT
         areas.target,
+        areas.rid,
         areas.osm_id,
         areas.geom,
         areas.pattern,
@@ -74,6 +78,7 @@ envelope AS (
 envelope_sides AS (
     SELECT
         envelope.target,
+        envelope.rid,
         envelope.osm_id,
         envelope.geom,
         envelope.pattern,
@@ -95,6 +100,7 @@ envelope_sides AS (
 envelope_azimuth AS (
     SELECT
         target,
+        rid,
         osm_id,
         geom,
         pattern,
@@ -122,8 +128,9 @@ envelope_azimuth AS (
     FROM envelope_sides
 ),
 nearest_road AS (
-    SELECT DISTINCT ON (ea.target, ea.osm_id)
+    SELECT DISTINCT ON (ea.target, ea.rid)
         ea.target,
+        ea.rid,
         ea.osm_id,
         ST_Azimuth(
             ST_LineInterpolatePoint(
@@ -152,11 +159,12 @@ nearest_road AS (
             ST_ShortestLine(ea.geom, ht.geom) AS shortest,
             ST_EndPoint(ST_ShortestLine(ea.geom, ht.geom)) AS cp
     ) sl
-    ORDER BY ea.target, ea.osm_id, ea.geom <-> ht.geom
+    ORDER BY ea.target, ea.rid, ea.geom <-> ht.geom, ht.segment_id
 ),
 envelope_edges AS (
     SELECT
         es.target,
+        es.rid,
         es.osm_id,
         edge.edge_azimuth_deg,
         nr.link_azimuth,
@@ -186,7 +194,7 @@ envelope_edges AS (
     FROM envelope_sides es
     JOIN nearest_road nr
       ON nr.target = es.target
-     AND nr.osm_id = es.osm_id
+     AND nr.rid = es.rid
     CROSS JOIN LATERAL (
         VALUES
             (ROUND(DEGREES(ST_Azimuth(es.p1, es.p2)))::INTEGER),
@@ -197,8 +205,9 @@ envelope_edges AS (
     WHERE es.pattern = 'zigzag'
 ),
 zigzag_edge_pick AS (
-    SELECT DISTINCT ON (target, osm_id)
+    SELECT DISTINCT ON (target, rid)
         target,
+        rid,
         osm_id,
         -- edge match is undirected; flip 180° if edge points away from the link (polygon → road)
         MOD(
@@ -213,11 +222,12 @@ zigzag_edge_pick AS (
             360
         )::INTEGER AS direction_zigzag
     FROM envelope_edges
-    ORDER BY target, osm_id, link_edge_diff_deg, edge_azimuth_deg
+    ORDER BY target, rid, link_edge_diff_deg, edge_azimuth_deg
 ),
 envelope_road_match AS (
     SELECT
         ea.target,
+        ea.rid,
         ea.osm_id,
         ea.pattern,
         ea.road_marking,
@@ -248,13 +258,14 @@ envelope_road_match AS (
     FROM envelope_azimuth ea
     LEFT JOIN nearest_road nr
       ON nr.target = ea.target
-     AND nr.osm_id = ea.osm_id
+     AND nr.rid = ea.rid
     LEFT JOIN zigzag_edge_pick zep
       ON zep.target = ea.target
-     AND zep.osm_id = ea.osm_id
+     AND zep.rid = ea.rid
 )
 SELECT
     erm.target,
+    erm.rid,
     erm.osm_id,
     erm.nearest_road_azimuth,
     CASE
@@ -318,19 +329,19 @@ DROP TABLE _area_direction_roads;
 UPDATE highway_area
 SET direction = d.direction
 FROM _area_envelope_direction d
-WHERE highway_area.osm_id = d.osm_id
+WHERE highway_area.ctid = d.rid
   AND d.target = 'highway_area';
 
 UPDATE landuse
 SET direction = d.direction
 FROM _area_envelope_direction d
-WHERE landuse.osm_id = d.osm_id
+WHERE landuse.ctid = d.rid
   AND d.target = 'landuse';
 
 UPDATE road_marking_polygon
 SET direction = d.direction
 FROM _area_envelope_direction d
-WHERE road_marking_polygon.osm_id = d.osm_id
+WHERE road_marking_polygon.ctid = d.rid
   AND d.target = 'road_marking_polygon';
 
 DROP TABLE _area_envelope_direction;

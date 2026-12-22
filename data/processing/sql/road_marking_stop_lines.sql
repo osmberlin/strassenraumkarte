@@ -18,7 +18,7 @@ SELECT sp.*
 FROM stop_positions sp
 WHERE
     (sp.stop_line IS NULL OR sp.stop_line != 'no')
-    AND NOT (sp.highway = 'traffic_signals' AND sp.traffic_signals = 'emergency')
+    AND (sp.highway, sp.traffic_signals) IS DISTINCT FROM ('traffic_signals', 'emergency')
     AND NOT EXISTS (
         SELECT 1 FROM road_marking_way rm
         WHERE rm.road_marking = 'stop_line'
@@ -37,12 +37,15 @@ SELECT
     ha.osm_type,
     ha.osm_id,
     ha."area:highway" AS area_highway,
-    ha.type,
-    ha.class,
+    ha.role,
+    ha.subclass,
     ha.layer,
     ST_ForcePolygonCCW(ha.geom) AS geom
 FROM highway_area ha
-WHERE ha.type IN ('junction', 'crossing')
+WHERE (
+        (ha.role = 'junction' AND ha.type IN ('road', 'motorway'))
+        OR ha.role = 'crossing'
+      )
   AND EXISTS (
       SELECT 1 FROM stop_positions_filtered sp
       WHERE ST_Intersects(sp.geom, ST_Boundary(ha.geom))
@@ -52,7 +55,7 @@ DROP INDEX IF EXISTS junction_areas_pre_merge_geom_idx;
 CREATE INDEX junction_areas_pre_merge_geom_idx ON junction_areas_pre_merge USING GIST (geom);
 
 
--- 2a) Merge polygons that intersect, share identical area_highway/type/class tags, and are not
+-- 2a) Merge polygons that intersect, share identical area_highway/role/subclass tags, and are not
 --     split by a stop on the interior of a shared boundary line (endpoints / corner touches allowed).
 --     junction_id and osm_id follow the largest atomic polygon (tie-break: higher junction_id).
 DROP TABLE IF EXISTS junction_areas_filtered;
@@ -67,8 +70,8 @@ merge_pairs AS (
         ON a.junction_id < b.junction_id
        AND ST_Intersects(a.geom, b.geom)
        AND (a.area_highway IS NOT DISTINCT FROM b.area_highway)
-       AND (a.type IS NOT DISTINCT FROM b.type)
-       AND (a.class IS NOT DISTINCT FROM b.class)
+       AND (a.role IS NOT DISTINCT FROM b.role)
+       AND (a.subclass IS NOT DISTINCT FROM b.subclass)
        AND NOT EXISTS (
             SELECT 1
             FROM stop_positions_filtered sp
@@ -256,7 +259,7 @@ WITH matched_roads_permanent AS (
         ST_LineLocatePoint(hr.geom, sp.geom) AS frac,
         ROW_NUMBER() OVER (
             PARTITION BY sp.osm_id
-            ORDER BY hr.width DESC
+            ORDER BY hr.width DESC, hr.segment_id
         ) AS rn
     FROM stop_positions_filtered sp
     JOIN highway hr
@@ -283,7 +286,7 @@ matched_roads_temporary AS (
         ST_LineLocatePoint(hr.geom, sp.geom) AS frac,
         ROW_NUMBER() OVER (
             PARTITION BY sp.osm_id
-            ORDER BY hr.width DESC
+            ORDER BY hr.width DESC, hr.segment_id
         ) AS rn
     FROM stop_positions sp
     JOIN highway hr
@@ -556,7 +559,7 @@ merged_polygons AS (
     SELECT
         stop_id,
         stop_line_geom,
-        ST_Union(poly) AS poly
+        ST_Union(poly ORDER BY ST_AsEWKB(poly)) AS poly
     FROM lane_polygons
     GROUP BY stop_id, stop_line_geom
 ),
@@ -624,7 +627,7 @@ generic_clipped_to_highway_area AS (
     FROM generic_with_extension g
     JOIN highway_stop_lines_raw raw ON raw.stop_id = g.stop_id
     LEFT JOIN LATERAL (
-        SELECT ST_UnaryUnion(ST_Collect(ha.geom)) AS poly
+        SELECT ST_UnaryUnion(ST_Collect(ha.geom ORDER BY ST_AsEWKB(ha.geom))) AS poly
         FROM highway_area ha
         WHERE EXISTS (
                 SELECT 1 FROM _highway_road_area rh
@@ -661,7 +664,15 @@ SELECT
     :'stop_line_stroke'::text AS stroke,
     :'stop_line_width'::double precision AS width,
     CASE
-        WHEN sp.temporary = 'yes' THEN :'stop_line_colour_temporary'::text
+        WHEN sp.temporary = 'yes'
+          OR EXISTS (
+              SELECT 1
+              FROM highway_stop_lines_raw raw
+              JOIN highway hr ON hr.osm_id = raw.road_id
+              WHERE raw.stop_id = g.stop_id
+                AND hr.temporary = 'yes'
+          )
+        THEN :'stop_line_colour_temporary'::text
         ELSE :'stop_line_colour'::text
     END AS colour,
     g.layer,
@@ -1139,6 +1150,9 @@ WHERE NOT ST_IsEmpty(geom)
 
 DROP INDEX IF EXISTS junction_outline_segments_diff_geom_idx;
 CREATE INDEX junction_outline_segments_diff_geom_idx ON junction_outline_segments_diff USING GIST (geom);
+DROP INDEX IF EXISTS junction_outline_segments_diff_seg_idx;
+CREATE INDEX junction_outline_segments_diff_seg_idx ON junction_outline_segments_diff (junction_id, fragment_id, seg_idx_ccw);
+ANALYZE junction_outline_segments_diff;
 
 
 -- 5f.3b) Anchor groups (chain-based) directly after kerb/landuse punching
@@ -1277,26 +1291,23 @@ chains AS (
       ON sm.junction_id = wp.junction_id
      AND sm.fragment_id = wp.fragment_id
 ),
+-- Chains touching at least one stop node. A set-based join instead of a
+-- correlated EXISTS per chain (which degrades to a rescan of chains per row
+-- once the hashed subplan no longer fits into work_mem on large extents).
 anchored_chains AS (
-    SELECT
+    SELECT DISTINCT
         c.junction_id,
         c.fragment_id,
         c.chain_id,
-        EXISTS (
-            SELECT 1
-            FROM chains c2
-            JOIN junction_outline_segments_diff seg
-              ON seg.junction_id = c2.junction_id
-             AND seg.fragment_id = c2.fragment_id
-             AND seg.seg_idx_ccw = c2.seg_idx_ccw
-            JOIN stop_positions_junction_enriched sp
-              ON sp.junction_id = seg.junction_id
-             AND ST_Intersects(seg.geom, sp.geom)
-            WHERE c2.junction_id = c.junction_id
-              AND c2.fragment_id = c.fragment_id
-              AND c2.chain_id = c.chain_id
-        ) AS has_anchor
-    FROM (SELECT DISTINCT junction_id, fragment_id, chain_id FROM chains) c
+        true AS has_anchor
+    FROM chains c
+    JOIN junction_outline_segments_diff seg
+      ON seg.junction_id = c.junction_id
+     AND seg.fragment_id = c.fragment_id
+     AND seg.seg_idx_ccw = c.seg_idx_ccw
+    JOIN stop_positions_junction_enriched sp
+      ON sp.junction_id = seg.junction_id
+     AND ST_Intersects(seg.geom, sp.geom)
 ),
 anchor_ids AS (
     SELECT
@@ -1773,44 +1784,23 @@ events AS (
       AND frac IS NOT NULL
       AND frac > prev_frac
 ),
-split_blades AS (
-    SELECT
+-- Cut on the line measure. A north–south 20 cm blade (old ST_Split path)
+-- is collinear with a north–south outline and GEOS then errors:
+-- "Splitter line has linear intersection with input".
+split_cuts AS (
+    SELECT DISTINCT
         e.junction_id,
         e.fragment_id,
         e.seg_idx_ccw,
         e.group_key,
         e.group_id,
-        ST_MakeLine(
-            ST_Translate(
-                ST_LineInterpolatePoint(
-                    e.seg_geom,
-                    GREATEST(0.00001, LEAST(0.99999, e.split_frac_raw))
-                ),
-                0.0, metres(0.1)
-            ),
-            ST_Translate(
-                ST_LineInterpolatePoint(
-                    e.seg_geom,
-                    GREATEST(0.00001, LEAST(0.99999, e.split_frac_raw))
-                ),
-                0.0, metres(-0.1)
-            )
-        ) AS blade_geom
+        GREATEST(0.0, LEAST(1.0, e.split_frac_raw)) AS frac
     FROM events e
     WHERE e.split_frac_raw IS NOT NULL
+      AND e.split_frac_raw > 0.0
+      AND e.split_frac_raw < 1.0
 ),
-blades_per_seg AS (
-    SELECT
-        junction_id,
-        fragment_id,
-        seg_idx_ccw,
-        group_key,
-        group_id,
-        ST_UnaryUnion(ST_Collect(blade_geom)) AS blade_geom
-    FROM split_blades
-    GROUP BY junction_id, fragment_id, seg_idx_ccw, group_key, group_id
-),
-split_raw AS (
+cut_bounds AS (
     SELECT
         b.junction_id,
         b.fragment_id,
@@ -1819,35 +1809,89 @@ split_raw AS (
         b.anchor_id,
         b.group_key,
         b.group_id,
-        ST_Split(b.geom, blades.blade_geom) AS geom
+        b.geom,
+        0.0::double precision AS frac
     FROM base b
-    JOIN blades_per_seg blades
-      ON blades.junction_id = b.junction_id
-     AND blades.fragment_id = b.fragment_id
-     AND blades.seg_idx_ccw = b.seg_idx_ccw
-     AND blades.group_key = b.group_key
-     AND blades.group_id = b.group_id
-),
-split_dumped AS (
+    WHERE EXISTS (
+        SELECT 1
+        FROM split_cuts c
+        WHERE c.junction_id = b.junction_id
+          AND c.fragment_id = b.fragment_id
+          AND c.seg_idx_ccw = b.seg_idx_ccw
+          AND c.group_key = b.group_key
+          AND c.group_id = b.group_id
+    )
+    UNION ALL
     SELECT
-        r.junction_id,
-        r.fragment_id,
-        r.seg_idx_ccw,
-        r.azimuth_deg,
-        r.anchor_id,
-        r.group_key,
-        r.group_id,
-        (dp).geom AS geom
-    FROM split_raw r
-    CROSS JOIN LATERAL ST_Dump(r.geom) dp
+        b.junction_id,
+        b.fragment_id,
+        b.seg_idx_ccw,
+        b.azimuth_deg,
+        b.anchor_id,
+        b.group_key,
+        b.group_id,
+        b.geom,
+        c.frac
+    FROM split_cuts c
+    JOIN base b
+      ON b.junction_id = c.junction_id
+     AND b.fragment_id = c.fragment_id
+     AND b.seg_idx_ccw = c.seg_idx_ccw
+     AND b.group_key = c.group_key
+     AND b.group_id = c.group_id
+    UNION ALL
+    SELECT
+        b.junction_id,
+        b.fragment_id,
+        b.seg_idx_ccw,
+        b.azimuth_deg,
+        b.anchor_id,
+        b.group_key,
+        b.group_id,
+        b.geom,
+        1.0::double precision AS frac
+    FROM base b
+    WHERE EXISTS (
+        SELECT 1
+        FROM split_cuts c
+        WHERE c.junction_id = b.junction_id
+          AND c.fragment_id = b.fragment_id
+          AND c.seg_idx_ccw = b.seg_idx_ccw
+          AND c.group_key = b.group_key
+          AND c.group_id = b.group_id
+    )
+),
+split_pairs AS (
+    SELECT
+        junction_id,
+        fragment_id,
+        seg_idx_ccw,
+        azimuth_deg,
+        anchor_id,
+        group_key,
+        group_id,
+        geom AS src_geom,
+        frac AS frac_from,
+        LEAD(frac) OVER (
+            PARTITION BY junction_id, fragment_id, seg_idx_ccw, group_key, group_id
+            ORDER BY frac
+        ) AS frac_to
+    FROM cut_bounds
 ),
 split_valid AS (
-    SELECT *
-    FROM split_dumped
-    WHERE geom IS NOT NULL
-      AND NOT ST_IsEmpty(geom)
-      AND ST_GeometryType(geom) = 'ST_LineString'
-      AND ST_Length(geom) > metres(0.02)
+    SELECT
+        junction_id,
+        fragment_id,
+        seg_idx_ccw,
+        azimuth_deg,
+        anchor_id,
+        group_key,
+        group_id,
+        ST_LineSubstring(src_geom, frac_from, frac_to) AS geom
+    FROM split_pairs
+    WHERE frac_to IS NOT NULL
+      AND frac_to > frac_from
+      AND ST_Length(ST_LineSubstring(src_geom, frac_from, frac_to)) > metres(0.02)
 )
 -- unchanged segments: only those without split result
 SELECT
@@ -2302,7 +2346,16 @@ SELECT
     :'stop_line_stroke'::text AS stroke,
     :'stop_line_width'::double precision AS width,
     CASE
-        WHEN sp.temporary = 'yes' THEN :'stop_line_colour_temporary'::text
+        WHEN sp.temporary = 'yes'
+          OR EXISTS (
+              SELECT 1
+              FROM highway hr
+              WHERE hr.geom && sp.geom
+                AND ST_Intersects(hr.geom, sp.geom)
+                AND hr.type IN ('road', 'motorway')
+                AND hr.temporary = 'yes'
+          )
+        THEN :'stop_line_colour_temporary'::text
         ELSE :'stop_line_colour'::text
     END AS colour,
     ja.layer,

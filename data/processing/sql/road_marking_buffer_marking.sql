@@ -6,7 +6,7 @@
 --             barrier_node (osm_import.lua); lanes (type=bicycle/bus/vehicle, width, layer);
 --             road_marking_polygon (existing osm_feature restriction areas for §9/§9d);
 --             feature_polygon (osm_import.lua, for §12b punch-out);
---             crossing_marking_lines_clipped (road_marking_crossing.sql, for §17 zebra clip)
+--             road_marking_polygon zebra_stripe (road_marking_crossing.sql, for §17 zebra clip)
 -- Output: road_marking_polygon (road_marking=restriction, class=buffer_marking, source=
 --         crossing_attribute, pattern=stripes); merges overlapping restriction/barred_area
 --         polygons of compatible pattern/layer/colour into a single polygon (source=
@@ -15,9 +15,9 @@
 --         a pedestrian "tunnel" (pattern=none) out of whichever final road_marking=
 --         restriction/barred_area polygon(s) with pattern stripes or NULL it passes through —
 --         freshly generated, pre-existing osm_feature, or feature_merge alike — and to place a road_marking_node
---         (road_marking=symbol, symbol=footway) at the tunnel's centre. Zebra/ladder stripe polygons
---         from road_marking_crossing.sql are regenerated in §17 (centerline clipped against
---         restriction areas first) wherever crossing:buffer_marking is set.
+--         (road_marking=symbol, symbol=footway) at the tunnel's centre. Zebra/ladder stripe bars
+--         from road_marking_crossing.sql are clipped in §17 against the buffer marking
+--         polygons (+ clearance); bars left with less than half their area are dropped.
 --         After §12 merge, generated restriction areas (crossing_attribute buffer
 --         markings and feature_merge results that include at least one buffer marking
 --         member) are punched with feature_polygon areas and with road_marking_polygon
@@ -871,7 +871,9 @@ CROSS JOIN LATERAL (
     SELECT ST_Intersection(merged.unioned, oac.highway_area_union) AS clipped
 ) clipped_geom
 CROSS JOIN LATERAL (
-    SELECT ST_Multi(clipped_geom.clipped)::geometry(MultiPolygon) AS geom
+    -- polygonal part only: an intersection that also touches the area union
+    -- returns a GeometryCollection, which the MultiPolygon cast rejects
+    SELECT ST_Multi(ST_CollectionExtract(clipped_geom.clipped, 3))::geometry(MultiPolygon) AS geom
 ) cleaned
 WHERE oac.on_road_highway
   AND oac.highway_area_union IS NOT NULL
@@ -880,6 +882,7 @@ WHERE oac.on_road_highway
   AND NOT ST_IsEmpty(merged.unioned)
   AND clipped_geom.clipped IS NOT NULL
   AND NOT ST_IsEmpty(clipped_geom.clipped)
+  AND NOT ST_IsEmpty(cleaned.geom)
 
 UNION ALL
 
@@ -947,13 +950,16 @@ CROSS JOIN LATERAL (
     SELECT ST_Intersection(rac.geom_a, rac.highway_area_union) AS clipped
 ) clipped_geom
 CROSS JOIN LATERAL (
-    SELECT ST_Multi(clipped_geom.clipped)::geometry(MultiPolygon) AS geom
+    -- polygonal part only: an intersection that also touches the area union
+    -- returns a GeometryCollection, which the MultiPolygon cast rejects
+    SELECT ST_Multi(ST_CollectionExtract(clipped_geom.clipped, 3))::geometry(MultiPolygon) AS geom
 ) cleaned
 WHERE rac.on_road_highway
   AND rac.highway_area_union IS NOT NULL
   AND NOT ST_IsEmpty(rac.highway_area_union)
   AND clipped_geom.clipped IS NOT NULL
   AND NOT ST_IsEmpty(clipped_geom.clipped)
+  AND NOT ST_IsEmpty(cleaned.geom)
 
 UNION ALL
 
@@ -1220,7 +1226,8 @@ WHERE mg.geom IS NOT NULL
 --      results whose cluster includes at least one crossing_attribute member. Road
 --      marking polygons from the same merge cluster are never subtracted from each
 --      other; all other intersecting road_marking_polygon rows (e.g. zigzag) and all
---      intersecting feature_polygon rows on the same layer are cut out.
+--      intersecting feature_polygon rows on the same layer are cut out. Exception:
+--      zebra_stripe bars are not cut out (they are clipped by the buffer markings in §17).
 ----------------------------------------------------------------------
 
 DROP TABLE IF EXISTS buffer_marking_punch_clusters;
@@ -1274,6 +1281,8 @@ CROSS JOIN LATERAL (
         WHERE rmp.geom && mr.geom
           AND ST_Intersects(rmp.geom, mr.geom)
           AND COALESCE(rmp.layer, 0) = COALESCE(mr.layer, 0)
+          -- zebra/ladder bars never cut buffer markings (the reverse happens in §17)
+          AND rmp.road_marking IS DISTINCT FROM 'zebra_stripe'
           AND NOT EXISTS (
               SELECT 1
               FROM buffer_marking_merge_groups g
@@ -1370,6 +1379,8 @@ CROSS JOIN LATERAL (
           AND ST_Intersects(rmp.geom, g.geom)
           AND COALESCE(rmp.layer, 0) = COALESCE(g.layer, 0)
           AND rmp.ctid <> g.orig_ctid
+          -- zebra/ladder bars never cut buffer markings (the reverse happens in §17)
+          AND rmp.road_marking IS DISTINCT FROM 'zebra_stripe'
           AND NOT EXISTS (
               SELECT 1
               FROM buffer_marking_merge_groups gm
@@ -1714,158 +1725,77 @@ WHERE sp.geom IS NOT NULL
 
 
 ----------------------------------------------------------------------
--- §17) Zebra/ladder stripe gaps at buffer markings: for crossings tagged
---      crossing:buffer_marking, clip the zebra centerline (from crossing_marking_lines_clipped)
---      against all final restriction polygons it intersects, regenerate stripe polygons
---      from the clipped line fragment(s), and replace the existing zebra_stripe rows.
+-- §17) Zebra/ladder stripe gaps at buffer markings: every zebra_stripe bar is clipped
+--      against the final buffer marking polygons (restriction/barred_area with class=
+--      buffer_marking, or source=feature_merge, i.e. merged with at least one buffer
+--      marking; striped remainders and pattern=none cutout tunnels alike) on the same
+--      layer, grown by buffer_marking_zebra_clearance. A bar whose remaining area falls
+--      below buffer_marking_zebra_min_area_ratio of its original area is dropped (no
+--      narrow leftover slivers). Only zebra_stripe rows within clearance of such a
+--      polygon are touched; the others keep their geometry.
 ----------------------------------------------------------------------
 
-DROP TABLE IF EXISTS buffer_marking_zebra_crossings;
-CREATE TABLE buffer_marking_zebra_crossings AS
+DROP TABLE IF EXISTS buffer_marking_zebra_masks;
+CREATE TABLE buffer_marking_zebra_masks AS
 SELECT
-    cml.source,
-    cml.osm_type,
-    cml.osm_id,
-    cml.stroke,
-    cml.width,
-    cml.layer,
-    cml.crossing_id,
-    cml.geom AS orig_centerline,
-    cml.is_temporary,
-    c.road_azimuth
-FROM crossing_marking_lines_clipped cml
-JOIN crossing c
-  ON c.osm_id = cml.crossing_id
-WHERE c."crossing:buffer_marking" IS NOT NULL
-  AND cml.road_marking = 'crossing'
-  AND cml.stroke IN ('zebra', 'ladder')
-  AND cml.geom IS NOT NULL
-  AND NOT ST_IsEmpty(cml.geom)
-  AND ST_GeometryType(cml.geom) = 'ST_LineString'
-  AND cml.width IS NOT NULL
-  AND cml.width > 0.01;
-
-CREATE INDEX buffer_marking_zebra_crossings_osm_idx
-    ON buffer_marking_zebra_crossings (osm_type, osm_id);
-
-DROP TABLE IF EXISTS buffer_marking_zebra_clipped_lines;
-CREATE TABLE buffer_marking_zebra_clipped_lines AS
-SELECT
-    z.source,
-    z.osm_type,
-    z.osm_id,
-    z.stroke,
-    z.width,
-    z.layer,
-    z.crossing_id,
-    z.is_temporary,
-    z.road_azimuth,
-    (dp.geom)::geometry(LineString) AS crossing_geom
-FROM buffer_marking_zebra_crossings z
-CROSS JOIN LATERAL (
-    SELECT ST_Buffer(ST_Union(rmp.geom), 0) AS union_geom
-    FROM road_marking_polygon rmp
-    WHERE rmp.road_marking = 'restriction'
-      AND rmp.geom && z.orig_centerline
-      AND ST_Intersects(rmp.geom, z.orig_centerline)
-      AND COALESCE(rmp.layer, 0) = COALESCE(z.layer, 0)
-) restr
-CROSS JOIN LATERAL ST_Dump(
-    CASE
-        WHEN restr.union_geom IS NULL OR ST_IsEmpty(restr.union_geom)
-        THEN z.orig_centerline
-        ELSE ST_Difference(z.orig_centerline, restr.union_geom)
-    END
-) dp
-WHERE (dp.geom) IS NOT NULL
-  AND NOT ST_IsEmpty((dp.geom))
-  AND ST_GeometryType((dp.geom)) = 'ST_LineString'
-  AND ST_Length((dp.geom)) >= metres(:'crossing_stripe_width'::double precision);
-
-DROP TABLE IF EXISTS _crossing_stripe_input;
-CREATE TEMP TABLE _crossing_stripe_input AS
-SELECT
-    source,
-    osm_type,
-    osm_id,
-    stroke,
-    width,
-    layer,
-    crossing_id,
-    crossing_geom,
-    is_temporary,
-    road_azimuth
-FROM buffer_marking_zebra_clipped_lines;
-
-\i 'processing/sql/helper/crossing_stripe_polygons.sql'
-
-DROP TABLE IF EXISTS buffer_marking_zebra_stripe_merged;
-CREATE TABLE buffer_marking_zebra_stripe_merged AS
-SELECT
-    sp.source,
-    sp.road_marking,
-    sp.osm_type,
-    sp.osm_id,
-    sp.stroke,
-    sp.pattern,
-    sp.arrow,
-    sp.symbol,
-    MAX(sp.width) AS width,
-    ROUND(SUM(sp.length)::numeric, 1)::real AS length,
-    sp.colour,
-    sp.direction,
-    sp.type,
-    sp.class,
-    sp.layer,
-    sp.dasharray,
-    ST_Multi(ST_Union(sp.geom))::geometry(MultiPolygon) AS geom
-FROM _crossing_stripe_polygons sp
-GROUP BY
-    sp.source,
-    sp.road_marking,
-    sp.osm_type,
-    sp.osm_id,
-    sp.stroke,
-    sp.pattern,
-    sp.arrow,
-    sp.symbol,
-    sp.colour,
-    sp.direction,
-    sp.type,
-    sp.class,
-    sp.layer,
-    sp.dasharray
-HAVING ST_Union(sp.geom) IS NOT NULL
-   AND NOT ST_IsEmpty(ST_Union(sp.geom));
-
-DROP TABLE IF EXISTS _crossing_stripe_input;
-DROP TABLE IF EXISTS _crossing_stripe_polygons;
-
-DELETE FROM road_marking_polygon rmp
-USING buffer_marking_zebra_crossings z
+    rmp.ctid AS zebra_ctid,
+    ST_Buffer(
+        ST_UnaryUnion(ST_Collect(bm.geom ORDER BY ST_AsBinary(bm.geom))),
+        metres(:'buffer_marking_zebra_clearance'::double precision)
+    ) AS mask
+FROM road_marking_polygon rmp
+JOIN road_marking_polygon bm
+  ON bm.road_marking IN ('restriction', 'barred_area')
+ AND (bm.class = 'buffer_marking' OR bm.source = 'feature_merge')
+ AND COALESCE(bm.layer, 0) = COALESCE(rmp.layer, 0)
+ AND ST_DWithin(bm.geom, rmp.geom, metres(:'buffer_marking_zebra_clearance'::double precision))
 WHERE rmp.road_marking = 'zebra_stripe'
-  AND rmp.osm_type IS NOT DISTINCT FROM z.osm_type
-  AND rmp.osm_id = z.osm_id;
+GROUP BY rmp.ctid;
 
-INSERT INTO road_marking_polygon (
-    source, road_marking, osm_type, osm_id, stroke, pattern, arrow, symbol,
-    width, length, colour, direction, type, class, layer, dasharray, geom
-)
+DROP TABLE IF EXISTS buffer_marking_zebra_clipped;
+CREATE TABLE buffer_marking_zebra_clipped AS
 SELECT
-    source, road_marking, osm_type, osm_id, stroke, pattern, arrow, symbol,
-    width, length, colour, direction, type, class, layer, dasharray, geom
-FROM buffer_marking_zebra_stripe_merged
-WHERE geom IS NOT NULL
-  AND NOT ST_IsEmpty(geom);
+    m.zebra_ctid,
+    ST_Multi(ST_CollectionExtract(
+        ST_Collect(bar.clipped ORDER BY bar.path), 3
+    ))::geometry(MultiPolygon) AS geom
+FROM buffer_marking_zebra_masks m
+JOIN road_marking_polygon rmp
+  ON rmp.ctid = m.zebra_ctid
+CROSS JOIN LATERAL (
+    SELECT
+        d.path,
+        ST_Difference(d.geom, m.mask) AS clipped,
+        ST_Area(d.geom) AS orig_area
+    FROM ST_Dump(rmp.geom) d
+) bar
+WHERE bar.clipped IS NOT NULL
+  AND NOT ST_IsEmpty(bar.clipped)
+  AND ST_Area(bar.clipped) >= :'buffer_marking_zebra_min_area_ratio'::double precision * bar.orig_area
+GROUP BY m.zebra_ctid;
+
+-- Bars that all fell below the ratio leave no row in buffer_marking_zebra_clipped:
+-- the zebra_stripe row is removed entirely.
+DELETE FROM road_marking_polygon rmp
+USING buffer_marking_zebra_masks m
+WHERE rmp.ctid = m.zebra_ctid
+  AND NOT EXISTS (
+      SELECT 1 FROM buffer_marking_zebra_clipped c WHERE c.zebra_ctid = m.zebra_ctid
+  );
+
+UPDATE road_marking_polygon rmp
+SET geom = c.geom
+FROM buffer_marking_zebra_clipped c
+WHERE rmp.ctid = c.zebra_ctid
+  AND NOT ST_IsEmpty(c.geom);
 
 
 ----------------------------------------------------------------------
 -- §18) Cleanup intermediate tables
 ----------------------------------------------------------------------
 
-DROP TABLE IF EXISTS buffer_marking_zebra_stripe_merged;
-DROP TABLE IF EXISTS buffer_marking_zebra_clipped_lines;
-DROP TABLE IF EXISTS buffer_marking_zebra_crossings;
+DROP TABLE IF EXISTS buffer_marking_zebra_clipped;
+DROP TABLE IF EXISTS buffer_marking_zebra_masks;
 DROP TABLE IF EXISTS buffer_marking_symbol_points;
 DROP TABLE IF EXISTS buffer_marking_symbol_targets;
 DROP TABLE IF EXISTS buffer_marking_remainder_polygons;

@@ -147,7 +147,10 @@ WHERE m.geom IS NOT NULL
 -- ---------------------------------------------------------------------------
 
 WITH polygons AS (
+    -- pid: one key per polygon. Several polygons can share an osm_id (merged
+    -- barred areas, multipolygon parts); keyed by osm_id they got mixed up.
     SELECT
+        row_number() OVER (ORDER BY osm_id, ST_AsEWKB(geom)) AS pid,
         osm_id,
         geom,
         direction,
@@ -164,6 +167,7 @@ WITH polygons AS (
 ),
 envelope AS (
     SELECT
+        p.pid,
         p.osm_id,
         p.geom,
         p.direction,
@@ -175,6 +179,7 @@ envelope AS (
 ),
 envelope_ring AS (
     SELECT
+        e.pid,
         e.osm_id,
         e.geom,
         e.direction,
@@ -189,6 +194,7 @@ envelope_ring AS (
 ),
 edges AS (
     SELECT
+        er.pid,
         er.osm_id,
         er.geom,
         er.direction,
@@ -217,7 +223,8 @@ edges_scored AS (
     FROM edges e
 ),
 side_edge AS (
-    SELECT DISTINCT ON (osm_id)
+    SELECT DISTINCT ON (pid)
+        pid,
         osm_id,
         geom,
         direction,
@@ -226,10 +233,11 @@ side_edge AS (
         layer,
         edge_idx AS side_idx
     FROM edges_scored
-    ORDER BY osm_id, direction_diff_deg, edge_idx
+    ORDER BY pid, direction_diff_deg, edge_idx
 ),
 front_back AS (
     SELECT
+        se.pid,
         se.osm_id,
         se.geom,
         se.direction,
@@ -248,8 +256,9 @@ front_back AS (
         (array_agg(ed.edge_line ORDER BY ed.edge_idx)
             FILTER (WHERE ed.edge_idx = (se.side_idx + 2) % 4))[1] AS side_end_line
     FROM side_edge se
-    JOIN edges ed ON ed.osm_id = se.osm_id
+    JOIN edges ed ON ed.pid = se.pid
     GROUP BY
+        se.pid,
         se.osm_id,
         se.geom,
         se.direction,
@@ -298,7 +307,7 @@ obb_corners AS (
 ),
 zigzag_interior AS (
     SELECT
-        oc.osm_id,
+        oc.pid,
         gs.i,
         oc.poly_boundary,
         CASE
@@ -312,7 +321,7 @@ zigzag_interior AS (
 ),
 zigzag_interior_snapped AS (
     SELECT
-        zi.osm_id,
+        zi.pid,
         zi.i,
         CASE
             WHEN d.dist >= metres(:'zigzag_snap_min_m'::double precision)
@@ -327,10 +336,10 @@ zigzag_interior_snapped AS (
 ),
 interior_agg AS (
     SELECT
-        osm_id,
+        pid,
         array_agg(pt ORDER BY i) AS interior_pts
     FROM zigzag_interior_snapped
-    GROUP BY osm_id
+    GROUP BY pid
 ),
 outline_core_raw AS (
     SELECT
@@ -353,7 +362,7 @@ outline_core_raw AS (
             ]::geometry[]
         ) AS core_geom
     FROM obb_corners oc
-    LEFT JOIN interior_agg ia ON ia.osm_id = oc.osm_id
+    LEFT JOIN interior_agg ia ON ia.pid = oc.pid
 ),
 outline_side_lines AS (
     SELECT

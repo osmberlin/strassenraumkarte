@@ -17,6 +17,9 @@
 -- 0) Lane flow counts + spread flags (dual_carriageway and Y-junctions)
 ----------------------------------------------------------------------
 
+ANALYZE lanes;
+CREATE INDEX IF NOT EXISTS lanes_segment_id_lane_index_idx ON lanes (segment_id, lane_index);
+
 DROP TABLE IF EXISTS _lane_flow_counts;
 CREATE TEMP TABLE _lane_flow_counts AS
 SELECT
@@ -29,6 +32,7 @@ FROM lanes
 GROUP BY segment_id;
 
 CREATE INDEX _lane_flow_counts_idx ON _lane_flow_counts (segment_id);
+ANALYZE _lane_flow_counts;
 
 DROP TABLE IF EXISTS _snap_spread_ends;
 CREATE TEMP TABLE _snap_spread_ends AS
@@ -48,6 +52,7 @@ WHERE NOT ST_Equals(ST_StartPoint(h.geom), ST_StartPoint(ht.geom))
    OR NOT ST_Equals(ST_EndPoint(h.geom), ST_EndPoint(ht.geom));
 
 CREATE INDEX _snap_spread_ends_idx ON _snap_spread_ends (segment_id);
+ANALYZE _snap_spread_ends;
 
 
 ----------------------------------------------------------------------
@@ -58,37 +63,39 @@ ALTER TABLE lanes ADD COLUMN IF NOT EXISTS direction_lane_count integer;
 ALTER TABLE lanes ADD COLUMN IF NOT EXISTS prev_lane_count integer;
 ALTER TABLE lanes ADD COLUMN IF NOT EXISTS next_lane_count integer;
 
+-- One write: unmatched prev/next stay NULL (same as the former
+-- full-table NULL + two targeted UPDATEs). SET-subqueries can
+-- see the target row; LATERAL in FROM cannot.
 UPDATE lanes l
-SET direction_lane_count = CASE
+SET
+    direction_lane_count = CASE
         WHEN l.direction = 'backward' THEN f.cnt_against_way
         ELSE f.cnt_along_way
-    END
+    END,
+    prev_lane_count = (
+        SELECT CASE
+            WHEN p.direction = 'backward' THEN pc.cnt_against_way
+            ELSE pc.cnt_along_way
+        END
+        FROM lanes p
+        JOIN _lane_flow_counts pc ON pc.segment_id = p.segment_id
+        WHERE l.prev_segment_id IS NOT NULL
+          AND p.segment_id = l.prev_segment_id
+          AND p.lane_index = l.prev_lane_index
+    ),
+    next_lane_count = (
+        SELECT CASE
+            WHEN n.direction = 'backward' THEN nc.cnt_against_way
+            ELSE nc.cnt_along_way
+        END
+        FROM lanes n
+        JOIN _lane_flow_counts nc ON nc.segment_id = n.segment_id
+        WHERE l.next_segment_id IS NOT NULL
+          AND n.segment_id = l.next_segment_id
+          AND n.lane_index = l.next_lane_index
+    )
 FROM _lane_flow_counts f
 WHERE f.segment_id = l.segment_id;
-
-UPDATE lanes SET prev_lane_count = NULL, next_lane_count = NULL;
-
-UPDATE lanes l
-SET prev_lane_count = CASE
-    WHEN p.direction = 'backward' THEN pc.cnt_against_way
-    ELSE pc.cnt_along_way
-END
-FROM lanes p
-JOIN _lane_flow_counts pc ON pc.segment_id = p.segment_id
-WHERE l.prev_segment_id IS NOT NULL
-  AND p.segment_id = l.prev_segment_id
-  AND p.lane_index = l.prev_lane_index;
-
-UPDATE lanes l
-SET next_lane_count = CASE
-    WHEN n.direction = 'backward' THEN nc.cnt_against_way
-    ELSE nc.cnt_along_way
-END
-FROM lanes n
-JOIN _lane_flow_counts nc ON nc.segment_id = n.segment_id
-WHERE l.next_segment_id IS NOT NULL
-  AND n.segment_id = l.next_segment_id
-  AND n.lane_index = l.next_lane_index;
 
 
 ----------------------------------------------------------------------
@@ -116,6 +123,9 @@ WHERE l.next_segment_id IS NOT NULL
       OR
       (l.direction = 'backward' AND se.start_spread)
   );
+
+CREATE INDEX _snap_dc_exit_idx ON _snap_dc_exit (segment_id, lane_index);
+ANALYZE _snap_dc_exit;
 
 UPDATE lanes l
 SET geom = CASE
@@ -156,6 +166,9 @@ WHERE l.prev_segment_id IS NOT NULL
       CASE WHEN p.direction = 'backward' THEN fp.cnt_against_way ELSE fp.cnt_along_way END
   );
 
+CREATE INDEX _snap_entry_idx ON _snap_entry (segment_id, lane_index);
+ANALYZE _snap_entry;
+
 UPDATE lanes l
 SET geom = CASE
     WHEN l.direction = 'backward'
@@ -190,6 +203,9 @@ WHERE l.next_segment_id IS NOT NULL
       SELECT 1 FROM _snap_entry se
       WHERE se.segment_id = n.segment_id AND se.lane_index = n.lane_index
   );
+
+CREATE INDEX _snap_exit_fallback_idx ON _snap_exit_fallback (segment_id, lane_index);
+ANALYZE _snap_exit_fallback;
 
 UPDATE lanes l
 SET geom = CASE

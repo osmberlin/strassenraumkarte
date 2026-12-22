@@ -15,6 +15,10 @@
 --   4) One-way lines
 --   5) Trees / forests
 --   6) Buildings
+--   7) Railway
+--   8) Bridges
+--   9) Platforms
+--  10) Bus stops
 
 
 -- =============================================================================
@@ -31,7 +35,7 @@
 --   cycleway_width_default                 1.5
 --   cycleway_width_default_two_way         2
 --   path_width_default                     2
---   crossing_width_default_footway         5    -- same numeric as SQL crossing_default_width
+--   crossing_width_default_footway         5    -- marked crossings only (unmarked: path_width_default); same numeric as SQL crossing_default_width
 --   crossing_width_default_footway_zebra   4    -- same as SQL crossing_default_width_zebra
 --   crossing_width_default_cycleway        1.5
 --   parking_width_parallel_default         2
@@ -162,11 +166,22 @@
 \set traffic_sign_default_width       2
 \set traffic_sign_distortion_factor   2
 \set road_marking_node_lane_search_m 10
+-- road_marking=symbol nodes without OSM width/length: longest side (m); the other side
+-- follows the SVG aspect ratio (length / width = SVG height / width, length = along direction)
+\set road_marking_symbol_default_size  1.5
+\set road_marking_symbol_aspect_bicycle    0.6
+\set road_marking_symbol_aspect_footway    1.8442
+\set road_marking_symbol_aspect_wheelchair 1.2549
+-- any other symbol value
+\set road_marking_symbol_aspect_default    1.0
 
 
 -- road_marking_colour.sql
 
 \set lane_colour_edge_inset 0.125
+-- drop a generated lane_colour polygon when at least this share of its area is covered by
+-- explicitly mapped area:highway surface:colour polygons (highway_area_colour, same layer)
+\set lane_colour_explicit_overlap_share 0.5
 
 
 -- road_marking_restriction.sql
@@ -214,18 +229,133 @@
 -- rendered size (m) of the footway symbol point placed in the cutout tunnel
 \set buffer_marking_footway_symbol_length 1.05
 \set buffer_marking_footway_symbol_width 0.65
+-- clearance (m) between buffer marking polygons and zebra/ladder stripe bars (§17)
+\set buffer_marking_zebra_clearance 0.25
+-- bars whose area after the §17 clip is below this share of their original area are dropped
+\set buffer_marking_zebra_min_area_ratio 0.5
 
 
 -- =============================================================================
 -- 3) HIGHWAY AREAS
 -- =============================================================================
 
--- osm_import.lua highway.type grouping (not the OSM highway=* value):
+-- osm_import.lua highway.type / highway_area.type grouping (not the OSM highway=* value):
 --   motorway  ← motorway, motorway_link, trunk, trunk_link
---   road      ← primary…pedestrian, road
---   service   ← service, track, bus_guideway, busway, escape, raceway
+--   road      ← primary…pedestrian, road (+ area-only bus_bay, turning_circle/loop)
+--   service   ← service, bus_guideway, busway, escape, raceway
+--   track     ← track (class = tracktype, left empty when the tag is missing;
+--             rendering of that case follows grade3)
 --   path      ← path, footway, cycleway, bridleway, steps, corridor, via_ferrata
+-- highway_area also: role (junction|crossing), subclass (detail; 'segregated' =
+--   both halves of a way split from segregated=yes),
+--   type parking/parking_space/traffic_island (area-only); parking class = parking=*,
+--   construction (construction=*), street_class (parking → overlapping street area:highway)
+--   Path/service centerline junctions use role=junction (same as roads); class stays line-like.
 -- use_area_highway = true  -- mapped area:highway polygons are imported
+
+-- highway_area_centerline_junctions.sql — rounding of road junction areas.
+-- The parts of one junction are merged and closed (+r/−r, junction_close_r_m), which
+-- fills gaps and rounds inner corners. Free space that this closing swallows
+-- (medians, traffic islands; helper/free_space_islands.sql) is punched out again:
+-- parts with inscribed radius between min_width/2 and r, opened with
+-- max(round_min_m, alpha × inscribed radius) for rounded tips.
+-- rounding radius of junction corners (m)
+\set junction_close_r_m 5
+-- free space narrower than this (m) or smaller than the area below (m²) is filled
+-- (slivers between imprecise widths), as before
+\set junction_island_min_width_m 1.0
+\set junction_island_min_area_m2 5
+-- rounding radius of kept islands: max(min_m, alpha × inscribed radius)
+\set junction_island_round_min_m 0.5
+\set junction_island_round_alpha 0.8
+
+-- highway_area_path_centerline.sql
+-- square-cap extension past a free end (m); 0 = half the way width (true square cap)
+\set path_area_square_cap_m 0
+-- hard cap (m) on that extension — never longer, even for very wide ways
+\set path_area_square_cap_max_m 3
+-- bend split angle: area_bend_split_deg (shared with highway_area_osm_bend_split.sql,
+-- see there); a path run (one area polygon) continues while every segment azimuth
+-- stays within ±this angle of the run's first segment; runs also always split where
+-- another path line shares a vertex
+-- at junctions (3+ arms) a gap between two arms within this angle (degrees) of 180°
+-- counts as straight: both arms keep their own (mirrored) corners there, so slightly
+-- bent T junctions become rectangles instead of triangles
+\set path_area_junction_straight_deg 30
+-- junction polygons (3+ arms) reach at most this factor × the widest arm width from
+-- the node; farther corners (acute angles) are cut back, the arms overlap beyond
+\set path_area_junction_max_dist_factor 2
+-- segregated=yes path/footway/cycleway/bridleway split into two areas.
+-- Driving side is not set here: db_config.sh DRIVING_SIDE, stored in
+-- public._processing_crs.driving_side. Missing variable means right.
+-- Width numbers stay in sync with lanes.lua (cycleway_width_default 1.5,
+-- path_width_default 2, segregated total 4, shares 0.375 / 0.625).
+\set path_area_segregated_width_default 4
+\set path_area_segregated_cycle_share 0.375
+\set path_area_segregated_foot_share 0.625
+\set path_area_segregated_cycle_width_default 1.5
+\set path_area_segregated_foot_width_default 2
+-- a single-mode continuation is pulled onto its half over this length (m)
+-- instead of kinking the whole first segment; the gore between the two
+-- continuations is filled over the same length
+\set path_area_segregated_transition_m 8
+
+-- highway_steps.sql — drawn tread spacing (ground metres), not the OSM count.
+-- With step_count the interval is the segment length divided by that count,
+-- but never tighter than the minimum. Without a count the default is used.
+\set steps_interval_min_m 0.2
+\set steps_interval_default_m 0.6
+-- Handrail and ramp geometry in the steps symbol (style/strassenraumkarte.qgz).
+-- QGIS cannot read these variables, so the symbol expressions repeat the numbers.
+-- Handrail: line centre this far inside the path edge (offset = width/2 - inset).
+-- Ramp: outer edge this far inside the path edge. With the band width below, the
+-- ramp centre sits at width/2 - (edge inset + band width / 2), i.e. 0.6 m in.
+\set steps_handrail_inset_m 0.15
+\set steps_handrail_width_m 0.08
+\set steps_ramp_width_m 0.8
+\set steps_ramp_edge_inset_m 0.2
+
+-- highway_area_fringe.sql — soft outer edge for informal paths and tracks
+-- (grade2–grade5), plus a grass median on grade3 / grade4 / surface=concrete:lanes.
+-- Peak offset is a ground-metre value per category, not a share of the width.
+-- It is reduced only when it would exceed fringe_clamp_of_width × the width,
+-- so a very narrow way stays readable. Concrete:lanes that is not one of these
+-- tracks keeps a sharp outer edge; only the median waves.
+-- Peaks, low to high: grade2, informal, grade3, grade4, grade5.
+\set fringe_sample_m 0.4
+\set fringe_touch_m 0.2
+\set fringe_taper_m 1.5
+\set fringe_peak_informal_m 0.09
+\set fringe_peak_grade2_m 0.06
+\set fringe_peak_grade3_m 0.14
+\set fringe_peak_grade4_m 0.18
+\set fringe_peak_grade5_m 0.22
+\set fringe_peak_concrete_lanes_m 0.14
+\set fringe_peak_ground_m 0.14
+\set fringe_clamp_of_width 0.16
+-- rendered outline of a fringed area is this much narrower than the
+-- carriageway (total, both sides). The result stays at least
+-- fringe_inset_min_width_m. The width column is not changed.
+\set fringe_inset_m 0.75
+\set fringe_inset_min_width_m 0.25
+\set fringe_grass_grade3_m 0.45
+\set fringe_grass_concrete_lanes_m 0.80
+\set fringe_grass_grade4_m 1.15
+\set fringe_grass_end_trim_m 1.2
+\set fringe_grass_min_m 1.5
+
+-- highway_area_path_centerline.sql + highway_area_osm_bend_split.sql
+-- max direction change (degrees) within one area polygon before it is split
+\set area_bend_split_deg 10
+-- highway_area_osm_bend_split.sql (OSM area:highway polygons split along their centerline)
+-- the centerline direction at a point is the chord over this length (m) centred on
+-- it: kinks and jogs shorter than this do not count, and no piece is shorter
+\set area_bend_window_m 15
+-- sampling step (m) along the centerline
+\set area_bend_step_m 1
+-- a cut reaches at most this far (m) to each side of the centerline; it must hit the
+-- polygon outline on both sides and cross no other centerline, or it is dropped
+\set area_bend_cut_max_m 30
 
 -- highway_area_direction.sql
 
@@ -270,9 +400,11 @@
 
 
 -- street_parking.sql — snap street-parking lines to carriageway outer edges
--- (lines from separately mapped parking areas are excluded)
+-- (or, for parking=lane beside a traffic_mode:left=parking cycleway, to that
+-- cycleway's parking-side edge). Lines from separately mapped parking areas
+-- are excluded.
 
--- max distance (m) from a test/vertex point to a carriageway edge
+-- max distance (m) from a test/vertex point to a snap edge
 \set street_parking_snap_max_m 5
 -- min share of near test points required before snapping
 \set street_parking_snap_min_coverage 0.8
@@ -303,6 +435,7 @@
 \set street_parking_layer_search_m 15
 
 -- street_parking_point.sql — points along parking lines (vehicle centres)
+-- salt for the per-vehicle pseudo-random values (vehicle type mix); any text
 \set street_parking_point_seed 0.424242
 \set street_parking_point_parallel_m 5.2
 \set street_parking_point_diagonal_m 3.1
@@ -401,6 +534,61 @@
 -- Extrude direction (degrees; 0 = east, 90 = north → 45 = northeast / sun from SW)
 \set building_shade_angle_deg 40
 
+-- roof_shape.sql — roof_parts and generic roof_lines.
+-- Distances and areas are ground metres. Masses, flat roofs, domes and
+-- parapets use the exact building geometry; roof_facet_close_m and
+-- roof_facet_simplify_m only shape the copy that gabled and hipped facets
+-- are computed on.
+
+-- Untagged sheds and other small outlines below this (m²) become flat
+\set roof_shed_max_area_m2 25
+-- Untagged detached outlines at or above this (m²) become flat
+\set roof_large_min_area_m2 350
+-- Untagged detached outlines with at least this many storeys become flat
+\set roof_large_min_levels 5
+-- Assumed storeys when both building:levels and height are missing
+\set roof_default_levels 3
+-- Attached outlines in this storey band (inclusive) become hipped
+-- (Gründerzeit rows and perimeter blocks)
+\set roof_attached_hip_level_min 3
+\set roof_attached_hip_level_max 6
+-- Long side / short side at or above this becomes gabled
+\set roof_elongation_min 1.25
+-- Gabled masses filling less of their oriented envelope than this become hipped
+\set roof_gable_fill_min 0.75
+-- Cluster distance (m) for areas of the same height and class that touch,
+-- including small digitizing gaps
+\set roof_touch_eps_m 0.05
+-- Do not union a cluster above this area (m²) or building count; it falls
+-- back to one mass per building outline
+\set roof_mass_max_area_m2 9000
+\set roof_mass_max_buildings 60
+-- Outline remnants (no part on top although the outline has parts) below this
+-- area (m²) join the adjacent part with the longest shared edge
+\set roof_sliver_attach_m2 2
+-- Morphological close (m) of the facet copy of a gabled or hipped mass
+\set roof_facet_close_m 1.2
+-- Simplify tolerance (m) of that copy, after closing
+\set roof_facet_simplify_m 0.4
+-- Facets smaller than this (m²) are dropped before clipping to the exact mass
+\set roof_facet_min_m2 0.5
+-- Opening (m) applied when the straight skeleton rejects rings touching in a point
+\set roof_skeleton_open_m 0.05
+-- Hip facets smaller than this (m²) merge into the neighbour with the longest shared edge
+\set roof_sliver_m2 3
+-- Facets whose aspects differ by at least this (°) meet in a ridge, otherwise an edge
+\set roof_ridge_min_angle_deg 150
+-- Flat roofs at or above this area (m²) get a parapet line. Domes, canopies
+-- and buildings with mapped roof lines do not.
+\set roof_parapet_min_area_m2 150
+-- Parapet inset from the roof edge (m)
+\set roof_parapet_inset_m 0.5
+-- Light direction (°, 0 = north, clockwise) for roof_parts.shade; 225 = sun from the southwest
+\set roof_light_azimuth_deg 225
+-- Tolerance (m) within which a mapped roof:edge or roof:ridge end is pulled
+-- onto the building edge
+\set roof_line_snap_m 0.5
+
 
 -- =============================================================================
 -- 7) RAILWAY
@@ -411,3 +599,85 @@
 
 -- Maximum walk length (m, along the rails, not straight-line)
 \set railway_buffer_stop_end_walk_m 50
+
+
+-- =============================================================================
+-- 8) BRIDGES
+-- =============================================================================
+
+-- bridge_generic.sql — decks from highway/railway lines with bridge=*
+-- that do not intersect an explicit man_made=bridge area.
+
+-- extra half-width (m) beyond the carriageway / track so the deck is
+-- visible around the road (parapet / sidewalk overhang)
+\set generic_bridge_overhang_m 1.0
+-- default deck width (m) for railway ways (no mapped width)
+\set generic_bridge_railway_width_m 5
+-- max gap (m) to dissolve parallel same-layer leftovers (road + path + track)
+\set generic_bridge_cluster_eps_m 3
+-- drop leftover polygons smaller than this (m²)
+\set generic_bridge_min_area_m2 2
+
+
+-- =============================================================================
+-- 9) PLATFORMS
+-- =============================================================================
+
+-- platform.sql — outdoor railway / tram platform areas, dissolved per layer
+-- and class, plus a short shade extruded like building_shade.
+
+-- A platform is kept only if its nearest track within this distance (m) is
+-- an outdoor (non-tunnel) track. Drops underground platforms without
+-- tunnel/location tags. Tram stops at the kerb can be ~7 m from the track.
+\set platform_track_max_dist_m 8
+-- Default platform height (m) if no plausible height=* is mapped
+\set platform_height_rail_m 0.76
+\set platform_height_tram_m 0.2
+-- Mapped height=* outside this range (m) is ignored (e.g. roof heights)
+\set platform_height_max_m 2.0
+-- Shade length (m) = height * factor, at least platform_shade_min_m.
+-- Direction: building_shade_angle_deg (same light as buildings).
+\set platform_shade_factor 1.2
+\set platform_shade_min_m 0.15
+-- Grid size (m) for the dissolve union (closes float slivers between parts)
+\set platform_union_grid_m 0.01
+-- Edge markings (platform_edge): a boundary segment counts as track-facing
+-- if it runs along an outdoor track within this distance (m), track outside
+-- (track axis to platform edge is ~1.7 m for rail, ~1.4 m for tram; mapped
+-- tram stops are often 2-2.5 m off, so allow some slack)
+\set platform_edge_track_dist_m 3.0
+-- Drop edge pieces shorter than this (m)
+\set platform_edge_min_length_m 2.0
+-- Distance (m) from the edge to the white safety line (rail platforms
+-- without tactile paving)
+\set platform_safety_line_offset_m 0.8
+-- Distance (m) from the edge to the centre of the tactile paving strip
+\set platform_tactile_offset_rail_m 0.9
+\set platform_tactile_offset_tram_m 0.6
+
+
+-- =============================================================================
+-- 10) BUS STOPS
+-- =============================================================================
+
+-- bus_stop.sql — bus stop signs (H symbol) at the bus platforms.
+
+-- highway=bus_stop on a stop_position node (carriageway) is moved to the
+-- closest bus platform within this distance (m)
+\set bus_stop_platform_max_dist_m 25
+-- ... unless that platform already has a sign node within this distance (m)
+\set bus_stop_sign_dedup_dist_m 15
+-- A sign node without layer takes the layer of a platform within this
+-- distance (m)
+\set bus_stop_platform_snap_dist_m 5
+-- Moved signs on platform areas are set into the area: on its middle line
+-- if it is locally at most sign size * wide_factor wide,
+-- otherwise half the sign size + edge margin (m) behind the edge.
+-- Sign size (m) must match the QGIS symbol size (bus stop sign layer).
+\set bus_stop_sign_size_m 1.8
+\set bus_stop_sign_wide_factor 2.75
+\set bus_stop_sign_edge_margin_m 0.3
+-- Radius (m) around the platform edge point in which the local area width
+-- is measured (must exceed sign size * wide_factor so that wide areas are
+-- recognised as wide)
+\set bus_stop_sign_local_radius_m 8

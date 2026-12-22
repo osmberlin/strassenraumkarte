@@ -115,6 +115,61 @@ local function tometricnumber(value)
     end
 end
 
+-- Driving side is defined once in db_config.sh (DRIVING_SIDE) and exported
+-- for osm2pgsql. Missing or empty means right-hand traffic. An invalid value
+-- aborts the import. right: backward lanes sit on the left; left: swapped.
+local function traffic_directions_for_driving_side()
+    local side = os.getenv("DRIVING_SIDE")
+    if side == nil or side == '' then
+        side = 'right'
+    elseif side ~= 'right' and side ~= 'left' then
+        error("DRIVING_SIDE must be 'right' or 'left', got '" .. tostring(side) .. "'")
+    end
+    if side == 'left' then
+        return {'forward', 'backward'}
+    end
+    return {'backward', 'forward'}
+end
+
+-- Total width of a segregated path/footway/cycleway/bridleway.
+-- Same rules as highway_area_path_centerline.sql. Numbers stay in sync with
+-- params.sql path_area_segregated_* (cycle 1.5, foot 2, total 4, shares 0.375/0.625).
+local segregated_highway = {
+    path = true, footway = true, cycleway = true, bridleway = true,
+}
+
+local function segregated_total_width(tags, highway_value)
+    if not segregated_highway[highway_value] or tags.segregated ~= 'yes' then
+        return nil
+    end
+    if tags.foot == 'no' or tags.bicycle == 'no' or tags.bicycle == 'dismount' then
+        return nil
+    end
+    local cycle_w = tometricnumber(tags['cycleway:width'])
+    local foot_w = tometricnumber(tags['footway:width'])
+    local way_w = tometricnumber(tags.width)
+        or tometricnumber(tags['width:carriageway'])
+        or tometricnumber(tags.est_width)
+    local cycle_default = 1.5
+    local foot_default = 2.0
+    local total_default = 4.0
+    if cycle_w and cycle_w > 0 and foot_w and foot_w > 0 then
+        return cycle_w + foot_w
+    elseif cycle_w and cycle_w > 0 and way_w and (way_w - cycle_w) > 0 then
+        return way_w
+    elseif foot_w and foot_w > 0 and way_w and (way_w - foot_w) > 0 then
+        return way_w
+    elseif cycle_w and cycle_w > 0 then
+        return cycle_w + foot_default
+    elseif foot_w and foot_w > 0 then
+        return foot_w + cycle_default
+    elseif way_w and way_w > 0 then
+        return way_w
+    else
+        return total_default
+    end
+end
+
 -- round
 function round(value, decimals)
     local factor = 10 ^ (decimals or 0)
@@ -136,6 +191,21 @@ local function highway_is_zebra_crossing(tags)
     return (crossing and crossing:match('^zebra'))
         or (crossing_ref and crossing_ref:match('^zebra'))
         or (markings and (markings:match('^zebra') or markings:match('^ladder')))
+end
+
+-- marked crossing (same rule as road_marking_crossing.sql, plus crossing=marked/zebra/uncontrolled/
+-- traffic_signals); an explicit crossing:markings decides on its own.
+-- unmarked crossings get the normal path default width instead of the wide crossing default
+local function highway_is_marked_crossing(tags)
+    local markings = tags['crossing:markings']
+    local crossing_ref = tags.crossing_ref
+    local crossing = tags.crossing
+    if markings and markings ~= '' then
+        return markings ~= 'no' and markings ~= 'surface'
+    end
+    return (crossing_ref and crossing_ref ~= '' and crossing_ref ~= 'no' and crossing_ref ~= 'none')
+        or (crossing and (crossing == 'marked' or crossing == 'uncontrolled'
+            or crossing == 'traffic_signals' or crossing:match('^zebra')))
 end
 
 -- Apply traffic_mode defaults only when the opposite side has no explicit tag
@@ -196,6 +266,34 @@ local highway_path_without_cycleway = {
     'path', 'footway', 'bridleway', 'steps', 'corridor', 'via_ferrata'
 }
 
+-- Whole carriageway when highway=track has no width tag.
+-- grade1/grade2 are the firmer tracks. A missing tracktype keeps the tag
+-- empty and uses the grade3 width.
+local function track_default_width(tracktype)
+    if tracktype == 'grade1' or tracktype == 'grade2' then
+        return 3
+    end
+    return 2.5
+end
+
+-- Only when surface is empty. A missing tracktype is not stored; the
+-- surface default follows grade3 so the rendering matches.
+local function track_default_surface(tracktype)
+    if tracktype == nil or tracktype == '' then
+        tracktype = 'grade3'
+    end
+    if tracktype == 'grade1' then
+        return 'paved'
+    elseif tracktype == 'grade2' then
+        return 'compacted'
+    elseif tracktype == 'grade3' or tracktype == 'grade4' then
+        return 'ground'
+    elseif tracktype == 'grade5' then
+        return 'grass'
+    end
+    return nil
+end
+
 
 --------------------------------------------------------------------------------------
 -- Main function
@@ -217,9 +315,9 @@ local function get_lanes(object)
     local parking_width_diagonal_default = 4.5
     local parking_width_perpendicular_default = 5
 
-    -- driving direction
+    -- driving direction from DRIVING_SIDE (db_config.sh)
     -- right-hand traffic: {'backward', 'forward'}; left-hand traffic: {'forward', 'backward'}
-    local traffic_directions = {'backward', 'forward'}
+    local traffic_directions = traffic_directions_for_driving_side()
 
     -- prepare list to collect attributes per lane
     local lane_list = {}
@@ -777,8 +875,10 @@ local function get_lanes(object)
                         if is_footway then
                             if highway_is_zebra_crossing(object.tags) then
                                 lane_width = crossing_width_default_footway_zebra
-                            else
+                            elseif highway_is_marked_crossing(object.tags) then
                                 lane_width = crossing_width_default_footway
+                            else
+                                lane_width = path_width_default
                             end
                         elseif is_cycleway then
                             lane_width = crossing_width_default_cycleway
@@ -796,7 +896,9 @@ local function get_lanes(object)
                         -- highway=service with service=* other than alley always uses the narrower 3 m default;
                         -- motorway/motorway_link use 3.5 m (incl. construction=* remapped into highway_value)
                         lane_width_from_default = true
-                        if service_narrow_default then
+                        if highway_value == 'track' then
+                            lane_width = track_default_width(object.tags.tracktype)
+                        elseif service_narrow_default then
                             lane_width = lane_width_default
                         elseif is_in(highway_value, {'motorway', 'motorway_link'}) then
                             lane_width = lane_width_default_motorway
@@ -828,6 +930,9 @@ local function get_lanes(object)
                 -- use the highway surface tag, if no lane specific values are given
                 -- TODO: Take surface:forward/backward/left/right/middle etc. into account
                 lane_surface = object.tags.surface
+                if (lane_surface == nil or lane_surface == '') and highway_value == 'track' then
+                    lane_surface = track_default_surface(object.tags.tracktype)
+                end
             end
 
             -- turn
@@ -1102,8 +1207,55 @@ local function get_lanes(object)
         -- TODO: Update lane infos from *:lanes-Schema, that aren't mapped via *:lane-Schema
         -- – at least for the rightmost lane that can allready be found in the lane_list ist
 
+        -- Side-specific tag wins, then cycleway:both:temporary, then cycleway:temporary.
+        -- Only yes marks the markings of this cycle lane.
+        local function cycleway_side_is_temporary(side)
+            local value = object.tags["cycleway:" .. side .. ":temporary"]
+                or object.tags["cycleway:both:temporary"]
+                or object.tags["cycleway:temporary"]
+            return value == "yes"
+        end
+
+        -- Protected bike lanes are commonly tagged cycleway:<side>=track plus a separation
+        -- (flex posts, vertical panels, bollards …). They lie on the carriageway and are
+        -- drawn like a cycle lane. Tracks behind a kerb, tree row or verge stay off the
+        -- carriageway (they are not part of the lane list). Only the carriageway-side
+        -- separation counts (:left / :both / plain, relative to the cycling direction,
+        -- as for separation_left below); a kerb toward the sidewalk (:right) is normal.
+        local carriageway_separation = {
+            flex_post = true, vertical_panel = true, bollard = true, bump = true,
+            studs = true, planter = true, separation_kerb = true,
+        }
+        local raised_separation = {
+            kerb = true, tree_row = true, grass_verge = true, green_verge = true, hedge = true,
+        }
+        local function cycleway_track_on_carriageway(side)
+            if cycleway_side[side] ~= "track" then
+                return false
+            end
+            local has_carriageway_element = false
+            for _, prefix in ipairs({ "cycleway:" .. side, "cycleway:both", "cycleway" }) do
+                for _, suffix in ipairs({ ":separation", ":separation:left", ":separation:both" }) do
+                    local value = object.tags[prefix .. suffix]
+                    if value then
+                        for raw_element in string.gmatch(value, "[^;]+") do
+                            local element = raw_element:match("^%s*(.-)%s*$")
+                            if raised_separation[element] then
+                                return false
+                            end
+                            if carriageway_separation[element] then
+                                has_carriageway_element = true
+                            end
+                        end
+                    end
+                end
+            end
+            return has_carriageway_element
+        end
+
         for _, side in ipairs({ "left", "right" }) do
-            if cycleway_side[side] == "lane" or cycleway_side[side] == "crossing" then
+            local is_protected_track = cycleway_track_on_carriageway(side)
+            if cycleway_side[side] == "lane" or cycleway_side[side] == "crossing" or is_protected_track then
 
                 -- TODO: parse lane count and direction (one- or twoway lanes)
 
@@ -1167,7 +1319,7 @@ local function get_lanes(object)
                     object.tags["cycleway:marking:both"] or
                     object.tags["cycleway:marking"]
                 if not marking_left then
-                    if cycleway_lane == 'exclusive' then
+                    if cycleway_lane == 'exclusive' or is_protected_track then
                         marking_left = 'solid_line'
                     else
                         marking_left = 'dashed_line'
@@ -1263,6 +1415,11 @@ local function get_lanes(object)
                     end
                 end
 
+                local cycleway_temporary = nil
+                if cycleway_side_is_temporary(side) then
+                    cycleway_temporary = "yes"
+                end
+
                 if not cycleway_side_index[side] then
                     -- if right cycle lane isn't already processed via *:lanes schema: add it to the lane list
                     if side == "left" then
@@ -1294,6 +1451,7 @@ local function get_lanes(object)
                         buffer_right = buffer_right,
                         traffic_mode_left = traffic_mode_left,
                         traffic_mode_right = traffic_mode_right,
+                        temporary = cycleway_temporary,
                     })
                 else
                     -- if cycle lane is already processed via *:lanes schema: add cycleway:* attributes to the lane list, if they aren't explicitely mapped via *:lanes schema
@@ -1312,6 +1470,9 @@ local function get_lanes(object)
                     if not attr.buffer_right   then lane_list[cycleway_side_index[side]].buffer_right = buffer_right end
                     if not attr.traffic_mode_left   then lane_list[cycleway_side_index[side]].traffic_mode_left = traffic_mode_left end
                     if not attr.traffic_mode_right   then lane_list[cycleway_side_index[side]].traffic_mode_right = traffic_mode_right end
+                    if cycleway_temporary == "yes" then
+                        lane.temporary = "yes"
+                    end
                 end
             end
         end
@@ -1645,10 +1806,19 @@ local function get_lanes(object)
     if width_effective ~= nil then
         width_effective_source = 'mapped'
     elseif width_mapped then
+        -- Subtract only space that occupies the carriageway. Parking on_kerb,
+        -- street_side and shoulder sit fully beside it; half_on_kerb only half.
         local subtract = 0
         for _, lane in ipairs(lane_list) do
-            if lane.type == 'parking' or lane.type == 'bicycle' then
-                subtract = subtract + (lane.width or 0)
+            local w = lane.width or 0
+            if lane.type == 'bicycle' then
+                subtract = subtract + w + (lane.buffer_left or 0) + (lane.buffer_right or 0)
+            elseif lane.type == 'parking' then
+                if lane.class == 'lane' then
+                    subtract = subtract + w
+                elseif lane.class == 'half_on_kerb' then
+                    subtract = subtract + w / 2
+                end
             end
         end
         width_effective = width_mapped - subtract
@@ -1682,39 +1852,73 @@ local function get_lanes(object)
         lane.width_from_default = nil
     end
 
+    -- segregated path: one combined width (see segregated_total_width)
+    local seg_total = segregated_total_width(object.tags, highway_value)
+    if seg_total and is_standalone_path and #lane_list > 0 then
+        if #lane_list == 1 then
+            lane_list[1].width = seg_total
+        else
+            local sum = 0
+            for _, lane in ipairs(lane_list) do
+                sum = sum + (lane.width or 0)
+            end
+            if sum > 0 then
+                local factor = seg_total / sum
+                for _, lane in ipairs(lane_list) do
+                    lane.width = (lane.width or 0) * factor
+                end
+            end
+        end
+    end
+
     -- 1. iteration: calculate offset relative to centerline placement
     -- and transition distance
     -- TODO: transition differences (placement:start/end) can reach lane values that are bigger or lower than the actual lane count
     -- -> use "virtual" lanes / lane width in that case? e.g. placement:start=middle_of:-1
 
+    -- A separately mapped way is the centre of that way. buffer:* is space
+    -- beside it and must not shift the way (or its placement_offset, which
+    -- moves the rendered area). The buffer values stay on the lane so
+    -- markings can still sit left or right of the centreline.
+    -- Lanes derived from a road centreline (cycleway=* on the carriageway)
+    -- keep buffer in the offset: there the centreline is the road, and the
+    -- buffer moves the lane away from it.
+    local function offset_buffer(lane)
+        if is_standalone_path then
+            return 0, 0
+        end
+        return lane.buffer_left or 0, lane.buffer_right or 0
+    end
+
     local left_offset = 0
     local transition_offset = 0
     for i, lane in ipairs(lane_list) do
+        local buffer_left, buffer_right = offset_buffer(lane)
         -- TODO: remember neighboring buffer distance (right buffer) and ignore buffer left, to prevent that the same buffer can be added two times (use the larger buffer from both, if they aren't the same)
         if i <= placement then
-            left_offset = left_offset - lane.buffer_left - lane.width - lane.buffer_right
+            left_offset = left_offset - buffer_left - lane.width - buffer_right
         elseif i - 0.5 == placement then
-            left_offset = left_offset - lane.buffer_left - (lane.width / 2)
+            left_offset = left_offset - buffer_left - (lane.width / 2)
         end
 
         -- transition to left
         if placement_end < placement then
             if placement - i >= 0 and placement_end - i <= -1 then
                 -- full lane difference
-                transition_offset = transition_offset + lane.buffer_left + lane.width + lane.buffer_right
+                transition_offset = transition_offset + buffer_left + lane.width + buffer_right
             elseif (placement - i >= 0 and placement_end - i == -0.5) or (placement - i == -0.5 and placement_end - i <= -1) then
                 -- half lane differences
-                transition_offset = transition_offset + lane.buffer_left + (lane.width / 2)
+                transition_offset = transition_offset + buffer_left + (lane.width / 2)
             end
         end
         -- transition to right
         if placement_end > placement then
             if placement - i <= -1 and placement_end - i >= 0 then
                 -- full lane difference
-                transition_offset = transition_offset - lane.buffer_left - lane.width - lane.buffer_right
+                transition_offset = transition_offset - buffer_left - lane.width - buffer_right
             elseif (placement - i <= -1 and placement_end - i == -0.5) or (placement - i == -0.5 and placement_end - i >= 0) then
                 -- half lane differences
-                transition_offset = transition_offset - lane.buffer_left - (lane.width / 2)
+                transition_offset = transition_offset - buffer_left - (lane.width / 2)
             end
         end
     end
@@ -1726,16 +1930,17 @@ local function get_lanes(object)
     local offset_border_left = 0
     local offset_border_right = 0
     for i, lane in ipairs(lane_list) do
-        lane.offset = left_offset + width_aggr + lane.buffer_left + lane.width / 2
-        width_aggr = width_aggr + lane.buffer_left + lane.width + lane.buffer_right
+        local buffer_left, buffer_right = offset_buffer(lane)
+        lane.offset = left_offset + width_aggr + buffer_left + lane.width / 2
+        width_aggr = width_aggr + buffer_left + lane.width + buffer_right
 
         lane.transition = transition_offset
 
         if i == 1 then
-            offset_border_left = lane.offset - (lane.width / 2) - lane.buffer_left
+            offset_border_left = lane.offset - (lane.width / 2) - buffer_left
         end
         if i == #lane_list then
-            offset_border_right = lane.offset + (lane.width / 2) + lane.buffer_right
+            offset_border_right = lane.offset + (lane.width / 2) + buffer_right
         end
     end
 
@@ -1759,7 +1964,33 @@ local function get_lanes(object)
     if not width_carriageway then
         width_carriageway = width_aggr
     end
+    -- both side widths replace a mapped width; keep highway.width equal to the
+    -- segregated total even when width=* says something else
+    if seg_total then
+        width_carriageway = seg_total
+    end
 
+
+    -------------------------------------
+    -- temporary lane paint (yellow markings)
+    -- way temporary / temporary:lane_markings: every lane of this section
+    -- standalone highway=cycleway: any cycleway:*:temporary=yes
+    -- cycleway:<side>:temporary is already set on that bicycle lane above
+    -------------------------------------
+
+    local way_lane_paint_temporary = object.tags.temporary == "yes"
+        or object.tags["temporary:lane_markings"] == "yes"
+    local standalone_cycleway_temporary = is_cycleway and (
+        object.tags["cycleway:left:temporary"] == "yes"
+        or object.tags["cycleway:right:temporary"] == "yes"
+        or object.tags["cycleway:both:temporary"] == "yes"
+        or object.tags["cycleway:temporary"] == "yes"
+    )
+    if way_lane_paint_temporary or standalone_cycleway_temporary then
+        for _, lane in ipairs(lane_list) do
+            lane.temporary = "yes"
+        end
+    end
 
     -------------------------------------
     -- return lane list and parameters for determining road width and center location
@@ -1772,4 +2003,6 @@ end
 -- export function
 return {
     get_lanes = get_lanes,
+    track_default_width = track_default_width,
+    track_default_surface = track_default_surface,
 }

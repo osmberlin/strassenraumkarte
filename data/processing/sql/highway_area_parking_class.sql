@@ -1,9 +1,9 @@
--- highway_area_parking_class.sql — set class for street parking polygons
+-- highway_area_parking_class.sql — set street_class for street parking polygons
 -- from the predominant overlapping (non-parking) highway_area, or else the
 -- nearest highway centerline (road / motorway / service).
 --
 -- Target: area:highway IN ('parking', 'parking_two_wheel').
--- Import leaves class NULL; type is already lane|street_side.
+-- Import: type=parking, class=lane|street_side (from parking=* / position=*).
 --
 -- Depends on: highway_area (highway_area_merge.sql); highway (highway_preparation.sql).
 
@@ -95,11 +95,11 @@ nearest_highway AS (
         h.highway AS road_class
     FROM need_fallback n
     INNER JOIN highway h
-        ON h.type IN ('road', 'motorway', 'service')
+        ON h.type IN ('road', 'motorway', 'service', 'track')
        AND h.highway IS NOT NULL
        AND h.geom IS NOT NULL
        AND NOT ST_IsEmpty(h.geom)
-       AND n.geom && ST_Expand(
+       AND h.geom && ST_Expand(
             n.geom,
             metres(:'parking_class_highway_search_m'::double precision)
         )
@@ -110,7 +110,11 @@ nearest_highway AS (
         )
     ORDER BY
         n.parking_ctid,
-        n.geom <-> h.geom
+        n.geom <-> h.geom,
+        -- a parking area often touches two roads (distance 0): fixed choice
+        h.osm_type,
+        h.osm_id,
+        ST_AsEWKB(h.geom)
 )
 SELECT parking_ctid, road_class FROM best_overlap
 UNION ALL
@@ -120,7 +124,7 @@ CREATE INDEX _parking_class_resolved_ctid_idx
     ON _parking_class_resolved (parking_ctid);
 
 UPDATE highway_area ha
-SET class = r.road_class
+SET street_class = r.road_class
 FROM _parking_class_resolved r
 WHERE ha.ctid = r.parking_ctid;
 

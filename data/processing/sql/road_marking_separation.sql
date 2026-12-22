@@ -1,11 +1,10 @@
 -- road_marking_separation.sql — separation lines from lane separation attributes
 -- Depends on: lanes_clipped (road_marking_lanes_prepare.sql), lanes, highway,
 --             barrier_way, barrier_node (osm_import.lua)
--- Output: separation (osm_id, separation, layer, geom),
---         separation_bollard_suppressed (bollard dedup audit log),
---         separation_excluded (fully discarded bollard-only lines; subset of suppressed)
+-- Output: separation (osm_id, separation, layer, geom)
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 
 
@@ -21,7 +20,7 @@ WITH crossing_obstacles AS (
         h.width,
         h.geom
     FROM highway h
-    WHERE h.type = 'service'
+    WHERE h.type IN ('service', 'track')
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_GeometryType(h.geom) = 'ST_LineString'
@@ -137,10 +136,10 @@ with_edge_clipped AS (
         ) AS zone_geom
         FROM crossing_obstacles o
         WHERE we.layer IS NOT DISTINCT FROM o.layer
-          AND we.lane_geom && ST_Expand(o.geom, metres(o.width / 2.0 + 0.001))
+          AND o.geom && we.lane_geom
           AND (
-              ST_Crosses(we.lane_geom, o.geom)
-              OR ST_Touches(we.lane_geom, o.geom)
+              geos_safe_pred('crosses', we.lane_geom, o.geom)
+              OR geos_safe_pred('touches', we.lane_geom, o.geom)
           )
     ) cz ON cz.zone_geom IS NOT NULL
        AND NOT ST_IsEmpty(cz.zone_geom)
@@ -192,6 +191,7 @@ WHERE ef.geom IS NOT NULL
 
 CREATE INDEX _markings_raw_idx ON _markings_raw (road_marking, osm_id);
 CREATE INDEX _markings_raw_geom_idx ON _markings_raw USING GIST (geom);
+ANALYZE _markings_raw;
 
 DELETE FROM _markings_raw
 WHERE geom IS NULL
@@ -240,7 +240,8 @@ bollard_candidates AS (
     FROM all_separation s
     WHERE s.has_bollard
 ),
-way_overlap AS (
+-- MATERIALIZED: computed once; inlined, the planner re-ran both aggregates per separation line.
+way_overlap AS MATERIALIZED (
     SELECT
         bc.sep_id,
         COALESCE(SUM(ST_Length(ST_Intersection(bw.geom, bc.zone))), 0.0) AS way_len
@@ -252,7 +253,7 @@ way_overlap AS (
      AND ST_Intersects(bw.geom, bc.zone)
     GROUP BY bc.sep_id
 ),
-node_overlap AS (
+node_overlap AS MATERIALIZED (
     SELECT
         bc.sep_id,
         GREATEST(COUNT(bn.*) - 1, 0)::double precision
@@ -271,8 +272,6 @@ node_overlap AS (
 coverage AS (
     SELECT
         bc.sep_id,
-        COALESCE(wo.way_len, 0.0) AS way_len,
-        COALESCE(no.node_len, 0.0) AS node_len,
         COALESCE(wo.way_len, 0.0) + COALESCE(no.node_len, 0.0) AS explicit_len,
         bc.sep_len
             * :'separation_bollard_coverage_frac'::double precision AS threshold_len
@@ -282,7 +281,6 @@ coverage AS (
 )
 SELECT
     s.osm_id,
-    s.stroke AS separation_original,
     CASE
         WHEN s.has_bollard
          AND COALESCE(c.explicit_len, 0.0) >= c.threshold_len
@@ -297,18 +295,6 @@ SELECT
     END AS separation,
     s.layer,
     s.geom,
-    s.sep_len,
-    COALESCE(c.way_len, 0.0) AS bollard_way_len,
-    COALESCE(c.node_len, 0.0) AS bollard_node_len,
-    COALESCE(c.explicit_len, 0.0) AS bollard_explicit_len,
-    COALESCE(c.threshold_len, 0.0) AS bollard_threshold_len,
-    s.has_bollard,
-    CASE
-        WHEN s.has_bollard
-         AND COALESCE(c.explicit_len, 0.0) >= c.threshold_len
-        THEN true
-        ELSE false
-    END AS bollard_suppressed,
     CASE
         WHEN s.has_bollard
          AND COALESCE(c.explicit_len, 0.0) >= c.threshold_len
@@ -352,60 +338,10 @@ WHERE NOT a.discard
 CREATE INDEX separation_geom_idx ON separation USING GIST (geom);
 
 
-DROP TABLE IF EXISTS separation_bollard_suppressed;
-
-CREATE TABLE separation_bollard_suppressed AS
-SELECT
-    a.osm_id,
-    a.separation_original,
-    CASE
-        WHEN a.discard THEN NULL::text
-        ELSE a.separation
-    END AS separation_result,
-    CASE
-        WHEN a.discard THEN 'discarded'::text
-        ELSE 'bollard_token_removed'::text
-    END AS outcome,
-    a.layer,
-    a.sep_len,
-    a.bollard_way_len,
-    a.bollard_node_len,
-    a.bollard_explicit_len,
-    a.bollard_threshold_len,
-    a.geom::geometry(LineString) AS geom
-FROM _separation_adjusted a
-WHERE a.bollard_suppressed
-  AND a.geom IS NOT NULL
-  AND NOT ST_IsEmpty(a.geom)
-  AND ST_GeometryType(a.geom) = 'ST_LineString'
-  AND ST_NPoints(a.geom) >= 2;
-
-CREATE INDEX separation_bollard_suppressed_geom_idx
-    ON separation_bollard_suppressed USING GIST (geom);
-
-
-DROP TABLE IF EXISTS separation_excluded;
-
-CREATE TABLE separation_excluded AS
-SELECT
-    osm_id,
-    separation_original,
-    layer,
-    sep_len,
-    bollard_way_len,
-    bollard_node_len,
-    bollard_explicit_len,
-    bollard_threshold_len,
-    geom
-FROM separation_bollard_suppressed
-WHERE outcome = 'discarded';
-
-CREATE INDEX separation_excluded_geom_idx ON separation_excluded USING GIST (geom);
-
-
 -- Cleanup temporary tables
 DROP TABLE IF EXISTS _markings_raw;
 DROP TABLE IF EXISTS _markings_raw_seg;
 DROP TABLE IF EXISTS _markings_endpoints;
+DROP TABLE IF EXISTS _markings_snapped;
 DROP TABLE IF EXISTS _markings_merged;
 DROP TABLE IF EXISTS _separation_adjusted;

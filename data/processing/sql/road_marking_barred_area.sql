@@ -3,6 +3,7 @@
 -- Output: road_marking_polygon (barred_area)
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 
 
@@ -22,7 +23,7 @@ WITH crossing_obstacles AS (
         h.width,
         h.geom
     FROM highway h
-    WHERE h.type = 'service'
+    WHERE h.type IN ('service', 'track')
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_GeometryType(h.geom) = 'ST_LineString'
@@ -133,9 +134,11 @@ with_edge_clipped AS (
         FROM crossing_obstacles o
         WHERE we.layer IS NOT DISTINCT FROM o.layer
           AND we.lane_geom && ST_Expand(o.geom, metres(o.width / 2.0 + 0.001))
+          -- implied by crosses / touches; lets the planner use the index on o.geom
+          AND we.lane_geom && o.geom
           AND (
-              ST_Crosses(we.lane_geom, o.geom)
-              OR ST_Touches(we.lane_geom, o.geom)
+              geos_safe_pred('crosses', we.lane_geom, o.geom)
+              OR geos_safe_pred('touches', we.lane_geom, o.geom)
           )
     ) cz ON cz.zone_geom IS NOT NULL
        AND NOT ST_IsEmpty(cz.zone_geom)
@@ -382,7 +385,7 @@ merge_clusters AS (
         cl.merge_pattern,
         cl.layer,
         cl.cluster_id,
-        ST_UnaryUnion(ST_Collect(cl.geom)) AS union_geom
+        ST_UnaryUnion(ST_Collect(cl.geom ORDER BY cl.osm_id, ST_AsEWKB(cl.geom))) AS union_geom
     FROM _barred_area_merge_clustered cl
     INNER JOIN cluster_sizes cs
         ON cs.merge_pattern IS NOT DISTINCT FROM cl.merge_pattern

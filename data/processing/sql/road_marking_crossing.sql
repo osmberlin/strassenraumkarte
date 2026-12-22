@@ -9,6 +9,7 @@
 -- Parameters: processing/sql/params/params.sql
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 \i 'processing/sql/helper/line_offset.sql'
 
 
@@ -67,6 +68,16 @@ CREATE INDEX crossing_filtered_geom_idx
     ON crossing_filtered USING GIST (geom);
 CREATE INDEX crossing_filtered_osm_id_idx
     ON crossing_filtered (osm_id);
+ANALYZE crossing_filtered;
+
+DROP TABLE IF EXISTS _crossing_surface_ids;
+CREATE TEMP TABLE _crossing_surface_ids AS
+SELECT osm_id
+FROM crossing
+WHERE "crossing:markings" = 'surface';
+
+CREATE INDEX _crossing_surface_ids_idx ON _crossing_surface_ids (osm_id);
+ANALYZE _crossing_surface_ids;
 
 
 ----------------------------------------------------------------------
@@ -636,9 +647,8 @@ SELECT
         )
         AND NOT EXISTS (
             SELECT 1
-            FROM crossing c
-            WHERE c.osm_id = sm.crossing_id
-              AND c."crossing:markings" = 'surface'
+            FROM _crossing_surface_ids s
+            WHERE s.osm_id = sm.crossing_id
         )
         THEN 'edge'::text
         ELSE NULL::text
@@ -664,8 +674,11 @@ SELECT
     EXISTS (
         SELECT 1
         FROM crossing_filtered c
-        WHERE ST_Intersects(c.geom, ST_StartPoint(sm.geom))
-           OR ST_Intersects(c.geom, ST_EndPoint(sm.geom))
+        WHERE c.geom && sm.geom
+          AND (
+              ST_Intersects(c.geom, ST_StartPoint(sm.geom))
+              OR ST_Intersects(c.geom, ST_EndPoint(sm.geom))
+          )
     ) AS has_node_touch
 FROM segments_marked sm;
 
@@ -673,6 +686,7 @@ CREATE INDEX crossing_merge_segments_geom_idx
     ON crossing_merge_segments USING GIST (geom);
 CREATE INDEX crossing_merge_segments_seg_id_idx
     ON crossing_merge_segments (seg_id);
+ANALYZE crossing_merge_segments;
 
 DROP TABLE IF EXISTS crossing_centerlines_merged;
 CREATE TABLE crossing_centerlines_merged AS
@@ -684,21 +698,49 @@ merge_pairs AS (
     FROM crossing_merge_segments a
     INNER JOIN crossing_merge_segments b
         ON a.seg_id < b.seg_id
+       -- shared endpoint implies overlapping bboxes; lets the GIST index drive the self-join
+       AND a.geom && b.geom
        AND a.layer IS NOT DISTINCT FROM b.layer
        AND a.merge_marking_kind IS NOT DISTINCT FROM b.merge_marking_kind
        AND a.merge_stroke IS NOT DISTINCT FROM b.merge_stroke
        AND a.merge_marking_type IS NOT DISTINCT FROM b.merge_marking_type
        AND a.eff_buffer_marking IS NOT DISTINCT FROM b.eff_buffer_marking
        AND a.is_temporary IS NOT DISTINCT FROM b.is_temporary
-       AND LEAST(
-               ABS(a.line_azimuth - b.line_azimuth),
-               pi() - ABS(a.line_azimuth - b.line_azimuth)
-           ) <= RADIANS(:'crossing_merge_angle_tolerance'::double precision)
+       -- Merge only if b continues a at the shared endpoint (no hairpin / U-turn):
+       -- head-to-tail joins need the same direction, head-to-head / tail-to-tail joins
+       -- the opposite one. ACOS(COS(Δ)) = circular azimuth difference in [0, π].
+       -- Collinear overlaps (e.g. the same way emitted once per crossing node) still
+       -- merge on axis parallelism alone, so ST_UnaryUnion deduplicates them.
        AND (
-           ST_Equals(ST_StartPoint(a.geom), ST_StartPoint(b.geom))
-        OR ST_Equals(ST_StartPoint(a.geom), ST_EndPoint(b.geom))
-        OR ST_Equals(ST_EndPoint(a.geom), ST_StartPoint(b.geom))
-        OR ST_Equals(ST_EndPoint(a.geom), ST_EndPoint(b.geom))
+           (
+               geos_safe_relate(a.geom, b.geom, '1********')
+               AND (
+                   ST_Equals(ST_StartPoint(a.geom), ST_StartPoint(b.geom))
+                OR ST_Equals(ST_StartPoint(a.geom), ST_EndPoint(b.geom))
+                OR ST_Equals(ST_EndPoint(a.geom), ST_StartPoint(b.geom))
+                OR ST_Equals(ST_EndPoint(a.geom), ST_EndPoint(b.geom))
+               )
+               AND LEAST(
+                       ACOS(COS(a.line_azimuth - b.line_azimuth)),
+                       ACOS(-COS(a.line_azimuth - b.line_azimuth))
+                   ) <= RADIANS(:'crossing_merge_angle_tolerance'::double precision)
+           )
+        OR (
+               (
+                   ST_Equals(ST_EndPoint(a.geom), ST_StartPoint(b.geom))
+                OR ST_Equals(ST_StartPoint(a.geom), ST_EndPoint(b.geom))
+               )
+               AND ACOS(COS(a.line_azimuth - b.line_azimuth))
+                   <= RADIANS(:'crossing_merge_angle_tolerance'::double precision)
+           )
+        OR (
+               (
+                   ST_Equals(ST_StartPoint(a.geom), ST_StartPoint(b.geom))
+                OR ST_Equals(ST_EndPoint(a.geom), ST_EndPoint(b.geom))
+               )
+               AND ACOS(-COS(a.line_azimuth - b.line_azimuth))
+                   <= RADIANS(:'crossing_merge_angle_tolerance'::double precision)
+           )
        )
 ),
 merge_edges AS (
@@ -769,7 +811,8 @@ attr_winners AS (
 merged_geom AS (
     SELECT
         cluster_id,
-        ST_LineMerge(ST_UnaryUnion(ST_Collect(geom))) AS geom
+        ST_LineMerge(ST_UnaryUnion(ST_Collect(geom))) AS geom,
+        bool_or(is_temporary) AS is_temporary
     FROM cluster_members
     GROUP BY cluster_id
 )
@@ -789,11 +832,9 @@ SELECT
     aw.eff_class,
     aw.eff_buffer_marking,
     aw.source_highway,
-    (
-        SELECT bool_or(cm.is_temporary)
-        FROM cluster_members cm
-        WHERE cm.cluster_id = aw.cluster_id
-    ) AS is_temporary
+    -- aggregated in merged_geom (a correlated scalar subquery on the CTE
+    -- would rescan cluster_members per cluster: quadratic on large extents)
+    mg.is_temporary
 FROM attr_winners aw
 INNER JOIN merged_geom mg
   ON mg.cluster_id = aw.cluster_id
@@ -1034,9 +1075,8 @@ SELECT
         )
         AND NOT EXISTS (
             SELECT 1
-            FROM crossing c
-            WHERE c.osm_id = ccm.crossing_id
-              AND c."crossing:markings" = 'surface'
+            FROM _crossing_surface_ids s
+            WHERE s.osm_id = ccm.crossing_id
         )
         THEN 'edge'::text
         ELSE NULL::text
@@ -1387,7 +1427,6 @@ DROP TABLE IF EXISTS _crossing_stripe_polygons;
 --       Asymmetric clip: bicycle crossing_edge at all foreign zones; footway/path only at non-bicycle zones.
 ----------------------------------------------------------------------
 
-DROP TABLE IF EXISTS _clip_zones_diff;
 DROP TABLE IF EXISTS crossing_clip_zones_by_crossing;
 DROP TABLE IF EXISTS crossing_clip_zones;
 
@@ -1682,53 +1721,16 @@ WHERE ST_Contains(f.geom, f.anchor_geom)
         )
   );
 
-CREATE TABLE _clip_zones_diff AS
-SELECT
-    f.crossing_id,
-    f.osm_id,
-    f.layer,
-    f.crossing_type,
-    f.anchor_geom,
-    f.geom,
-    ST_Area(f.geom) AS area
-FROM _crossing_clip_zone_fragments f
-WHERE NOT EXISTS (
-    SELECT 1
-    FROM crossing_filtered cf
-    WHERE ST_Contains(f.geom, cf.geom)
-      AND (
-          cf.osm_id = f.crossing_id
-          OR EXISTS (
-              SELECT 1
-              FROM highway h
-              WHERE h.osm_id = f.osm_id
-                AND h.type = 'path'
-                AND ST_Intersects(h.geom, cf.geom)
-          )
-      )
-);
-
 DROP TABLE IF EXISTS _crossing_clip_zone_fragments;
 
 CREATE INDEX crossing_clip_zones_by_crossing_geom_idx
     ON crossing_clip_zones_by_crossing USING GIST (geom);
 CREATE INDEX crossing_clip_zones_by_crossing_osm_id_idx
     ON crossing_clip_zones_by_crossing (osm_id);
+ANALYZE crossing_clip_zones_by_crossing;
 
-CREATE INDEX _clip_zones_diff_geom_idx
-    ON _clip_zones_diff USING GIST (geom);
-CREATE INDEX _clip_zones_diff_osm_id_idx
-    ON _clip_zones_diff (osm_id);
-
-CREATE TABLE crossing_clip_zones AS
-SELECT
-    layer,
-    ST_Union(geom) AS geom
-FROM crossing_clip_zones_by_crossing
-GROUP BY layer;
-
-CREATE INDEX crossing_clip_zones_geom_idx
-    ON crossing_clip_zones USING GIST (geom);
+-- Per-candidate union of intersecting zones (see LATERAL below). A single
+-- city-wide ST_Union per layer made every ST_Difference O(zones × rows).
 
 
 ----------------------------------------------------------------------
@@ -1753,13 +1755,17 @@ WITH candidates AS (
 affected AS (
     SELECT
         c.*,
-        z.geom AS zone_geom
+        zz.zone_geom
     FROM candidates c
-    INNER JOIN crossing_clip_zones z
-        ON c.layer IS NOT DISTINCT FROM z.layer
-       AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
-    WHERE NOT (c.source = 'crossing_way' AND c.road_marking = 'crossing_edge')
+    CROSS JOIN LATERAL (
+        SELECT ST_Union(z.geom) AS zone_geom
+        FROM crossing_clip_zones_by_crossing z
+        WHERE z.layer IS NOT DISTINCT FROM c.layer
+          AND z.geom && c.geom
+          AND geos_safe_pred('intersects', z.geom, c.geom)
+    ) zz
+    WHERE zz.zone_geom IS NOT NULL
+      AND NOT (c.source = 'crossing_way' AND c.road_marking = 'crossing_edge')
 
     UNION ALL
 
@@ -1771,7 +1777,7 @@ affected AS (
             WHERE z.layer IS NOT DISTINCT FROM c.layer
               AND z.osm_id IS DISTINCT FROM c.osm_id
               AND c.geom && z.geom
-              AND ST_Intersects(c.geom, z.geom)
+              AND geos_safe_pred('intersects', c.geom, z.geom)
               AND (
                   c.type = 'bicycle'
                   OR z.crossing_type IS DISTINCT FROM 'bicycle'
@@ -1801,7 +1807,7 @@ SELECT
     (dp.geom)::geometry(LineString) AS geom,
     a.ctid AS orig_ctid
 FROM affected a
-CROSS JOIN LATERAL ST_Dump(ST_Difference(a.geom, a.zone_geom)) AS dp
+CROSS JOIN LATERAL ST_Dump(geos_safe_difference(a.geom, a.zone_geom)) AS dp
 WHERE a.zone_geom IS NOT NULL
   AND NOT ST_IsEmpty(a.zone_geom)
   AND (dp.geom) IS NOT NULL
@@ -1817,15 +1823,18 @@ USING (
     UNION
     SELECT c.ctid
     FROM road_marking_way c
-    INNER JOIN crossing_clip_zones z
-        ON c.layer IS NOT DISTINCT FROM z.layer
-       AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
     WHERE c.source NOT LIKE 'osm_feature%'
       AND c.source NOT LIKE 'road_marking_restriction%'
       AND c.road_marking IS DISTINCT FROM 'stop_line'
       AND c.road_marking IS DISTINCT FROM 'surface_colour'
       AND NOT (c.source = 'crossing_way' AND c.road_marking = 'crossing_edge')
+      AND EXISTS (
+          SELECT 1
+          FROM crossing_clip_zones_by_crossing z
+          WHERE z.layer IS NOT DISTINCT FROM c.layer
+            AND z.geom && c.geom
+            AND geos_safe_pred('intersects', c.geom, z.geom)
+      )
       AND NOT EXISTS (
           SELECT 1
           FROM _crossing_rmw_clip_parts p
@@ -1838,7 +1847,7 @@ USING (
         ON c.layer IS NOT DISTINCT FROM z.layer
        AND z.osm_id IS DISTINCT FROM c.osm_id
        AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
+       AND geos_safe_pred('intersects', c.geom, z.geom)
     WHERE c.source = 'crossing_way'
       AND c.road_marking = 'crossing_edge'
       AND (
@@ -1911,12 +1920,16 @@ WITH candidates_barred AS (
 affected_barred AS (
     SELECT
         c.*,
-        z.geom AS zone_geom
+        zz.zone_geom
     FROM candidates_barred c
-    INNER JOIN crossing_clip_zones z
-        ON c.layer IS NOT DISTINCT FROM z.layer
-       AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
+    CROSS JOIN LATERAL (
+        SELECT ST_Union(z.geom) AS zone_geom
+        FROM crossing_clip_zones_by_crossing z
+        WHERE z.layer IS NOT DISTINCT FROM c.layer
+          AND z.geom && c.geom
+          AND geos_safe_pred('intersects', z.geom, c.geom)
+    ) zz
+    WHERE zz.zone_geom IS NOT NULL
 ),
 candidates_surface AS (
     SELECT r.ctid, r.*
@@ -1932,7 +1945,7 @@ affected_surface AS (
             WHERE z.layer IS NOT DISTINCT FROM c.layer
               AND z.osm_id IS DISTINCT FROM c.osm_id
               AND c.geom && z.geom
-              AND ST_Intersects(c.geom, z.geom)
+              AND geos_safe_pred('intersects', c.geom, z.geom)
         ) AS zone_geom
     FROM candidates_surface c
 ),
@@ -1961,7 +1974,7 @@ SELECT
     (dp.geom)::geometry(Polygon) AS geom,
     a.ctid AS orig_ctid
 FROM affected a
-CROSS JOIN LATERAL ST_Dump(ST_Difference(a.geom, a.zone_geom)) AS dp
+CROSS JOIN LATERAL ST_Dump(geos_safe_difference(a.geom, a.zone_geom)) AS dp
 WHERE a.zone_geom IS NOT NULL
   AND NOT ST_IsEmpty(a.zone_geom)
   AND (dp.geom) IS NOT NULL
@@ -1976,12 +1989,15 @@ USING (
     UNION
     SELECT c.ctid
     FROM road_marking_polygon c
-    INNER JOIN crossing_clip_zones z
-        ON c.layer IS NOT DISTINCT FROM z.layer
-       AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
     WHERE c.source = 'highway_attributes'
       AND c.road_marking = 'barred_area'
+      AND EXISTS (
+          SELECT 1
+          FROM crossing_clip_zones_by_crossing z
+          WHERE z.layer IS NOT DISTINCT FROM c.layer
+            AND z.geom && c.geom
+            AND geos_safe_pred('intersects', c.geom, z.geom)
+      )
       AND NOT EXISTS (
           SELECT 1
           FROM _crossing_rmp_clip_parts p
@@ -1991,10 +2007,10 @@ USING (
     SELECT c.ctid
     FROM road_marking_polygon c
     INNER JOIN crossing_clip_zones_by_crossing z
-        ON c.layer IS NOT DISTINCT FROM c.layer
+        ON c.layer IS NOT DISTINCT FROM z.layer
        AND z.osm_id IS DISTINCT FROM c.osm_id
        AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
+       AND geos_safe_pred('intersects', c.geom, z.geom)
     WHERE c.road_marking = 'surface_colour'
       AND NOT EXISTS (
           SELECT 1
@@ -2058,12 +2074,16 @@ WITH affected AS (
         s.separation,
         s.layer,
         s.geom,
-        z.geom AS zone_geom
+        zz.zone_geom
     FROM separation s
-    INNER JOIN crossing_clip_zones z
-        ON s.layer IS NOT DISTINCT FROM z.layer
-       AND s.geom && z.geom
-       AND ST_Intersects(s.geom, z.geom)
+    CROSS JOIN LATERAL (
+        SELECT ST_Union(z.geom) AS zone_geom
+        FROM crossing_clip_zones_by_crossing z
+        WHERE z.layer IS NOT DISTINCT FROM s.layer
+          AND z.geom && s.geom
+          AND geos_safe_pred('intersects', z.geom, s.geom)
+    ) zz
+    WHERE zz.zone_geom IS NOT NULL
 )
 SELECT
     a.osm_id,
@@ -2072,7 +2092,7 @@ SELECT
     (dp.geom)::geometry(LineString) AS geom,
     a.ctid AS orig_ctid
 FROM affected a
-CROSS JOIN LATERAL ST_Dump(ST_Difference(a.geom, a.zone_geom)) AS dp
+CROSS JOIN LATERAL ST_Dump(geos_safe_difference(a.geom, a.zone_geom)) AS dp
 WHERE a.zone_geom IS NOT NULL
   AND NOT ST_IsEmpty(a.zone_geom)
   AND (dp.geom) IS NOT NULL
@@ -2088,11 +2108,14 @@ USING (
     UNION
     SELECT s2.ctid
     FROM separation s2
-    INNER JOIN crossing_clip_zones z
-        ON s2.layer IS NOT DISTINCT FROM z.layer
-       AND s2.geom && z.geom
-       AND ST_Intersects(s2.geom, z.geom)
-    WHERE NOT EXISTS (
+    WHERE EXISTS (
+        SELECT 1
+        FROM crossing_clip_zones_by_crossing z
+        WHERE z.layer IS NOT DISTINCT FROM s2.layer
+          AND z.geom && s2.geom
+          AND geos_safe_pred('intersects', s2.geom, z.geom)
+    )
+      AND NOT EXISTS (
         SELECT 1
         FROM _crossing_separation_clip_parts p
         WHERE p.orig_ctid = s2.ctid
@@ -2165,8 +2188,9 @@ DELETE FROM road_marking_node n
 WHERE n.source NOT LIKE 'osm_feature%'
   AND EXISTS (
       SELECT 1
-      FROM crossing_clip_zones z
+      FROM crossing_clip_zones_by_crossing z
       WHERE n.layer IS NOT DISTINCT FROM z.layer
+        AND z.geom && n.geom
         AND ST_Intersects(n.geom, z.geom)
   );
 
@@ -2253,7 +2277,7 @@ affected AS (
             WHERE z.layer IS NOT DISTINCT FROM c.layer
               AND z.osm_id IS DISTINCT FROM c.osm_id
               AND c.geom && z.geom
-              AND ST_Intersects(c.geom, z.geom)
+              AND geos_safe_pred('intersects', c.geom, z.geom)
               AND (
                   c.type = 'bicycle'
                   OR z.crossing_type IS DISTINCT FROM 'bicycle'
@@ -2281,7 +2305,7 @@ SELECT
     (dp.geom)::geometry(LineString) AS geom,
     a.ctid AS orig_ctid
 FROM affected a
-CROSS JOIN LATERAL ST_Dump(ST_Difference(a.geom, a.zone_geom)) AS dp
+CROSS JOIN LATERAL ST_Dump(geos_safe_difference(a.geom, a.zone_geom)) AS dp
 WHERE a.zone_geom IS NOT NULL
   AND NOT ST_IsEmpty(a.zone_geom)
   AND (dp.geom) IS NOT NULL
@@ -2300,7 +2324,7 @@ USING (
         ON c.layer IS NOT DISTINCT FROM z.layer
        AND z.osm_id IS DISTINCT FROM c.osm_id
        AND c.geom && z.geom
-       AND ST_Intersects(c.geom, z.geom)
+       AND geos_safe_pred('intersects', c.geom, z.geom)
     WHERE c.source = 'crossing_way'
       AND c.road_marking = 'crossing_edge'
       AND (
@@ -2361,10 +2385,9 @@ DROP TABLE IF EXISTS _crossing_way_rmw_clip_parts;
 -- §9) Cleanup intermediate tables
 ----------------------------------------------------------------------
 
--- DROP TABLE IF EXISTS crossing_marking_lines_clipped;
--- DROP TABLE IF EXISTS crossing_marking_lines_pre_clip;
--- DROP TABLE IF EXISTS crossing_clip_zones_by_crossing;
--- DROP TABLE IF EXISTS crossing_clip_zones;
+DROP TABLE IF EXISTS crossing_marking_lines_clipped;
+DROP TABLE IF EXISTS crossing_marking_lines_pre_clip;
+DROP TABLE IF EXISTS crossing_clip_zones_by_crossing;
 DROP TABLE IF EXISTS crossing_centerlines_typed;
 DROP TABLE IF EXISTS crossing_centerlines_marked;
 DROP TABLE IF EXISTS crossing_centerlines_extended;

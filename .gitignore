@@ -1,11 +1,13 @@
 # Generated artefacts
 data/osm/*.osm.pbf
 data/osm/*.pbf
+data/osm/.geofabrik-index.json
 data/parking/**
 !data/parking/.gitkeep
 render/tiles/**
 !render/tiles/.gitkeep
-!render/tiles/preview.html
+render/exports/*
+!render/exports/.gitkeep
 logs/*
 !logs/.gitkeep
 
@@ -20,11 +22,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# QGIS backups / working copies
+# QGIS backups
 *.qgz.bak*
 style/*.qgz.bak*
 *.bak
-style/.*_work/
 
 # Local backups / editor
 backup/
@@ -37,6 +38,7 @@ backup/
 
 # Local / env
 data/.venv/
+# Credentials
 .pgpass
 docker/.env
 
@@ -82,6 +84,7 @@ style/generated/**
 !style/generated/style-inventory.md
 !style/generated/expression-surface.json
 !style/generated/style-ir.json
+data/.env
 
 # Local notes / legacy
 TODO.txt
@@ -111,3 +114,7 @@ vector/compare-output/**
 docs/design-research/*/references/web/
 docs/design-research/*/references/user/
 .venv-design/
+# Update pipeline (update/): credentials, state and tiles waiting for upload
+update/.env
+update/state/
+render/update_tiles/**

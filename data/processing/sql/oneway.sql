@@ -21,6 +21,7 @@
 -- Parameters: processing/sql/params/params.sql
 
 \i 'processing/sql/params/params.sql'
+\i 'processing/sql/helper/geos_safe.sql'
 
 BEGIN;
 
@@ -251,8 +252,8 @@ WHERE source = 'osm_feature'
   AND geom IS NOT NULL
   AND NOT ST_IsEmpty(geom)
   AND (
-        (type = 'junction' AND class IS NULL)
-     OR (type = 'crossing' AND class IN ('traffic_signals', 'marked', 'zebra'))
+        (role = 'junction' AND subclass IS NULL)
+     OR (role = 'crossing' AND subclass IN ('traffic_signals', 'marked', 'zebra'))
   );
 
 CREATE INDEX _ow_area_junc_geom_idx ON _ow_area_junc USING GIST (geom);
@@ -470,7 +471,7 @@ area_diff AS (
         WHERE d.diff_geom IS NOT NULL
           AND NOT ST_IsEmpty(d.diff_geom)
           AND d.diff_geom && a.geom
-          AND ST_Intersects(d.diff_geom, a.geom)
+          AND geos_safe_pred('intersects', d.diff_geom, a.geom)
           AND COALESCE(d.layer, 0) = a.layer
     ) areas ON true
 )

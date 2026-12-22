@@ -1,0 +1,39 @@
+{
+  "out_dir": "../docs/examples",
+  "defaults": {
+    "width": 1108,
+    "height": 878,
+    "quality": 90,
+    "dpi": 300
+  },
+  "snapshots": [
+    {
+      "id": "example01",
+      "file": "example01.jpg",
+      "title": "Werbellinstraße / Morusstraße (Rollbergviertel)",
+      "center": [52.477563, 13.433645],
+      "zoom": 18
+    },
+    {
+      "id": "example02",
+      "file": "example02.jpg",
+      "title": "Hermannstraße / Werbellinstraße / Herrfurthstraße",
+      "center": [52.477551, 13.42621],
+      "zoom": 20
+    },
+    {
+      "id": "example03",
+      "file": "example03.jpg",
+      "title": "Spree mit Insel der Jugend und Treptower Park",
+      "center": [52.487791, 13.48134],
+      "zoom": 17
+    },
+    {
+      "id": "example04",
+      "file": "example04.jpg",
+      "title": "S-Bahnhof Sonnenallee / Saalestraße",
+      "center": [52.472985, 13.455559],
+      "zoom": 18
+    }
+  ]
+}

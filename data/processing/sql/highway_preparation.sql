@@ -14,11 +14,13 @@ ALTER TABLE highway ADD COLUMN IF NOT EXISTS crossing_ref text;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS width_mapped real;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS "width:effective" real;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS "width:effective_source" text;
+ALTER TABLE highway ADD COLUMN IF NOT EXISTS "bridge:name" text;
 
 -- Only road and motorway lines participate in junction logic
 CREATE TEMP TABLE _road_lines AS
 SELECT
-    row_number() OVER () AS line_id,
+    -- stable ids (osm id + geometry): later steps use them as tie-breaks
+    row_number() OVER (ORDER BY osm_type, osm_id, ST_AsEWKB(geom)) AS line_id,
     osm_type,
     osm_id,
     highway,
@@ -37,8 +39,9 @@ SELECT
     placement_offset,
     left_offset,
     transition,
-    "lane_markings:temporary",
+    temporary,
     bridge,
+    "bridge:name",
     tunnel,
     construction,
     is_sidepath,
@@ -79,6 +82,10 @@ SELECT DISTINCT
     osm_id,
     pt
 FROM _vertices;
+
+-- Index for the correlated EXISTS lookup below (without it the check is
+-- a full scan of _endpoints per support point: quadratic on large extents)
+CREATE INDEX _endpoints_line_id_idx ON _endpoints (line_id);
 
 ANALYZE _endpoints;
 ANALYZE _line_points;
@@ -176,8 +183,9 @@ SELECT
     r.placement_offset,
     r.left_offset,
     r.transition,
-    r."lane_markings:temporary",
+    r.temporary,
     r.bridge,
+    r."bridge:name",
     r.tunnel,
     r.construction,
     r.is_sidepath,
@@ -214,8 +222,9 @@ SELECT
     r.placement_offset,
     r.left_offset,
     r.transition,
-    r."lane_markings:temporary",
+    r.temporary,
     r.bridge,
+    r."bridge:name",
     r.tunnel,
     r.construction,
     r.is_sidepath,
@@ -239,7 +248,7 @@ ANALYZE _road_split;
 -- Step 5: all segments (split roads + unchanged other types) with segment_id
 CREATE TEMP TABLE _segments AS
 SELECT
-    row_number() OVER () AS segment_id,
+    row_number() OVER (ORDER BY osm_type, osm_id, ST_AsEWKB(seg_geom)) AS segment_id,
     seg_geom,
     osm_type,
     osm_id,
@@ -259,8 +268,9 @@ SELECT
     placement_offset,
     left_offset,
     transition,
-    "lane_markings:temporary",
+    temporary,
     bridge,
+    "bridge:name",
     tunnel,
     construction,
     is_sidepath,
@@ -293,8 +303,9 @@ FROM (
         placement_offset,
         left_offset,
         transition,
-        "lane_markings:temporary",
+        temporary,
         bridge,
+        "bridge:name",
         tunnel,
         construction,
         is_sidepath,
@@ -330,8 +341,9 @@ FROM (
         h.placement_offset,
         h.left_offset,
         h.transition,
-        h."lane_markings:temporary",
+        h.temporary,
         h.bridge,
+        h."bridge:name",
         h.tunnel,
         h.construction,
         h.is_sidepath,
@@ -528,8 +540,9 @@ SELECT
     s.placement_offset,
     s.left_offset,
     s.transition,
-    s."lane_markings:temporary",
+    s.temporary,
     s.bridge,
+    s."bridge:name",
     s.tunnel,
     s.construction,
     s.is_sidepath,

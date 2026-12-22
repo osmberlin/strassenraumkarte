@@ -9,6 +9,8 @@
 -- 3) bridges and tunnels are cut out,
 -- 4) and finally the lines with the largest overlap with the labeling target are selected.
 
+\i 'processing/sql/helper/geos_safe.sql'
+
 DROP TABLE IF EXISTS label_waterway;
 CREATE TABLE label_waterway AS
 
@@ -53,7 +55,7 @@ labeling_baseline_1a AS (
     SELECT
         waterway.name,
         waterway.waterway,
-        (ST_Dump(ST_Split(ST_LineMerge(ST_Multi(ST_Union(waterway.geom)), TRUE), water_body_blade.geom))).geom AS geom
+        (ST_Dump(geos_safe_split(ST_LineMerge(ST_Multi(ST_Union(waterway.geom)), TRUE), water_body_blade.geom))).geom AS geom
     FROM
         waterway, water_body_blade
     WHERE
@@ -108,12 +110,12 @@ target_line_segments AS (
         SELECT geom, ST_Length(geom) len, metres(1200) sublen FROM labeling_baseline_1b
         ) AS d
     CROSS JOIN LATERAL (
-        SELECT i, (sublen * i) / len AS startfrac,
-                (sublen * (i + 1)) / len AS endfrac
+        SELECT i, (sublen * i) / NULLIF(len, 0) AS startfrac,
+                (sublen * (i + 1)) / NULLIF(len, 0) AS endfrac
         FROM generate_series(0, floor( len / sublen )::INTEGER ) AS t(i)
         -- skip last i if line length is exact multiple of sublen
         WHERE
-            (sublen * i) / len <> 1.0
+            (sublen * i) / NULLIF(len, 0) <> 1.0
             AND len > 0
         ) AS d2
 ),
@@ -193,7 +195,7 @@ labeling_baseline_3b AS (
         (ST_Dump(
             CASE
                 WHEN bridge_blades.geom IS NULL THEN ST_LineMerge(baseline.geom)
-                ELSE ST_Split(ST_LineMerge(baseline.geom), bridge_blades.geom)
+                ELSE geos_safe_split(ST_LineMerge(baseline.geom), bridge_blades.geom)
             END
         )).geom AS geom
     FROM

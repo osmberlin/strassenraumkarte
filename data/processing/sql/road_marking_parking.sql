@@ -394,7 +394,7 @@ DROP TABLE IF EXISTS _parking_symbol_roads;
 CREATE TEMP TABLE _parking_symbol_roads AS
 SELECT geom
 FROM highway_transformed
-WHERE type IN ('road', 'motorway', 'service')
+WHERE type IN ('road', 'motorway', 'service', 'track')
   AND geom IS NOT NULL
   AND NOT ST_IsEmpty(geom)
   AND ST_Length(geom) > metres(0.5);
@@ -409,7 +409,7 @@ SELECT
     geom,
     direction
 FROM lanes
-WHERE type IN ('road', 'motorway', 'service')
+WHERE type IN ('road', 'motorway', 'service', 'track')
   AND geom IS NOT NULL
   AND NOT ST_IsEmpty(geom)
   AND ST_Length(geom) > metres(0.5);

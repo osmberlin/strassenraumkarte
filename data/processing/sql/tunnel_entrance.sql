@@ -282,7 +282,9 @@ END $$;
 CREATE INDEX _te_osm_verts_pt_idx ON _te_osm_verts USING GIST (pt);
 ANALYZE _te_osm_verts;
 
-CREATE TEMP TABLE _te_portals AS
+-- Stage 1: drop ends that still sit inside a tunnel (or lack a path
+-- surface neighbour) before the expensive surface-azimuth laterals.
+CREATE TEMP TABLE _te_portal_base AS
 SELECT
     t.segment_id,
     t.osm_type,
@@ -292,12 +294,14 @@ SELECT
     t.tunnel,
     t.which_end,
     t.pt,
+    t.osm_pt,
     t.outward,
     t.width,
     t.placement_offset,
-    COALESCE(surf.layer, 0) AS layer,
-    surf.width AS surface_width,
-    COALESCE(so_r.surface_outward, so_h.surface_outward) AS surface_outward
+    surf.ok AS surf_ok,
+    surf.layer AS surf_layer,
+    surf.width AS surf_width,
+    surf.segment_id AS surf_segment_id
 FROM _te_ends t
 LEFT JOIN LATERAL (
     SELECT true AS has_tunnel_neighbor
@@ -322,6 +326,33 @@ LEFT JOIN LATERAL (
     ORDER BY v.width DESC NULLS LAST
     LIMIT 1
 ) surf ON true
+WHERE t.is_tunnel
+  AND COALESCE(nbr.has_tunnel_neighbor, false) IS NOT TRUE
+  AND (
+      t.type IS DISTINCT FROM 'path'
+      OR surf.ok
+  );
+
+CREATE INDEX _te_portal_base_pt_idx ON _te_portal_base USING GIST (pt);
+ANALYZE _te_portal_base;
+
+CREATE TEMP TABLE _te_portals AS
+SELECT
+    t.segment_id,
+    t.osm_type,
+    t.osm_id,
+    t.highway,
+    t.type,
+    t.tunnel,
+    t.which_end,
+    t.pt,
+    t.outward,
+    t.width,
+    t.placement_offset,
+    COALESCE(t.surf_layer, 0) AS layer,
+    t.surf_width AS surface_width,
+    COALESCE(so_r.surface_outward, so_h.surface_outward) AS surface_outward
+FROM _te_portal_base t
 LEFT JOIN LATERAL (
     -- First surface-highway segment leaving the portal vertex.
     -- Endpoint → only one candidate; interior T → pick the heading
@@ -356,8 +387,8 @@ LEFT JOIN LATERAL (
         LIMIT 1
     ) az ON true
     WHERE t.type IS DISTINCT FROM 'railway'
-      AND surf.segment_id IS NOT NULL
-      AND h.segment_id = surf.segment_id
+      AND t.surf_segment_id IS NOT NULL
+      AND h.segment_id = t.surf_segment_id
       AND h.geom IS NOT NULL
       AND NOT ST_IsEmpty(h.geom)
       AND ST_NPoints(h.geom) >= 2
@@ -394,6 +425,9 @@ LEFT JOIN LATERAL (
         LIMIT 1
     ) az ON true
     WHERE t.type = 'railway'
+      -- index pre-filter: a way sharing the portal vertex contains it
+      AND r.geom && t.osm_pt
+      AND ST_Intersects(r.geom, t.osm_pt)
       AND r.osm_id IS DISTINCT FROM t.osm_id
       AND (r.tunnel IS NULL OR r.tunnel IN ('no', 'none', 'building_passage'))
       AND r.geom IS NOT NULL
@@ -403,19 +437,8 @@ LEFT JOIN LATERAL (
         (sin(az.az) * sin(t.outward) + cos(az.az) * cos(t.outward)) DESC
     LIMIT 1
 ) so_r ON true
-WHERE t.is_tunnel
-  AND COALESCE(nbr.has_tunnel_neighbor, false) IS NOT TRUE
-  -- path mouths only where a surface way (not indoor — those are not
-  -- imported) leads in at layer 0 / untagged
-  AND (
-      t.type IS DISTINCT FROM 'path'
-      OR surf.ok
-  )
-  -- railway mouths only where an untunnelled track shares the vertex
-  AND (
-      t.type IS DISTINCT FROM 'railway'
-      OR so_r.surface_outward IS NOT NULL
-  );
+WHERE t.type IS DISTINCT FROM 'railway'
+   OR so_r.surface_outward IS NOT NULL;
 
 CREATE INDEX _te_portals_pt_idx ON _te_portals USING GIST (pt);
 ANALYZE _te_portals;
@@ -611,6 +634,7 @@ SELECT
     CASE g.type
         WHEN 'path' THEN 'path'
         WHEN 'service' THEN 'service'
+        WHEN 'track' THEN 'service'
         WHEN 'railway' THEN 'railway'
         ELSE 'road'
     END AS type,
@@ -656,6 +680,7 @@ CROSS JOIN LATERAL (
         CASE g.type
             WHEN 'path' THEN :'tunnel_entrance_depth_path'::double precision
             WHEN 'service' THEN :'tunnel_entrance_depth_service'::double precision
+            WHEN 'track' THEN :'tunnel_entrance_depth_service'::double precision
             WHEN 'railway' THEN :'tunnel_entrance_depth_railway'::double precision
             ELSE :'tunnel_entrance_depth_road'::double precision
         END AS depth_m
@@ -839,9 +864,13 @@ CREATE INDEX tunnel_entrance_geom_idx ON tunnel_entrance USING GIST (geom);
 
 DROP TABLE IF EXISTS _te_ends;
 DROP TABLE IF EXISTS _te_osm_verts;
+DROP TABLE IF EXISTS _te_portal_base;
 DROP TABLE IF EXISTS _te_portals;
 DROP TABLE IF EXISTS _te_generic;
 DROP TABLE IF EXISTS _te_shared;
 DROP TABLE IF EXISTS _te_area_edge;
+
+-- highway_area_tunnel (highway_area_centerline.sql): this is its last consumer.
+DROP TABLE IF EXISTS highway_area_tunnel;
 
 COMMIT;

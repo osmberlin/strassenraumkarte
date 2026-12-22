@@ -10,7 +10,16 @@ A second **vector output channel** lives in [`vector/`](vector/): PostGIS → Ge
 
 Note: This repository is a new, modernised version based on an osm2pgsql / SQL / QGIS workflow; the original version (Overpass / Python / QGIS) lives at [osmberlin/strassenraumkarte-neukoelln](https://github.com/osmberlin/strassenraumkarte-neukoelln).
 
-Example of the Straßenraumkarte
+<table>
+  <tr>
+    <td width="50%"><img src="docs/examples/example01.jpg" alt="Example of the Straßenraumkarte 1"></td>
+    <td width="50%"><img src="docs/examples/example02.jpg" alt="Example of the Straßenraumkarte 2"></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/examples/example03.jpg" alt="Example of the Straßenraumkarte 3"></td>
+    <td width="50%"><img src="docs/examples/example04.jpg" alt="Example of the Straßenraumkarte 4"></td>
+  </tr>
+</table>
 
 ## Requirements
 
@@ -20,10 +29,13 @@ The following tools are required to run the data pipeline and tile rendering (pa
 | Component                           | Purpose                                                                        |
 | ----------------------------------- | ------------------------------------------------------------------------------ |
 | **PostgreSQL** + client (`psql`)    | Database server and CLI                                                        |
-| **PostGIS**                         | Spatial types/functions used by import and SQL processing                      |
+| **PostGIS** (built against **GEOS ≥ 3.11**) | Spatial types/functions used by import and SQL processing (`platform.sql` needs directed line merging from GEOS 3.11) |
+| **PostGIS SFCGAL** (`postgis_sfcgal`) | Straight skeleton / medial axis functions used by SQL processing (labels, roof shapes) |
 | **osm2pgsql**                       | OSM import into PostGIS                                                        |
 | **osmium-tool** (`osmium`)          | Optional bbox extracts from a PBF                                              |
 | **QGIS** (PyQGIS / Python bindings) | Render XYZ tiles from `style/strassenraumkarte.qgz` via a custom metatile loop |
+| **curl**                            | Downloads (Geofabrik extracts, TILDA parking data)                             |
+| **Python packages** `Pillow`, `psycopg2` (optional) | Needed for image export and tile updates; `psycopg2` also speeds up rendering at z19+ |
 
 
 Optional for interactive styling: open `style/strassenraumkarte.qgz` in the QGIS GUI (same database connection as below).
@@ -40,7 +52,7 @@ Default connection and project CRS (override with environment variables or CLI f
 | `CRS`     | `3857`              | Project CRS (EPSG code) for osm2pgsql import / PostGIS storage |
 
 
-Credentials are normally provided via `[~/.pgpass](https://www.postgresql.org/docs/current/libpq-pgpass.html)`, for example:
+Credentials are normally provided via [`~/.pgpass`](https://www.postgresql.org/docs/current/libpq-pgpass.html) (file mode `600`), for example:
 
 ```text
 localhost:5433:*:postgres:YOUR_PASSWORD
@@ -51,23 +63,24 @@ Shared defaults live in `data/db_config.sh`.
 ## Setup
 
 1. **Make sure** the tools listed under Requirements are installed.
-2. **Start PostgreSQL** and ensure you can connect with the defaults above (or set `DB_`* / `PGPASSFILE`).
-3. **Create the database and enable PostGIS** (helper):
-  ```bash
+2. **Start PostgreSQL** and ensure you can connect with the defaults above (or set `DB_*` / `PGPASSFILE`).
+   Not every distribution packages SFCGAL (e.g. on Arch/Manjaro it is only in the AUR). A Docker container with a recent PostGIS image ships everything needed and listens on the default port:
+   ```bash
+   docker run -d --name strassenraumkarte-db -p 127.0.0.1:5433:5432 \
+     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=strassenraumkarte \
+     --shm-size=2g -v strassenraumkarte-pgdata:/var/lib/postgresql \
+     postgis/postgis:18-3.6
+   ```
+   `trust` skips passwords, so keep the port bound to `127.0.0.1`. Older images such as `postgis/postgis:17-3.5` are built against GEOS 3.9 and fail in `platform.sql`.
+3. **Create the database and enable PostGIS + SFCGAL** (if missing):
+   ```bash
    ./run.sh --setup-db
-  ```
-   Equivalent manual steps:
+   ```
 4. **Verify** tools and database:
-  ```bash
+   ```bash
    ./run.sh --check
-  ```
-5. **QGIS project:** `style/strassenraumkarte.qgz` must point at the same host/port/database and use EPSG:3857 (same as `CRS` / `--crs`, unless you intentionally diverge — see [Rendering + CRS](#rendering--crs)). For headless rendering, authentication uses `~/.pgpass` and `PGUSER` (from `DB_USER` in `data/db_config.sh`) — the project datasources typically omit the username.
-
-Console output from `run.sh`, `data/data_preparation.sh`, and `render/render_tiles.sh` is tee’d to a timestamped file under `[logs/](logs/)` (gitignored). Nested scripts share one log file per run.
-
-## Tile rendering
-
-Tiles are rendered by a custom PyQGIS metatile loop (`[render/xyz_tiles.py](render/xyz_tiles.py)`), not `qgis_process`. Metatiles run in parallel; `--jobs dynamic` (default) scales workers to available RAM (cap `min(CPU−1, 8)`), with a gutter so labels can cross edges. Under memory pressure, extra workers are killed and the metatile size may be halved; crashed workers are re-queued. Use `--resume` to skip tiles already on disk; `render/profile_metatile.py` and `data/diagnose_db.sql` help find slow layers. Smaller extents (individual street corridors or neighbourhoods) usually finish in a few minutes. Whole districts or cities take correspondingly longer — e.g. about 1 hour for Berlin-Neukölln (ca. 20 km²) or about 4 hours for Berlin’s inner city (ca. 180 km²), each measured on a system with 32 GB RAM and an Intel i7-7700HQ (8 threads), for z15–z20.
+   ```
+5. **QGIS project:** `style/strassenraumkarte.qgz` must point at the same host/port/database and use EPSG:3857 (same as `CRS` / `--crs`, unless you intentionally diverge — see [Rendering + CRS](#rendering--crs)). Its datasources connect as user `postgres` without a stored password; the password comes from `~/.pgpass`. With the `.pgpass` line above, QGIS opens the project without asking for credentials. Rendering uses `DB_USER` from `data/db_config.sh` instead of the project's user.
 
 ## Docker (Berlin test)
 
@@ -85,16 +98,32 @@ To time every pipeline step (ingest / import / SQL / render), write gitignored r
 PERF_AUDIT_LABEL=berlin-starter ./audit/run-with-audit.sh ./docker/run-berlin.sh
 ```
 
+## Tile rendering
+
+`run.sh` renders the map as XYZ tiles directly from the QGIS project, by default as WebP for zoom levels 15–20.
+
+- **Parallel and memory-aware:** Several metatiles are rendered at the same time. By default (`--jobs dynamic`), the number of parallel workers follows the free RAM, so a render does not freeze the machine. To limit the load yourself, set a fixed number, e.g. `--jobs 2`.
+- **Interrupt and continue:** A render can be stopped at any time (Ctrl+C or **Stop** in the [preview](#interactive-preview)). The log then ends with a ready-to-use command to continue it; `--resume` skips tiles that already exist.
+- **Seamless tiles:** Tiles are rendered in blocks (metatiles) with a margin, so labels and symbols continue across tile edges.
+
+How long a render takes depends on the extent and the zoom range. Measured on a machine with 32 GB RAM and an oldish Intel i7-7700HQ (8 threads):
+
+| Extent                                                     | Zoom  | Duration                                     |
+| ---------------------------------------------------------- | ----- | -------------------------------------------- |
+| A few streets or a neighbourhood                           | 15–20 | a few minutes                                |
+| A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 30 minutes                               |
+| A major city such as [Berlin](https://strassenraumkarte.osm-berlin.org/) (ca. 900 km², with [boundary clip](#limit-to-a-boundary-optional)) | 11–20 | ca. 16 hours, plus ~1.5 hours data preparation |
+
+Zoom 20 takes by far the longest. For a first try, a small extent with `--zmax 19` is enough (see the examples below).
+
 ## Usage
-
-
 
 ### Full pipeline (process + render)
 
-From the repository root, `run.sh` runs data preparation and then XYZ tile rendering. `--data` is required (Geofabrik URL or local `.osm.pbf`) unless `--render-only` is set. `--bbox` is optional (`xmin,ymin,xmax,ymax` in WGS84); without it, the full PBF is imported and tiles cover the combined data extent.
+From the repository root, `run.sh` imports and processes the OSM data and then renders the tiles. `--data` takes a Geofabrik URL or a local `.osm.pbf`. `--bbox` (`xmin,ymin,xmax,ymax` in WGS84) is optional; without it, the whole file is imported and rendered.
 
 ```bash
-# Map for a specific extent from fresh OSM data (example: ~4×5 km / ~20 km² in Berlin-Neukölln)
+# A specific extent from fresh OSM data (example: ~4×5 km / ~20 km² in Berlin-Neukölln)
 ./run.sh \
   --bbox 13.3924,52.4543,13.4859,52.5009 \
   --data https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf
@@ -105,105 +134,150 @@ From the repository root, `run.sh` runs data preparation and then XYZ tile rende
   --data data/osm/berlin-latest.osm.pbf \
   --zmax 19
 
-# Map for a full, fresh OSM extract (example: all of Berlin)
+# A full, fresh OSM extract (example: all of Berlin)
+# Note: depending on area and zoom level, this could take a very long time
 ./run.sh --data https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf
+```
 
-# Render tiles from the existing database (no import or SQL processing)
+Tiles are written as XYZ files under `render/tiles/{z}/{x}/{y}.{webp|png|jpg}`.
+
+### Database only / rendering only
+
+Both steps can also be run separately, e.g. to look at the data in QGIS first, or to render again after changing the style:
+
+```bash
+# Only import and process the data into the database (--skip-render)
+./run.sh \
+  --bbox 13.439498,52.472155,13.449776,52.475932 \
+  --data data/osm/berlin-latest.osm.pbf \
+  --skip-render
+
+# Only render tiles from the existing database (--render-only, no --data needed)
 ./run.sh --render-only --bbox 13.439498,52.472155,13.449776,52.475932 --zmax 19
 ```
 
-Useful options:
+### Options
 
+<details>
+<summary>All options of <code>run.sh</code> (also <code>./run.sh --help</code>)</summary>
 
-| Option              | Meaning                                                                                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--setup-db`        | Create database + enable PostGIS if missing                                                                                                                                                 |
-| `--check`           | Only verify tools and database connectivity                                                                                                                                                 |
-| `--crs`             | Project CRS as EPSG code (default: `3857`; normally leave unchanged — see [Rendering + CRS](#rendering--crs))                                                                               |
-| `--refresh`         | Drop and recreate the database schema before import                                                                                                                                         |
-| `--skip-processing` | Import only (skip SQL processing)                                                                                                                                                           |
-| `--skip-render`     | Stop after data preparation                                                                                                                                                                 |
-| `--render-only`     | Skip import and SQL processing; render tiles from the existing database (`--data` not required)                                                                                             |
-| `--project`         | QGIS project (default: `style/strassenraumkarte.qgz`)                                                                                                                                       |
-| `--out`             | Tile output directory (default: `render/tiles`)                                                                                                                                             |
-| `--zmin` / `--zmax` | Zoom range for rendering (defaults: 15 / 20)                                                                                                                                                |
-| `--metatile`        | Metatile core size (default: 8); with `--jobs dynamic` this is the upper bound and may be halved down to 2 under memory pressure                                                            |
-| `--gutter`          | Extra tiles around each metatile for seamless labels/symbols; rendered then discarded (default: 1)                                                                                          |
-| `--dpi`             | Render DPI (default: 96)                                                                                                                                                                    |
-| `--background`      | Tile background colour as `#rrggbb` (default: `#ededed`)                                                                                                                                    |
-| `--format`          | Tile format `webp`, `png` or `jpg` (default: `webp`)                                                                                                                                        |
-| `--quality`         | JPEG/WebP quality `0`–`100` (default: `95`; `100` = lossless WebP)                                                                                                                          |
-| `--jobs`            | Worker processes: `dynamic` (default; scales to RAM, cap `min(CPU−1, 8)`) or fixed `N` (`1` = sequential). Under memory pressure, extra workers are killed and metatile size may be halved. |
-| `--resume`          | Skip metatiles whose core tiles already exist in `--out`                                                                                                                                    |
-| `--inside`          | Write only tiles fully inside the bbox (skips edge tiles so a smaller render does not overwrite a larger one).                                                                              |
+| Option              | Meaning                                                                       |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `--data`            | Geofabrik URL or local `.osm.pbf` (not needed with `--render-only`)           |
+| `--bbox`            | Extent `xmin,ymin,xmax,ymax` in WGS84                                         |
+| `--setup-db`        | Create the database and enable PostGIS + SFCGAL if missing                          |
+| `--check`           | Only check tools and database connection                                      |
+| `--refresh`         | Drop and recreate the database schema before the import                       |
+| `--skip-processing` | Import only, without SQL processing                                           |
+| `--parking`         | Download street parking from TILDA (see [Street parking](#street-parking-optional)) |
+| `--clip-relation`   | Limit the map to an administrative boundary (OSM relation id, see [Limit to a boundary](#limit-to-a-boundary-optional)) |
+| `--clip-fade`       | Fade width outside the boundary in metres (default: 250; 0 = hard edge)      |
+| `--clip-line`       | Also draw the boundary as a red dash-dot line on the map                     |
+| `--no-clip`         | Render without the boundary clip stored in the database                       |
+| `--skip-render`     | Stop after data preparation                                                   |
+| `--render-only`     | Render from the existing database, without import and processing             |
+| `--zmin` / `--zmax` | Zoom range (default: 15 / 20)                                                 |
+| `--resume`          | Skip tiles that already exist, e.g. to continue an interrupted render        |
+| `--inside`          | Only write tiles fully inside the bbox (keeps edges of a larger render intact) |
+| `--jobs`            | Parallel workers: `dynamic` (default, based on free RAM) or a fixed number    |
+| `--format`          | `webp` (default), `png` or `jpg`                                              |
+| `--quality`         | WebP/JPEG quality 0–100 (default: 90 for tiles, 95 for image export; 100 = lossless WebP) |
+| `--background`      | Background colour `#rrggbb` (default: `#ededed`)                              |
+| `--dpi`             | Render DPI (default: 96)                                                      |
+| `--metatile`        | Metatile size in tiles per side (default: `8,18:16` = 8, from z18 on 16)      |
+| `--gutter`          | Extra tiles around each metatile for seamless labels (default: 1)             |
+| `--project`         | QGIS project (default: `style/strassenraumkarte.qgz`)                         |
+| `--out`             | Output directory (default: `render/tiles`)                                    |
+| `--crs`             | EPSG code (default: 3857; normally leave unchanged, see [Rendering + CRS](#rendering--crs)) |
 
-
-Tiles are written as XYZ files under `render/tiles/{z}/{x}/{y}.{webp|png|jpg}`.
+</details>
 
 ### Street parking (optional)
 
 Parked vehicles come from street-parking **lines** supplied separately (not from the OSM import). Two sources are supported:
 
-1. **TILDA Parkraum** — export as `data/parking/street_parking.gpkg`. Currently available for Berlin ([TILDA Parkraum Berlin](https://tilda-geo.de/regionen/parkraum-berlin-euvm)); in most other cities this data is not publicly available.
+1. **TILDA Parkraum** — export the dataset `parkings` ([docs](https://tilda-geo.de/docs/parkings?r=parkraum-berlin-euvm)) of a [TILDA](https://tilda-geo.de) parking region (e.g. [Berlin](https://tilda-geo.de/regionen/parkraum-berlin-euvm)) as GeoPackage and save it as `data/parking/street_parking.gpkg`. The export is access protected, so only people with access to the region can provide this file.
 2. [street_parking.py](https://github.com/SupaplexOSM/street_parking.py) — the predecessor script that generates parking lines from OSM; place the line output as `data/parking/street_parking_lines.geojson` or `data/parking/street_parking.geojson`.
 
 Processing looks for these files in that order (GPKG first). If none exist, street-parking tables are dropped and the map is built without parked cars. Do **not** use the point export (`street_parking_points.geojson`); vehicle points are generated in SQL.
 
 When present, these lines are snapped generically to carriageway edges during processing and turned into individual vehicles for rendering. Depending on mapping quality and possible processing errors, the result does not always match the real parking layout at a given place.
 
+### Limit to a boundary (optional)
+
+A map of a whole city does not need the area outside its border. With `--clip-relation <OSM relation id>` (e.g. `62422` = Berlin) the pipeline:
+
+- drops all data outside the boundary plus a fade margin, and cuts the street, waterway and place labels to the boundary,
+- writes only tiles that touch the boundary plus that margin (for Berlin about half the tiles of its bounding box),
+- fades the map into the background colour over `--clip-fade` metres outside the boundary (default 250; `0` = hard edge);
+- with `--clip-line` also draws the boundary itself as a red dash-dot line on top of the map.
+
+```bash
+# whole Berlin, limited to the city boundary
+./run.sh --data https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf \
+  --clip-relation 62422 --clip-line --zmin 12 --zmax 20
+```
+
+The boundary relation must be in the data (`boundary=administrative`); with `--bbox` it is added to the extract complete. Without `--bbox` the bbox is taken from the relation: the import extract, the tile extent and an image export cover the boundary plus the fade. The clip is stored in the database (table `render_clip`), so later `--render-only` runs, image exports and tile updates use it too; `--no-clip` renders without it. Without `--clip-relation` nothing changes. Tiles outside the boundary are not written, so a web map should use the tile background colour (`#ededed`) as its own background.
+
 ### Interactive preview
 
-Serve the tile directory with a small local server that also lists PBFs under `data/osm` and can start `./run.sh` from the map UI (draw a BBOX, pick a local PBF or Geofabrik URL):
+The preview server shows the rendered tiles on a map and can also start new runs from there:
 
 ```bash
 ./render/preview_server.py
-# open http://127.0.0.1:8000/preview.html
+# then open http://127.0.0.1:8000/preview.html
 ```
 
-The preview page can optionally show classic OSM tiles underneath the Straßenraumkarte, overlay a second local XYZ tile directory for comparison (checkbox + folder picker), and includes a metatile/gutter debug overlay. For tiles-only viewing without the run API, `cd render/tiles && python3 -m http.server 8000` still works.
+In the browser you can:
+
+- **View the map:** Browse the tiles in `render/tiles`, optionally with the regular OSM map underneath.
+- **Start a run:** Draw a bounding box on the map, pick a local PBF from `data/osm` or a Geofabrik region, set the options (zoom range, `--render-only`, `--resume`, …) and start `run.sh`. The log is shown live.
+- **Image export:** Render the bounding box as one image file instead of tiles (see below).
+- **Presets:** Save the current bounding box, data source, zoom range and image settings as a preset.
+- **Boundary clip:** `--clip-relation` / `--clip-fade` in the run form and in presets; `--clip-line` as a checkbox. The clip relation of the form (and, with *Areas* on in the tile update panel, the one of the selected update area) is shown as a dash-dot outline, taken from the local PBF of the data source or else from the OSM API.
+- **Tile updates:** Define update areas (bounding box, data source, zoom range, optional boundary clip) and start an update for them. Only tiles whose pixels changed are rendered again and uploaded to the tile server; the run history shows the updated tiles on the map (see [Incremental tile updates](#incremental-tile-updates)).
+
+To only view tiles without the run controls, a plain web server is enough: `cd render && python3 -m http.server 8000`, then open http://127.0.0.1:8000/preview.html.
 
 ### Viewers and scene comparison
 
 There are four viewers (the QGIS preview above, the design-research viewer, the MapLibre vector app with its QGIS · Rust · Vector compare, and the static galleries). [docs/VIEWERS.md](docs/VIEWERS.md) says which one to use. To compare scenes between styles, see [Szenen vergleichen / Comparing scenes](docs/design-research/README.md#szenen-vergleichen--comparing-scenes).
 
-### Data preparation only
+### Image export (print)
+
+Instead of tiles, a map extent can also be rendered as one image file, e.g. for printing. There are two ways:
+
+- **Interactively in the [preview](#interactive-preview):** Set *Output* to *Image export*, pick a paper format, move the frame on the map and start the export.
+- **On the command line:** `run.sh --image WxH` renders the bounding box as one image of W×H pixels:
 
 ```bash
-./data/data_preparation.sh \
-  --data https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf \
-  --bbox 13.3924,52.4543,13.4859,52.5009 \
-  --refresh
-
-# Existing local PBF, full file (no bbox extract)
-./data/data_preparation.sh --data osm/berlin-latest.osm.pbf --refresh
+./run.sh --render-only --bbox 13.42,52.47,13.45,52.49 --image 7016x4961 --image-dpi 300
 ```
 
-`osm_import.lua` reads the CRS from the `CRS` environment variable (set by `db_config.sh` / `--crs`).
+Options:
 
-### Rendering only
+- **Resolution:** `--image-dpi` (default: 300). Labels and lines come out at their size on paper; the image looks like the map at the same scale, only sharper.
+- **Extent:** The bounding box is widened to the aspect ratio of the image if needed.
+- **Output:** PNG in `render/exports` by default; `--format` (`png`, `tif`, `jpg`, `webp`), `--out` and `--image-name` change this.
 
-The same as `./run.sh --render-only` (optional `--bbox`; without it, the combined PostGIS / project extent is used):
+### Incremental tile updates
+
+`update/update.py` keeps a published tile set up to date: it processes a fresh extract and renders and uploads only the tiles that changed since the last run.
+
+- **Areas:** `update/areas.json`, easiest to edit in the [preview](#interactive-preview).
+- **Tile server:** FTP access in `update/.env` (see `update/.env.example`).
+- **Boundary clip:** `"clip": {"relation": 62422, "fade_m": 250, "line": true}` in an area limits it to that boundary (see [Limit to a boundary](#limit-to-a-boundary-optional)); set its `bbox` to the boundary plus the fade. `"line": true` draws the boundary as a dash-dot line (`--clip-line`). Changing the clip needs `--rebuild`.
 
 ```bash
-./render/render_tiles.sh \
-  --bbox 13.3924,52.4543,13.4859,52.5009 \
-  --metatile 8 \
-  --gutter 1 \
-  --background '#ededed'
-
-# Without --bbox: render the combined PostGIS / project extent
-./render/render_tiles.sh --zmin 16 --zmax 19
+update/update.py --area berlin
 ```
-
-
 
 ### Rendering + CRS
 
-**CRS:** EPSG:3857 (Web Mercator) is the standard throughout the pipeline — osm2pgsql import, PostGIS storage, QGIS project, and tile rendering. It should normally **not** be changed. If you do override `--crs` / `CRS`, you must also adapt the QGIS project CRS and **all** layer CRS / projection references. Changing the env/CLI value alone does **not** rewrite `style/strassenraumkarte.qgz` or existing layer definitions in this *.qgz-File.
-
-Under EPSG:3857, SQL processing converts ground metres to map units with an automatic scale factor 1/\cos\varphi derived from the data extent centroid (or `--bbox` mid-latitude). See `data/processing/sql/crs_scale.sql` and `metres()`. For a metric projected CRS (e.g. UTM), the factor is 1.
-
-QGIS styles store ground-metre symbol sizes as **map units** scaled by `@mercator_scale` (same factor). Headless rendering (`[render/xyz_tiles.py](render/xyz_tiles.py)`) sets that project variable from the render extent and draws tiles **directly in EPSG:3857**. In the QGIS GUI, a project macro (`openProject`) sets `@mercator_scale` once from the map canvas centre — enable Python macros under *Settings → Options → General* (or allow when opening the project). Without macros, set the project variable `mercator_scale` manually (≈ 1/\cos\varphi; e.g. Berlin ≈ 1.64).
+- **Keep EPSG:3857 (Web Mercator).** The whole pipeline uses it: import, database, QGIS project and tiles. If you change `--crs`, you also have to change the CRS of the QGIS project and all of its layers.
+- **Scale factor:** In Web Mercator, one metre on the ground covers more map units the further you are from the equator. The pipeline corrects this automatically with the factor 1 / cos(latitude) of the extent; the QGIS project uses the same factor as the project variable `@mercator_scale`.
+- **Opening the project in QGIS:** Allow Python macros when opening the project (or under *Settings → Options → General*), so that `@mercator_scale` is set from the map centre. Without macros, set the project variable `mercator_scale` by hand (e.g. Berlin ≈ 1.64).
 
 ## Further information about the map (in German)
 
