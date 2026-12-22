@@ -4,8 +4,8 @@
 MapLibre's edge ramp is one pixel wide whatever the direction, and for lines thinner than a
 pixel the tent it leaves is too narrow: the line breaks up into dashes. Here the alpha is the
 area of the pixel that the line really covers (a box filter: difference of the integrated
-trapezoid that a unit pixel projects onto the line normal), as Qt's rasteriser computes it.
-Lines below one pixel keep Qt's ink w*(2-w).
+trapezoid that a unit pixel projects onto the line normal), as Qt's rasteriser computes it,
+also for lines thinner than a pixel.
 
 Usage, from vector/: bun patch maplibre-gl@6.0.0 && python3 patches/tools/apply-exact-line-coverage.py
   && bun patch --commit node_modules/maplibre-gl
@@ -28,7 +28,7 @@ NEW = ("highp float cov_o=v_width2.s*u_device_pixel_ratio;"
        "highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);"
        "highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));"
        "cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));"
-       "alpha=clamp((cov_f.x-cov_f.y)*max(1.0,2.0-2.0*cov_h),0.0,1.0);}")
+       "alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}")
 n = text.count(OLD)
 assert n == 5, n
 text = text.replace(OLD, NEW)

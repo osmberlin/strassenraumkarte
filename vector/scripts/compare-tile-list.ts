@@ -8,7 +8,7 @@ import { COMPARE_LOCATIONS } from '../locations'
 
 /** One compare pane at the 1280×800 screenshot viewport. */
 const PANE = { width: 640, height: 800 }
-const MAX_TILE_ZOOM = 20
+const MAX_TILE_ZOOM = 21
 
 const only = process.argv.slice(2)
 const tiles = new Set<string>()

@@ -64,6 +64,8 @@ async function shoot(page: Page, loc: CompareLocation) {
   await open(at(alignedCentre(loc, box)))
   // Both maps idle, with layers added (`window.__compareIdle`, set by the compare page).
   await page.waitForFunction(() => (window as unknown as { __compareIdle?: number }).__compareIdle! >= 2, undefined, { timeout: 60_000 })
+  // Only the maps count, not the pane titles and buttons above them.
+  await page.addStyleTag({ content: '.compare-pane > :not(.maplibregl-map, :has(.maplibregl-map)), .maplibregl-control-container { visibility: hidden !important }' })
   await page.waitForTimeout(300)
 
   const rasterPath = path.join(OUT, `${loc.id}-raster.png`)

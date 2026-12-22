@@ -83,6 +83,15 @@ export const isMarkerLayer = (l: QgisSymbolLayer) =>
 /** Gradients along the shape: the export cuts them into thin bands. */
 export const isBurstLayer = (l: QgisSymbolLayer) => l.class === 'ShapeburstFill' || l.class === 'GradientFill' || l.class === 'GeometryGenerator'
 
+/**
+ * QGIS finishes one feature (colour, shadow, texture) before it starts the next. MapLibre
+ * paints a whole layer at a time, so the texture of a park would show through the wood on top
+ * of it. For these tables the export adds `<table>_top`: every area without the parts that
+ * later (smaller) areas cover. All paint after the plain colours uses it.
+ */
+export const FLATTENED = new Set(['landuse'])
+export const topLayer = (table: string) => `${table}_top`
+
 export const markerSourceId = (template: string, slot: number) => `q-${slug(template)}-${slot}`
 
 /** One drawable piece of a rule: everything data-driven is an expression, the rest is `sig`. */
@@ -437,8 +446,12 @@ class Compiler {
           }
         }
         const order = ['glow', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
-        const sorted = [...groups.values()].sort((a, b) => order.indexOf(a[0]!.fixed.suffix) - order.indexOf(b[0]!.fixed.suffix))
-        for (const g of sorted) {
+        const flat = FLATTENED.has(source)
+        const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
+        const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(g[0]!.fixed.suffix))
+        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b))
+        for (const [gi, g] of sorted.entries()) {
+          const sourceLayer = flat && !(slot === 0 && (gi === 0 || g[0]!.fixed.suffix === 'glow')) ? topLayer(source) : source
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
           const filter = all([bucketFilter, tableFilter, any(when)])
@@ -453,7 +466,7 @@ class Compiler {
           if (rendererShadow && !rendererSource && type === 'line') continue
           if (rendererShadow) {
             if (type === 'line') {
-              push(lineShadow({ ...zooms, source: SOURCE_ID, 'source-layer': source, ...(filter === true ? {} : { filter }) }, g[0]!.fixed.layout, paint, rendererShadow, t.opacity))
+              push(lineShadow({ ...zooms, source: SOURCE_ID, 'source-layer': sourceLayer, ...(filter === true ? {} : { filter }) }, g[0]!.fixed.layout, paint, rendererShadow, t.opacity))
             } else if (!rendererSource) {
               // Shadow only: overlapping shapes darken each other per feature.
               Object.assign(paint, {
@@ -470,7 +483,7 @@ class Compiler {
           const layout: Record<string, unknown> = { ...g[0]!.fixed.layout }
           if (sort) layout[`${type}-sort-key`] = sort
           push({
-            type, source: SOURCE_ID, 'source-layer': source, ...zooms,
+            type, source: SOURCE_ID, 'source-layer': sourceLayer, ...zooms,
             ...(filter === true ? {} : { filter: filter as FilterSpecification }),
             ...(Object.keys(layout).length ? { layout } : {}), paint,
           } as unknown as LayerSpecification)

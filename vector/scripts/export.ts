@@ -18,7 +18,7 @@ import { SQL } from 'bun'
 import { LABEL_LAYERS } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, type DataFacts,
+  compileQgisStyle, FLATTENED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
@@ -94,9 +94,17 @@ function centroid(rings: Pt[][]): Pt {
   return a === 0 ? [ox, oy] : [ox + cx / (3 * a), oy + cy / (3 * a)]
 }
 
-async function load(table: string): Promise<Row[]> {
+/** Every area minus the areas drawn after it (largest first, see `FLATTENED`). */
+const uncovered = (table: string) => `(
+  SELECT a.*, ST_CollectionExtract(ST_Difference(a.geom, coalesce(u.g, ST_GeomFromText('POLYGON EMPTY', 3857))), 3) AS rest
+  FROM "${table}" a LEFT JOIN LATERAL (
+    SELECT ST_Union(b.geom) AS g FROM "${table}" b
+    WHERE b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
+  ) u ON true)`
+
+async function load(table: string, from = `"${table}"`, geom = 'geom'): Promise<Row[]> {
   const rows = (await sql.unsafe(
-    `SELECT to_jsonb(t) - 'geom' AS props, ST_AsGeoJSON(t.geom, 3)::jsonb AS geom FROM "${table}" t WHERE t.geom IS NOT NULL AND NOT ST_IsEmpty(t.geom)`,
+    `SELECT to_jsonb(t) - 'geom' - 'rest' AS props, ST_AsGeoJSON(t.${geom}, 3)::jsonb AS geom FROM ${from} t WHERE t.${geom} IS NOT NULL AND NOT ST_IsEmpty(t.${geom})`,
   )) as Row[]
   const parsed = rows.map((r) => ({
     props: typeof r.props === 'string' ? JSON.parse(r.props) : r.props,
@@ -415,7 +423,8 @@ async function main() {
     if (!drawnDirectly) continue
     const columns = compiled.columns.get(table) ?? new Set<string>()
     const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
-    for (const row of rows) {
+    const top = FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : []
+    for (const row of [...rows, ...top]) {
       const env = envOf(row)
       const props: Record<string, unknown> = {}
       for (const c of columns) {
@@ -433,7 +442,7 @@ async function main() {
         if (!seen.includes(v)) seen.push(v)
       }
       if (props.osm_id === undefined && row.props.osm_id != null) props.osm_id = row.props.osm_id
-      write(table, props, row.geom)
+      write(top.includes(row) ? topLayer(table) : table, props, row.geom)
     }
   }
 

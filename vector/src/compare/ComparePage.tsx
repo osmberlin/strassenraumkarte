@@ -26,6 +26,7 @@ import {
   type ComparePanes,
 } from '../../locations'
 import type { MapParam } from '../lib/mapParam'
+import { exposeMainMapForDebugging } from '../lib/expose-main-map'
 import { mapLib, pmtilesSourceUrl } from '../maplibre-setup'
 import { emptyBaseStyle } from '../style/build-style'
 import { SOURCE_ID, spriteSources } from '../style/source'
@@ -33,6 +34,8 @@ import { qgisLayerSpecs } from '../style/qgis'
 
 const RASTER_SOURCE = 'qgis-raster'
 const RUST_RASTER_SOURCE = 'rust-raster'
+/** 256 px tiles: one level more than the camera zoom of the 512 px vector tiles. */
+const RASTER_MAX_ZOOM = MAP_MAX_ZOOM + 1
 const vectorLayers = qgisLayerSpecs() as LayerSpecification[]
 const baseStyle = emptyBaseStyle({
   name: 'compare',
@@ -186,6 +189,7 @@ export function ComparePage({
     (e: MapLibreEvent) => {
       registerMap(e.target)
       setVectorReady(true)
+      exposeMainMapForDebugging(e.target)
       // Layers are added in the next frame; `idle` before that does not count.
       requestAnimationFrame(() => requestAnimationFrame(() => watchIdle(e.target)))
     },
@@ -330,7 +334,7 @@ export function ComparePage({
                 tiles={['/raster/{z}/{x}/{y}.jpg']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
-                maxzoom={MAP_MAX_ZOOM}
+                maxzoom={RASTER_MAX_ZOOM}
               />
               <Layer
                 id="raster-tiles"
@@ -358,7 +362,7 @@ export function ComparePage({
                 tiles={['/raster-rust/{z}/{x}/{y}.webp']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
-                maxzoom={MAP_MAX_ZOOM}
+                maxzoom={RASTER_MAX_ZOOM}
               />
               <Layer
                 id="rust-raster-tiles"
@@ -421,7 +425,7 @@ export function ComparePage({
                 tiles={['/raster/{z}/{x}/{y}.jpg']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
-                maxzoom={MAP_MAX_ZOOM}
+                maxzoom={RASTER_MAX_ZOOM}
               />
               <Layer
                 id="raster-tiles"
@@ -457,7 +461,7 @@ export function ComparePage({
                 tiles={['/raster-rust/{z}/{x}/{y}.webp']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
-                maxzoom={MAP_MAX_ZOOM}
+                maxzoom={RASTER_MAX_ZOOM}
               />
               <Layer
                 id="rust-raster-tiles"
