@@ -237,7 +237,10 @@ class Compiler {
         }
         if (fillOn !== false && (drawsSource || shadow) && !(typeof colour === 'string' && alphaOf(colour) === 0)) {
           const blur = effect('blur')
-          const paint: Record<string, unknown> = { 'fill-antialias': !blur }
+          // The canvas is multisampled; the outline pass is only for hairlines.
+          const paint: Record<string, unknown> = { 'fill-antialias': lineVisible && hairline && !blur }
+          // QGIS paints shadow, glow, area: the glow lies over the shadow.
+          const cover = shadow && glow ? { ...paint } : null
           if (shadow) Object.assign(paint, shadowPaint(shadow, rule.symbol.dd?.alpha ? 1 : rule.symbol.alpha))
           if (blur) paint['fill-layer-blur'] = metresInterpolate(Number(blur.blur_level), 1, 0)
           if (l.props.style === 'diagonal_x') {
@@ -250,7 +253,8 @@ class Compiler {
           } else {
             const p: Record<string, Expr> = { 'fill-color': colour, 'fill-opacity': alpha }
             if (lineVisible && hairline && !blur) p['fill-outline-color'] = lineColour
-            out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: 'fill', paint }, paint: p })
+            out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: cover ? 'shadow' : 'fill', paint }, paint: p })
+            if (cover) out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: 'cover', paint: cover }, paint: p })
           }
         }
         for (const x of fx) {
@@ -488,14 +492,14 @@ class Compiler {
             groups.set(key, [...(groups.get(key) ?? []), p])
           }
         }
-        const order = ['glow', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
+        const order = ['shadow', 'glow', 'cover', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
         const flat = FLATTENED.has(source)
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
         const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(g[0]!.fixed.suffix))
         const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b))
-        const lastFill = sorted.reduce((last, g, i) => (['glow', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
+        const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
-          const spreads = g[0]!.fixed.suffix === 'glow' || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
+          const spreads = ['glow', 'cover'].includes(g[0]!.fixed.suffix) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
           const sourceLayer = flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
@@ -532,12 +536,12 @@ class Compiler {
             ...(Object.keys(layout).length ? { layout } : {}), paint,
           } as unknown as LayerSpecification)
           if (flat && slot === 0 && gi === lastFill) {
-            const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill')
+            const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill' || p.fixed.suffix === 'cover')
             const when = any(fills.map((p) => all([this.ruleFilter(t, p.rule), p.when])))
             push({
               type: 'fill', source: SOURCE_ID, 'source-layer': overLayer(source), ...zooms,
               ...(when === true ? {} : { filter: when as FilterSpecification }),
-              paint: { 'fill-color': merge(fills.map((p) => p.paint['fill-color']!), fills.map((p) => this.ruleFilter(t, p.rule))) },
+              paint: { 'fill-antialias': false, 'fill-color': merge(fills.map((p) => p.paint['fill-color']!), fills.map((p) => this.ruleFilter(t, p.rule))) },
             } as unknown as LayerSpecification)
           }
         }

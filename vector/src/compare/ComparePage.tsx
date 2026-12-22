@@ -27,7 +27,7 @@ import {
 } from '../../locations'
 import type { MapParam } from '../lib/mapParam'
 import { exposeMainMapForDebugging } from '../lib/expose-main-map'
-import { mapLib, pmtilesSourceUrl } from '../maplibre-setup'
+import { CANVAS, mapLib, pmtilesSourceUrl } from '../maplibre-setup'
 import { emptyBaseStyle } from '../style/build-style'
 import { SOURCE_ID, spriteSources } from '../style/source'
 import { qgisLayerSpecs } from '../style/qgis'
@@ -322,6 +322,7 @@ export function ComparePage({
             <div className="compare-label">Raster (QGIS)</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-raster"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -351,6 +352,7 @@ export function ComparePage({
             <div className="compare-label">Raster (Rust full-approx)</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-rust"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -379,6 +381,7 @@ export function ComparePage({
             <div className="compare-label">Vector</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-vector"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -413,6 +416,7 @@ export function ComparePage({
             <div className="compare-label">Raster (QGIS)</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-raster"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -449,6 +453,7 @@ export function ComparePage({
             <div className="compare-label">Raster (Rust full-approx)</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-rust"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -497,6 +502,7 @@ export function ComparePage({
             <div className="compare-label">Vector</div>
             <Map
               mapLib={mapLib}
+              canvasContextAttributes={CANVAS}
               id="compare-vector"
               style={{ width: '100%', height: '100%' }}
               {...shared}

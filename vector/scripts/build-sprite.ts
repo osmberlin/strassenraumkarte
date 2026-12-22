@@ -65,11 +65,12 @@ async function iconImages(id: string, icon: Icon): Promise<Image[]> {
       .toBuffer()
     images.push({ id: `${id}/${z}`, png, width: size, height: size, pixelRatio })
     if (icon.shadow) {
-      const px = (icon.shadow.blurMU * scale * inner) / r
-      const margin = Math.ceil(px * 1.5) + 1
+      const radius = Math.round(icon.shadow.blurMU * pxPerMapUnit(z))
+      const perPx = (ICON_OVERSAMPLE * inner) / r
+      const margin = Math.ceil(blurReach(radius) * perPx) + 1
       const alpha = await sharp(png).extend({ top: margin, bottom: margin, left: margin, right: margin, background: '#0000' }).extractChannel('alpha').toBuffer()
-      const soft = await sharp(alpha).blur(Math.max(0.3, px * BLUR_SIGMA)).toColourspace('b-w').png().toBuffer()
       const s = size + 2 * margin
+      const soft = await qgisBlur(alpha, s, radius, perPx)
       const shadow = await sharp({ create: { width: s, height: s, channels: 3, background: icon.shadow.colour } }).joinChannel(soft).png().toBuffer()
       images.push({ id: `${id}~/${z}`, png: shadow, width: s, height: s, pixelRatio })
     }
@@ -77,8 +78,33 @@ async function iconImages(id: string, icon: Icon): Promise<Image[]> {
   return images
 }
 
-/** Gaussian sigma of QGIS' `blur_level` (same as the `*-layer-blur` patch). */
-const BLUR_SIGMA = 0.5
+/** Share of the new pixel (sixteenths) by radius in QgsImageOperation::stackBlur; same as in the `*-layer-blur` patch. */
+const BLUR_SHARE = [16, 14, 10, 8, 6, 5, 5, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2]
+const blurDecay = (radius: number) => 1 - BLUR_SHARE[radius]! / 16
+/** Pixels until less than 2 % are left. */
+const blurReach = (radius: number) => (radius === 0 ? 0 : radius > 16 ? radius : Math.log(0.02) / Math.log(blurDecay(radius)))
+
+/** Blur of a square alpha channel. `radius` in QGIS px, `perPx` image pixels per QGIS px. */
+async function qgisBlur(alpha: Buffer, size: number, radius: number, perPx: number): Promise<Buffer> {
+  if (radius === 0) return alpha
+  if (radius > 16) return sharp(alpha).blur((radius / 3) * perPx).toColourspace('b-w').png().toBuffer()
+  const data = Float32Array.from(await sharp(alpha).toColourspace('b-w').raw().toBuffer())
+  const share = 1 - blurDecay(radius) ** (1 / perPx)
+  const pass = (start: number, step: number) => {
+    let acc = data[start]!
+    for (let k = 1, i = start + step; k < size; k++, i += step) data[i] = acc += (data[i]! - acc) * share
+  }
+  const end = size - 1
+  for (let k = 0; k < size; k++) {
+    pass(k, size)
+    pass(end * size + k, -size)
+  }
+  for (let k = 0; k < size; k++) {
+    pass(k * size, 1)
+    pass(k * size + end, -1)
+  }
+  return sharp(Buffer.from(Uint8Array.from(data, Math.round)), { raw: { width: size, height: size, channels: 1 } }).png().toBuffer()
+}
 
 // ---------------------------------------------------------------- patterns
 

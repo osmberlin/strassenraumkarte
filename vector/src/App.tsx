@@ -29,7 +29,7 @@ import {
   serializeMapParam,
   type MapParam,
 } from './lib/mapParam'
-import { mapLib, pmtilesSourceUrl } from './maplibre-setup'
+import { CANVAS, mapLib, pmtilesSourceUrl } from './maplibre-setup'
 import { emptyBaseStyle } from './style/build-style'
 import { basicLayerSpecs, debugLegendEntries } from './style/basic'
 import { SOURCE_ID, spriteSources } from './style/source'
@@ -197,6 +197,7 @@ function MapCanvas({
   return (
     <Map
       mapLib={mapLib}
+      canvasContextAttributes={CANVAS}
       id={MAP_ID}
       style={{ width: '100%', height: '100%' }}
       mapStyle={BASE_STYLE}

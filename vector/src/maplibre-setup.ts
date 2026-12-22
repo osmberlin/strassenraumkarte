@@ -28,3 +28,6 @@ export function pmtilesSourceUrl(archivePath = '/tiles/strassenraumkarte.pmtiles
  * `addProtocol` / `setWorkerUrl` above.
  */
 export const mapLib = maplibregl
+
+/** Multisampling: the style draws exact area edges (no `fill-antialias` outline). */
+export const CANVAS = { antialias: true }
