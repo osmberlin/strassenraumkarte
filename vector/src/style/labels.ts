@@ -84,15 +84,19 @@ const GREY_HALO = 'rgba(237,237,237,0.75)'
 function furniture(): LayerSpecification[] {
   const bikes = ['bicycle_parking', 'bicycle_rental', 'small_electric_vehicle_parking']
   const limited = oneOf('access', ['private', 'customers', 'no'])
+  // MapLibre places the last layer first: a bicycle count wins over the text of a hydrant.
   const out: LayerSpecification[] = []
+  const counts: LayerSpecification[] = []
   for (const from of ['label_feature_polygon', 'label_feature_node']) {
-    out.push(
+    counts.push(
       label({
         id: `${from}-capacity`, from, scale: [0, 750], text: e('concat', e('get', 'capacity'), 'x'), sizePt: pt(8),
         filter: e('all', oneOf('class', bikes), e('has', 'capacity')),
         colour: e('case', limited, '#606060', '#000000'), opacity: e('case', limited, 0.5, 1),
         halo: 'rgba(191,190,207,0.75)', buffer: groundPx(0.3), layout: { 'text-font': BOLD, 'text-anchor': 'top' },
       }),
+    )
+    out.push(
       label({
         id: `${from}-ref`, from, scale: [0, 750], text: e('get', 'ref'), sizePt: pt(7.5),
         filter: e('all', oneOf('class', ['street_cabinet', 'street_lamp', 'water_well']), e('has', 'ref')),
@@ -112,7 +116,7 @@ function furniture(): LayerSpecification[] {
       colour: 'rgb(80,45,22)', opacity: 0.75, halo: 'rgba(189,219,189,0.75)', buffer: pt(1.75), layout: beside(0),
     }),
   )
-  return out
+  return [...out, ...counts]
 }
 
 function places(from: 'place_node' | 'place_polygon'): LayerSpecification[] {

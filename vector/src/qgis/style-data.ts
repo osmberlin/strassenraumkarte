@@ -41,7 +41,7 @@ export type QgisTemplate = {
   renderer?: {
     symbolLevels: boolean
     attr?: string
-    orderBy: { expr: string; asc: boolean }[]
+    orderBy: { expr: string; asc: boolean; nullsFirst: boolean }[]
     effects?: QgisEffect[]
     rules: QgisRule[]
   }

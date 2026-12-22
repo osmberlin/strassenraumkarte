@@ -147,7 +147,7 @@ def renderer(el):
     symbols = {s.get("name"): s for s in (el.find("symbols") if el.find("symbols") is not None else [])}
     out = {"symbolLevels": el.get("symbollevels") == "1", "rules": []}
     order = [
-        {"expr": re.sub(r"\s+", " ", o.text or "").strip(), "asc": o.get("asc") == "1"}
+        {"expr": re.sub(r"\s+", " ", o.text or "").strip(), "asc": o.get("asc") == "1", "nullsFirst": o.get("nullsFirst") == "1"}
         for o in el.iter("orderByClause")
     ]
     # `tid` is the stable tie-break the project adds everywhere: the export keeps it as feature order.

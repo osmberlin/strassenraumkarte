@@ -44,12 +44,30 @@ async function pool<T, R>(items: T[], f: (item: T) => Promise<R>): Promise<R[]> 
 
 // ---------------------------------------------------------------- icons
 
+/** A single picture: averaged over the source pixels, as Qt does; soft shadows need little resolution. */
+async function photoImage(id: string, op: Op, radiusPx: number): Promise<Image> {
+  const src = await rawImage(readStyleFile(op.ref)!)
+  const oversample = op.ref.includes('_shadow/') ? 0.5 : ICON_OVERSAMPLE
+  const r = Math.min(MAX_ICON_RADIUS_PX, Math.max(2, radiusPx * oversample))
+  const width = Math.min(src.width, Math.max(1, Math.ceil(op.w * r)))
+  const height = Math.max(1, Math.round((op.h ? op.h / op.w : src.height / src.width) * width))
+  const image = sharp(await areaAverage(src, width, height)).ensureAlpha()
+  const png = await (op.opacity === undefined ? image : sharp(await image.png().toBuffer()).composite([{ input: Buffer.from([255, 255, 255, Math.round(op.opacity * 255)]), raw: { width: 1, height: 1, channels: 4 }, tile: true, blend: 'dest-in' }]))
+    .extend({ top: 1, bottom: 1, left: 1, right: 1, background: '#0000' }).png().toBuffer()
+  return { id, png, width: width + 2, height: height + 2, pixelRatio: width / (op.w * ICON_RADIUS_PX) }
+}
+
 async function iconImages(id: string, icon: Icon): Promise<Image[]> {
   const images: Image[] = []
   for (const z of ICON_LODS) {
     if (z < icon.zooms[0] || z > icon.zooms[1]) continue
     const ops = icon.lods ? icon.lods[z] : icon.ops
     if (!ops) continue
+    const photo = ops.length === 1 && ops[0]!.kind === 'image' && !icon.shadow ? ops[0]! : null
+    if (photo) {
+      images.push(await photoImage(`${id}/${z}`, photo, icon.radius * pxPerMapUnit(z)))
+      continue
+    }
     const scale = pxPerMapUnit(z) * ICON_OVERSAMPLE
     // Radius in stored pixels; tiny icons keep enough pixels for their colour.
     const r = Math.min(MAX_ICON_RADIUS_PX, Math.max(2, icon.radius * scale))

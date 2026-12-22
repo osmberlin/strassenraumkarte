@@ -710,6 +710,14 @@ function lineShadow(base: object, layout: unknown, paint: Record<string, unknown
   } as unknown as LayerSpecification
 }
 
+/** Photos (`t` = width in map units) are drawn in whole pixels, rounded down, as QGIS does. */
+function iconSize(z: number): Expr {
+  const px = Number(pxPerMapUnit(z).toPrecision(6))
+  const size = e('*', e('get', 's'), Number((px / ICON_RADIUS_PX).toPrecision(6)))
+  const width = e('*', e('get', 't'), px)
+  return e('case', e('has', 't'), e('*', size, e('/', e('max', 1, e('floor', width)), width)), size)
+}
+
 function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpecification {
   const suffix = shadow ? '~' : ''
   const at = (z: number) => e('concat', 'symbols:', e('get', 'i'), `${suffix}/${z}`)
@@ -717,7 +725,7 @@ function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpe
     ...base, type: 'symbol',
     layout: {
       'icon-image': e('step', e('zoom'), at(ICON_LODS[0]!), ...ICON_LODS.slice(1).flatMap((z) => [z, at(z)])),
-      'icon-size': e('interpolate', e('exponential', 2), e('zoom'), ...[13, 21].flatMap((z) => [z, e('*', e('get', 's'), Number((pxPerMapUnit(z) / ICON_RADIUS_PX).toPrecision(6)))])),
+      'icon-size': e('interpolate', e('exponential', 2), e('zoom'), ...[13, 14, 15, 16, 17, 18, 19, 20, 21].flatMap((z) => [z, iconSize(z)])),
       'icon-rotate': e('get', 'r'),
       'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
       'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-z-order': 'source',

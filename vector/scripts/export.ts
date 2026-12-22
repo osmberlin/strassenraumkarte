@@ -198,14 +198,17 @@ function iconFor(symbol: QgisSymbol, row: Row, lineAngle: number, alpha: number,
   if (!marker) return null
   const effect = t.renderer!.effects?.find((x) => x.type === 'dropShadow')
   const shadow = effect ? { blurMU: Number(effect.blur_level), colour: effect.color! } : undefined
-  const key = JSON.stringify([lods ?? marker.ops, shadow])
+  // A photo gets one image per size class, so small trees are not shrunk from the largest one.
+  const photo = marker.ops.length === 1 && marker.ops[0]!.kind === 'image' ? marker.ops[0]! : null
+  const sizeClass = photo && !lods ? Math.round(Math.log2(marker.radius) * 2) : 0
+  const key = JSON.stringify([lods ?? marker.ops, shadow, sizeClass])
   const id = Bun.hash(key).toString(36).slice(0, 7)
   const icon = icons.get(id)
   if (icon) {
     icon.radius = Math.max(icon.radius, marker.radius)
     icon.zooms = [Math.min(icon.zooms[0], lo), Math.max(icon.zooms[1], hi)]
   } else icons.set(id, { radius: marker.radius, zooms: [lo, hi], ...(lods ? { lods } : { ops: marker.ops }), ...(shadow ? { shadow } : {}) })
-  return { shift: marker.shift, attrs: { i: id, s: +marker.radius.toFixed(3), r: +marker.rotate.toFixed(1) } }
+  return { shift: marker.shift, attrs: { i: id, s: +marker.radius.toFixed(3), r: +marker.rotate.toFixed(1), ...(photo ? { t: +(photo.w * marker.radius).toFixed(3) } : {}) } }
 }
 
 /** Points along lines and rings, as QGIS places them (`offset_along_line`, then every `interval`). */
@@ -274,7 +277,6 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
   }
 }
 
-/** The strokes of a hashed line: `hash_length` long, across the line (plus `hash_angle`). */
 /** The dashes of a line, counted from its start; without a gap the line itself. */
 function cutDashes(line: Pt[], length: number, gap: number): Pt[][] {
   if (!(length > 0) || !(gap > 0)) return [line]
@@ -299,6 +301,7 @@ function cutDashes(line: Pt[], length: number, gap: number): Pt[][] {
   return out
 }
 
+/** The strokes of a hashed line: `hash_length` long, across the line (plus `hash_angle`). */
 function hashes(id: string, t: QgisTemplate, ri: number, l: QgisSymbolLayer, row: Row) {
   const env = envOf(row)
   const val = (src: string | undefined) => (src ? evaluate(parseExpression(src), env) : null)
@@ -433,8 +436,7 @@ function orderRows(t: QgisTemplate, rows: Row[]): Row[] {
     for (const [i, o] of by.entries()) {
       const [x, y] = [key.get(a)![i]!, key.get(b)![i]!]
       if (x === y) continue
-      // NULLs first when ascending (QGIS "nullsFirst" is off for descending).
-      if (x === null || y === null) return (x === null ? -1 : 1) * (o.asc ? 1 : -1)
+      if (x === null || y === null) return (x === null) === o.nullsFirst ? -1 : 1
       const d = typeof x === 'number' && typeof y === 'number' ? x - y : asText(x) < asText(y) ? -1 : 1
       if (d) return o.asc ? d : -d
     }
