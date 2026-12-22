@@ -164,7 +164,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             by_name: dict = {}
             for layer in layers:
                 by_name.setdefault(layer.name(), []).append(layer)
-            sets = [(os.path.join(args.out, re.sub(r"\W+", "-", n)), group) for n, group in by_name.items()]
+            sets = [(os.path.join(args.out, re.sub(r"\W+", "-", n.replace("<", "lt").replace(">", "gt"))), group) for n, group in by_name.items()]
         for (out, layers), (z, x, y) in itertools.product(sets, tiles):
             mt = xyz_tiles.MetaTile(z, x, x, y, y, x - g, x + g, y - g, y + g)
             t0 = time.time()

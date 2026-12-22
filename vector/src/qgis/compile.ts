@@ -46,7 +46,7 @@ export const scaleAtZoom = (zoom: number) => 591_657_528 / 2 ** (zoom + 1)
 export const ICON_LODS = [15, 16, 17, 18, 19]
 /** Logical px of an icon's radius on every sprite. */
 export const ICON_RADIUS_PX = 4
-export const PATTERN_LODS = [15, 16, 17, 18, 19]
+export const PATTERN_LODS = [15, 16, 17, 18, 19, 20]
 
 const e = (...x: unknown[]) => x as unknown as Expr
 const varsAt = (zoom: number): Vars => ({ '@mercator_scale': MERCATOR_SCALE, '@project_folder': '', '@map_scale': scaleAtZoom(zoom) })
@@ -302,10 +302,13 @@ class Compiler {
         if (typeof file !== 'string') throw new Error(`${t.name}: data-defined texture file`)
         const mapUnit = l.props.width_unit === 'MapUnit'
         const paint: Record<string, Expr> = { 'fill-opacity': times(alpha, Number(l.props.alpha ?? 1)), ...this.origin(table, l) }
+        // QGIS paints a brush: no smoothing, no line along the edge.
+        const brush = { 'fill-pattern-nearest': 1, 'fill-antialias': false }
+        paint['fill-pattern-rotate'] = l.dd?.angle ? value(this.parse(table, l.dd.angle), 'number', VARS) : Number(l.props.angle ?? 0)
         if (!mapUnit) {
           this.out.patterns.set(`pixel:${file}`, { kind: 'pixel', file })
           paint['fill-pattern'] = `pixel:${file}`
-          out.push({ rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture-px', paint: {} }, paint })
+          out.push({ rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture-px', paint: brush }, paint })
           return out
         }
         const widths = l.dd?.width ? this.parse(table, l.dd.width) : ({ k: 'lit', v: Number(l.props.width) } as Ast)
@@ -314,8 +317,7 @@ class Compiler {
           this.out.patterns.set(id, { kind: 'raster', file, widthMU: Number(w) })
           return id
         })
-        paint['fill-pattern-rotate'] = l.dd?.angle ? value(this.parse(table, l.dd.angle), 'number', VARS) : Number(l.props.angle ?? 0)
-        out.push({ rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture', paint: { 'fill-pattern-reference-zoom': LOD_ZOOM } }, paint })
+        out.push({ rule: ri, type: 'fill', when: enabled, fixed: { suffix: 'texture', paint: { ...brush, 'fill-pattern-reference-zoom': LOD_ZOOM } }, paint })
         return out
       }
       case 'LinePatternFill': {
@@ -501,12 +503,13 @@ class Compiler {
             if (type === 'line') {
               push(lineShadow({ ...zooms, source: SOURCE_ID, 'source-layer': sourceLayer, ...(filter === true ? {} : { filter }) }, g[0]!.fixed.layout, paint, rendererShadow))
             } else if (!rendererSource) {
-              // Shadow only: overlapping shapes darken each other per feature.
+              // Shadow only: one shadow of all shapes together.
               Object.assign(paint, {
-                'fill-color': rendererShadow.color, 'fill-opacity': Number(rendererShadow.opacity), 'fill-antialias': false,
+                'fill-color': rendererShadow.color, 'fill-layer-opacity': Number(rendererShadow.opacity), 'fill-antialias': false,
                 'fill-layer-blur': metresInterpolate(Number(rendererShadow.blur_level), 1, 0), 'fill-layer-blend': 'multiply',
               })
               delete paint['fill-outline-color']
+              delete paint['fill-opacity']
               if (Number(rendererShadow.offset_distance) > 0) {
                 paint['fill-translate'] = metreOffsetTranslate(Number(rendererShadow.offset_distance), Number(rendererShadow.offset_angle), 0)
                 paint['fill-translate-anchor'] = 'map'

@@ -98,6 +98,37 @@ const empty = (w: number, h: number) => sharp({ create: { width: w, height: h, c
 const svgPng = (w: number, h: number, body: string) =>
   sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">${body}</svg>`)).ensureAlpha().png().toBuffer()
 
+type Raw = { data: Buffer; width: number; height: number }
+const rawImage = async (file: string | Buffer): Promise<Raw> => {
+  const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  return { data, width: info.width, height: info.height }
+}
+
+/** Smaller copy, each pixel the mean of the area it covers (Qt's smooth scaling). */
+async function areaAverage(src: Raw, width: number, height: number): Promise<Buffer> {
+  const spans = (n: number, m: number) => Array.from({ length: m }, (_, i) => {
+    const [a, b] = [(i * n) / m, ((i + 1) * n) / m]
+    const out: [number, number][] = []
+    for (let j = Math.floor(a); j < Math.min(n, Math.ceil(b)); j++) out.push([j, ((Math.min(b, j + 1) - Math.max(a, j)) * m) / n])
+    return out
+  })
+  const [xs, ys] = [spans(src.width, width), spans(src.height, height)]
+  const data = Buffer.alloc(width * height * 4)
+  ys.forEach((ySpan, y) => xs.forEach((xSpan, x) => {
+    const sum = [0, 0, 0, 0]
+    for (const [j, fy] of ySpan) for (const [i, fx] of xSpan) {
+      const o = (j * src.width + i) * 4
+      const a = src.data[o + 3]! * fx * fy
+      for (let c = 0; c < 3; c++) sum[c]! += src.data[o + c]! * a
+      sum[3]! += a
+    }
+    const o = (y * width + x) * 4
+    for (let c = 0; c < 3; c++) data[o + c] = sum[3] ? Math.round(sum[c]! / sum[3]!) : 0
+    data[o + 3] = Math.round(sum[3]!)
+  }))
+  return sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer()
+}
+
 async function patternImages(id: string, p: PatternRecipe, ratio: number): Promise<Image[]> {
   if (p.kind === 'pixel') {
     const png = await sharp(readStyleFile(p.file.replace(/^\//, ''))!).ensureAlpha().png().toBuffer({ resolveWithObject: true })
@@ -114,17 +145,13 @@ async function patternImages(id: string, p: PatternRecipe, ratio: number): Promi
     let pr = ratio
     const mu = pxPerMapUnit(z)
     if (p.kind === 'raster') {
-      const file = readStyleFile(p.file.replace(/^\//, ''))!
-      const src = await sharp(file).metadata()
-      // More pixels than the source has only cost memory.
-      if (p.widthMU * mu * pr > src.width! * 1.2) pr = 1
-      const w = periods(p.widthMU * mu * pr, Math.min(MAX_PATTERN_PX, 4 * p.widthMU * mu * pr))
-      const height = (p.widthMU * src.height!) / src.width!
-      const h = src.height === src.width ? w : periods(height * mu * pr, MAX_PATTERN_PX)
-      const tile = await sharp(file).ensureAlpha().resize(Math.max(1, Math.round(w.px / w.n)), Math.max(1, Math.round(h.px / h.n)), { kernel: 'lanczos3', fit: 'fill' }).png().toBuffer()
-      const [tw, th] = [Math.max(1, Math.round(w.px / w.n)), Math.max(1, Math.round(h.px / h.n))]
-      const sheet = await sharp({ create: { width: tw * w.n, height: th * h.n, channels: 4, background: '#0000' } }).composite([{ input: tile, tile: true }]).png().toBuffer()
-      out.push({ id: `${id}/${z}`, png: await sharp(sheet).resize(w.px, h.px, { fit: 'fill' }).png().toBuffer(), width: w.px, height: h.px, pixelRatio: pr })
+      // QGIS rounds the width to whole pixels and never enlarges the image.
+      const src = await rawImage(readStyleFile(p.file.replace(/^\//, ''))!)
+      const natural = Math.max(1, Math.round(p.widthMU * mu))
+      if (natural * pr > src.width * 1.2) pr = 1
+      const width = Math.min(src.width, natural * pr)
+      const height = Math.max(1, Math.round((width * src.height) / src.width))
+      out.push({ id: `${id}/${z}`, png: await areaAverage(src, width, height), width, height, pixelRatio: pr })
     } else if (p.kind === 'hatch') {
       const h = periods(p.distanceMU * mu * pr, 256)
       const step = h.px / h.n
@@ -181,8 +208,9 @@ await mkdir(OUT, { recursive: true })
 const patterns = [...compileQgisStyle().patterns]
 for (const ratio of [1, 2]) {
   const images = (await pool(patterns, ([id, p]) => patternImages(id, p, ratio))).flat()
-  await writeSheet(images, `strassenraumkarte${ratio === 2 ? '@2x' : ''}`, 2048, true)
+  await writeSheet(images, `strassenraumkarte${ratio === 2 ? '@2x' : ''}`, 2048, ratio === 2)
 }
+if (process.argv.includes('--patterns')) process.exit(0)
 const icons = Object.entries((await Bun.file(path.join(ROOT, 'out', 'icons.json')).json()) as Record<string, Icon>)
 await writeSheet((await pool(icons, ([id, i]) => iconImages(id, i))).flat(), 'strassenraumkarte-symbols', 4096, false)
 // The icons already carry 2× pixels.

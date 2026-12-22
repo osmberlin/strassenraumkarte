@@ -1,5 +1,5 @@
 diff --git a/dist/maplibre-gl-dev.mjs b/dist/maplibre-gl-dev.mjs
-index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55c7a55298 100644
+index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..747bfc71cc02895cc4a56cb19954c758bf803cde 100644
 --- a/dist/maplibre-gl-dev.mjs
 +++ b/dist/maplibre-gl-dev.mjs
 @@ -8282,17 +8282,18 @@ const shaders = {
@@ -8,8 +8,8 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	fillOutline: prepare("in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=outline_color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
 -	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
 -	fillPattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);fragColor=mix(color1,color2,u_fade)*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileZoomRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileZoomRatio,a_pos);}"),
-+	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/((u_pattern_ground > 0.0 ? u_pattern_ground : fromScale)*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_a;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileRatio,a_pos);}v_pos_b=v_pos_a;}v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
-+	fillPattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);fragColor=mix(color1,color2,u_fade)*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileZoomRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileZoomRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/((u_pattern_ground > 0.0 ? u_pattern_ground : fromScale)*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_a;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileZoomRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileZoomRatio,a_pos);}v_pos_b=v_pos_a;}}"),
++	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/(u_pattern_ground > 0.0 ? u_pattern_ground*display_size_b : fromScale*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_b;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileRatio,a_pos);}v_pos_b=v_pos_a;}v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
++	fillPattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform float u_pattern_nearest;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);if (u_pattern_nearest > 0.0) {vec2 near_size=pattern_br_b-pattern_tl_b;float near_step=length(dFdx(v_pos_b*near_size));float near_k=u_pattern_nearest*smoothstep(0.7,0.95,near_step)*(1.0-smoothstep(1.05,1.3,near_step));imagecoord_b=mix(imagecoord_b,(floor(imagecoord_b*near_size)+0.5)/near_size,near_k);}vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);fragColor=mix(color1,color2,u_fade)*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileZoomRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileZoomRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/(u_pattern_ground > 0.0 ? u_pattern_ground*display_size_b : fromScale*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_b;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileZoomRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileZoomRatio,a_pos);}v_pos_b=v_pos_a;}}"),
  	fillExtrusion: prepare("in vec4 v_color;void main() {fragColor=v_color;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec3 u_lightcolor;uniform lowp vec3 u_lightpos;uniform lowp vec3 u_lightpos_globe;uniform lowp float u_lightintensity;uniform float u_vertical_gradient;uniform lowp float u_opacity;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;layout(location=1) in vec4 a_normal_ed;\n#ifdef TERRAIN3D\nlayout(location=2) in vec2 a_centroid;\n#endif\nout vec4 v_color;\n#pragma maplibre: define highp float base\n#pragma maplibre: define highp float height\n#pragma maplibre: define highp vec4 color\nvoid main() {\n#pragma maplibre: initialize highp float base\n#pragma maplibre: initialize highp float height\n#pragma maplibre: initialize highp vec4 color\nvec3 normal=a_normal_ed.xyz;\n#ifdef TERRAIN3D\nfloat height_terrain3d_offset=get_elevation(a_centroid);float base_terrain3d_offset=height_terrain3d_offset-(base > 0.0 ? 0.0 : 10.0);\n#else\nfloat height_terrain3d_offset=0.0;float base_terrain3d_offset=0.0;\n#endif\nbase=max(0.0,base)+base_terrain3d_offset;height=max(0.0,height)+height_terrain3d_offset;float t=mod(normal.x,2.0);float elevation=t > 0.0 ? height : base;vec2 posInTile=a_pos+u_fill_translate;\n#ifdef GLOBE\nvec3 spherePos=projectToSphere(posInTile,a_pos);gl_Position=interpolateProjectionFor3D(posInTile,spherePos,elevation);\n#else\ngl_Position=u_projection_matrix*vec4(posInTile,elevation,1.0);\n#endif\nfloat colorvalue=color.r*0.2126+color.g*0.7152+color.b*0.0722;v_color=vec4(0.0,0.0,0.0,1.0);vec4 ambientlight=vec4(0.03,0.03,0.03,1.0);color+=ambientlight;vec3 normalForLighting=normal/16384.0;float directional=clamp(dot(normalForLighting,u_lightpos),0.0,1.0);\n#ifdef GLOBE\nmat3 rotMatrix=globeGetRotationMatrix(spherePos);normalForLighting=rotMatrix*normalForLighting;directional=mix(directional,clamp(dot(normalForLighting,u_lightpos_globe),0.0,1.0),u_projection_transition);\n#endif\ndirectional=mix((1.0-u_lightintensity),max((1.0-colorvalue+u_lightintensity),1.0),directional);if (normal.y !=0.0) {directional*=((1.0-u_vertical_gradient)+(u_vertical_gradient*clamp((t+base)*pow(height/150.0,0.5),mix(0.7,0.98,1.0-u_lightintensity),1.0)));}v_color.r+=clamp(color.r*directional*u_lightcolor.r,mix(0.0,0.3,1.0-u_lightcolor.r),1.0);v_color.g+=clamp(color.g*directional*u_lightcolor.g,mix(0.0,0.3,1.0-u_lightcolor.g),1.0);v_color.b+=clamp(color.b*directional*u_lightcolor.b,mix(0.0,0.3,1.0-u_lightcolor.b),1.0);v_color*=u_opacity;}"),
  	fillExtrusionPattern: prepare("uniform vec2 u_texsize;uniform float u_fade;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;in vec4 v_lighting;\n#pragma maplibre: define lowp float base\n#pragma maplibre: define lowp float height\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float base\n#pragma maplibre: initialize lowp float height\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);vec4 mixedColor=mix(color1,color2,u_fade);fragColor=mixedColor*v_lighting;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform float u_height_factor;uniform vec3 u_scale;uniform float u_vertical_gradient;uniform lowp float u_opacity;uniform vec2 u_fill_translate;uniform vec3 u_lightcolor;uniform lowp vec3 u_lightpos;uniform lowp vec3 u_lightpos_globe;uniform lowp float u_lightintensity;layout(location=0) in vec2 a_pos;layout(location=1) in vec4 a_normal_ed;\n#ifdef TERRAIN3D\nlayout(location=2) in vec2 a_centroid;\n#endif\n#ifdef GLOBE\nout vec3 v_sphere_pos;\n#endif\nout vec2 v_pos_a;out vec2 v_pos_b;out vec4 v_lighting;\n#pragma maplibre: define lowp float base\n#pragma maplibre: define lowp float height\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float base\n#pragma maplibre: initialize lowp float height\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec3 normal=a_normal_ed.xyz;float edgedistance=a_normal_ed.w;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;\n#ifdef TERRAIN3D\nfloat height_terrain3d_offset=get_elevation(a_centroid);float base_terrain3d_offset=height_terrain3d_offset-(base > 0.0 ? 0.0 : 10.0);\n#else\nfloat height_terrain3d_offset=0.0;float base_terrain3d_offset=0.0;\n#endif\nbase=max(0.0,base)+base_terrain3d_offset;height=max(0.0,height)+height_terrain3d_offset;float t=mod(normal.x,2.0);float elevation=t > 0.0 ? height : base;vec2 posInTile=a_pos+u_fill_translate;\n#ifdef GLOBE\nvec3 spherePos=projectToSphere(posInTile,a_pos);vec3 elevatedPos=spherePos*(1.0+elevation/GLOBE_RADIUS);v_sphere_pos=elevatedPos;gl_Position=interpolateProjectionFor3D(posInTile,spherePos,elevation);\n#else\ngl_Position=u_projection_matrix*vec4(posInTile,elevation,1.0);\n#endif\nvec2 pos=normal.x==1.0 && normal.y==0.0 && normal.z==16384.0\n? a_pos\n: vec2(edgedistance,elevation*u_height_factor);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,pos);v_lighting=vec4(0.0,0.0,0.0,1.0);float directional=clamp(dot(normal/16383.0,u_lightpos),0.0,1.0);directional=mix((1.0-u_lightintensity),max((0.5+u_lightintensity),1.0),directional);if (normal.y !=0.0) {directional*=((1.0-u_vertical_gradient)+(u_vertical_gradient*clamp((t+base)*pow(height/150.0,0.5),mix(0.7,0.98,1.0-u_lightintensity),1.0)));}v_lighting.rgb+=clamp(directional*u_lightcolor,mix(vec3(0.0),vec3(0.3),1.0-u_lightcolor),vec3(1.0));v_lighting*=u_opacity;}"),
  	hillshadePrepare: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform sampler2D u_image;in vec2 v_pos;uniform vec2 u_dimension;uniform float u_zoom;uniform vec4 u_unpack;float getElevation(vec2 coord,float bias) {vec4 data=texture(u_image,coord)*255.0;data.a=-1.0;return dot(data,u_unpack);}void main() {vec2 epsilon=1.0/u_dimension;float tileSize=u_dimension.x-2.0;float a=getElevation(v_pos+vec2(-epsilon.x,-epsilon.y),0.0);float b=getElevation(v_pos+vec2(0,-epsilon.y),0.0);float c=getElevation(v_pos+vec2(epsilon.x,-epsilon.y),0.0);float d=getElevation(v_pos+vec2(-epsilon.x,0),0.0);float e=getElevation(v_pos,0.0);float f=getElevation(v_pos+vec2(epsilon.x,0),0.0);float g=getElevation(v_pos+vec2(-epsilon.x,epsilon.y),0.0);float h=getElevation(v_pos+vec2(0,epsilon.y),0.0);float i=getElevation(v_pos+vec2(epsilon.x,epsilon.y),0.0);float exaggerationFactor=u_zoom < 2.0 ? 0.4 : u_zoom < 4.5 ? 0.35 : 0.3;float exaggeration=u_zoom < 15.0 ? (u_zoom-15.0)*exaggerationFactor : 0.0;vec2 deriv=vec2((c+f+f+i)-(a+d+d+g),(g+h+h+i)-(a+b+b+c))*tileSize/pow(2.0,exaggeration+(28.2562-u_zoom));fragColor=clamp(vec4(deriv.x/8.0+0.5,deriv.y/8.0+0.5,1.0,1.0),0.0,1.0);\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform mat4 u_matrix;uniform vec2 u_dimension;layout(location=0) in vec2 a_pos;layout(location=1) in vec2 a_texture_pos;out vec2 v_pos;void main() {gl_Position=u_matrix*vec4(a_pos,0,1);highp vec2 epsilon=1.0/u_dimension;float scale=(u_dimension.x-2.0)/u_dimension.x;v_pos=(a_texture_pos/8192.0)*scale+epsilon;}"),
@@ -55,21 +55,23 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  //#endregion
  //#region src/webgl/cull_face_mode.ts
  const FRONT = 1028;
-@@ -14546,6 +14567,8 @@ const fillPatternUniforms = (context, locations) => ({
+@@ -14546,6 +14567,9 @@ const fillPatternUniforms = (context, locations) => ({
  	"u_pixel_coord_lower": new Uniform2f(context, locations.u_pixel_coord_lower),
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
 +	"u_pattern_ground": new Uniform1f(context, locations.u_pattern_ground),
 +	"u_pattern_block": new Uniform4f(context, locations.u_pattern_block),
++	"u_pattern_nearest": new Uniform1f(context, locations.u_pattern_nearest),
  	"u_fill_translate": new Uniform2f(context, locations.u_fill_translate)
  });
  const fillOutlineUniforms = (context, locations) => ({
-@@ -14560,15 +14583,38 @@ const fillOutlinePatternUniforms = (context, locations) => ({
+@@ -14560,15 +14584,41 @@ const fillOutlinePatternUniforms = (context, locations) => ({
  	"u_pixel_coord_lower": new Uniform2f(context, locations.u_pixel_coord_lower),
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
 +	"u_pattern_ground": new Uniform1f(context, locations.u_pattern_ground),
 +	"u_pattern_block": new Uniform4f(context, locations.u_pattern_block),
++	"u_pattern_nearest": new Uniform1f(context, locations.u_pattern_nearest),
  	"u_fill_translate": new Uniform2f(context, locations.u_fill_translate)
  });
 -const fillPatternUniformValues = (painter, crossfade, tile, translate) => extend(patternUniformValues(crossfade, painter, tile), { "u_fill_translate": translate });
@@ -93,7 +95,9 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
 +const fillPatternUniformValues = (painter, crossfade, tile, translate, layer) => extend(patternUniformValues(crossfade, painter, tile), {
 +	"u_fill_translate": translate,
 +	"u_pattern_ground": patternGroundScale(painter, layer),
-+	"u_pattern_block": patternBlock(painter, tile)
++	"u_pattern_block": patternBlock(painter, tile),
++	"u_fade": patternGroundScale(painter, layer) > 0 ? 1 : crossfade.t,
++	"u_pattern_nearest": layer ? layer.paint.get("fill-pattern-nearest") : 0
 +});
  const fillUniformValues = (translate) => ({ "u_fill_translate": translate });
  const fillOutlineUniformValues = (drawingBufferSize, translate) => ({
@@ -105,7 +109,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  //#endregion
  //#region src/webgl/program/circle_program.ts
  const circleUniforms = (context, locations) => ({
-@@ -14760,6 +14806,7 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
+@@ -14760,6 +14810,7 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
  //#endregion
  //#region src/webgl/program/line_program.ts
  const lineUniforms = (context, locations) => ({
@@ -113,7 +117,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	"u_translation": new Uniform2f(context, locations.u_translation),
  	"u_ratio": new Uniform1f(context, locations.u_ratio),
  	"u_device_pixel_ratio": new Uniform1f(context, locations.u_device_pixel_ratio),
-@@ -14814,6 +14861,8 @@ const lineGradientSDFUniforms = (context, locations) => ({
+@@ -14814,6 +14865,8 @@ const lineGradientSDFUniforms = (context, locations) => ({
  const lineUniformValues = (painter, tile, layer, ratioScale) => {
  	const transform = painter.transform;
  	return {
@@ -122,7 +126,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		"u_translation": calculateTranslation(painter, tile, layer),
  		"u_ratio": ratioScale / pixelsToTileUnits(tile, 1, transform.zoom),
  		"u_device_pixel_ratio": painter.pixelRatio,
-@@ -14888,6 +14937,34 @@ const layerOpacityUniformValues = (opacity, textureUnit) => ({
+@@ -14888,6 +14941,34 @@ const layerOpacityUniformValues = (opacity, textureUnit) => ({
  	"u_image": textureUnit,
  	"u_opacity": opacity
  });
@@ -157,7 +161,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  //#endregion
  //#region src/webgl/program/raster_program.ts
  const rasterUniforms = (context, locations) => ({
-@@ -15163,6 +15240,7 @@ const programUniforms = {
+@@ -15163,6 +15244,7 @@ const programUniforms = {
  	linePattern: linePatternUniforms,
  	lineSDF: lineSDFUniforms,
  	lineGradientSDF: lineGradientSDFUniforms,
@@ -165,7 +169,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	layerOpacity: layerOpacityUniforms,
  	raster: rasterUniforms,
  	symbolIcon: symbolIconUniforms,
-@@ -16044,6 +16122,20 @@ function createQuadTriangles(quadCount) {
+@@ -16044,6 +16126,20 @@ function createQuadTriangles(quadCount) {
  const identityMat4 = identity(/* @__PURE__ */ new Float32Array(16));
  function drawSymbols(painter, tileManager, layer, coords, variableOffsets, renderOptions) {
  	if (painter.renderPass !== "translucent") return;
@@ -186,7 +190,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	const { isRenderingToTexture } = renderOptions;
  	const stencilMode = StencilMode.disabled;
  	const colorMode = painter.colorModeForRenderPass();
-@@ -16577,14 +16669,98 @@ function bindLayerOpacity(painter, width, height) {
+@@ -16577,14 +16673,98 @@ function bindLayerOpacity(painter, width, height) {
  	fbo.height = height;
  	painter.context.bindFramebuffer.set(fbo.framebuffer);
  }
@@ -287,7 +291,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	painter.currentStencilSource = void 0;
  }
  //#endregion
-@@ -16642,12 +16818,17 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
+@@ -16642,12 +16822,17 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
  	const opacity = layer.paint.get("line-opacity");
  	const width = layer.paint.get("line-width");
  	const layerOpacity = layer.paint.get("line-layer-opacity");
@@ -307,7 +311,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		return;
  	}
  	drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain);
-@@ -16755,16 +16936,23 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
+@@ -16755,16 +16940,23 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
  	const color = layer.paint.get("fill-color");
  	const opacity = layer.paint.get("fill-opacity");
  	const layerOpacity = layer.paint.get("fill-layer-opacity");
@@ -334,7 +338,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	if (fillEligibleForOpaque && painter.renderPass === "opaque") {
  		const { isRenderingToTexture } = renderOptions;
  		const colorMode = painter.colorModeForRenderPass();
-@@ -16835,12 +17023,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
+@@ -16835,12 +17027,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
  		if (!isOutline) {
  			indexBuffer = bucket.indexBuffer;
  			segments = bucket.segments;
@@ -349,7 +353,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		}
  		const stencil = painter.stencilModeForClipping(coord);
  		program.draw(painter.context, drawMode, depthMode, stencil, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, indexBuffer, segments, layer.paint, painter.transform.zoom, programConfiguration);
-@@ -17624,6 +17812,8 @@ var Painter = class Painter {
+@@ -17624,6 +17816,8 @@ var Painter = class Painter {
  		this.drawFunctions = webglDrawFunctions;
  		this.context = new Context(gl);
  		this.transform = transform;
@@ -358,7 +362,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		this.layerOpacityFbo = null;
  		this._tileTextures = {};
  		this._rttObjectRecyclePool = [];
-@@ -17982,9 +18172,11 @@ var Painter = class Painter {
+@@ -17982,9 +18176,11 @@ var Painter = class Painter {
  				if (renderOptions.isRenderingGlobe && !this.style.map.terrain) this._renderTilesDepthBuffer();
  			}
  			const coords = (layer.type === "symbol" ? coordsDescendingSymbol : coordsDescending)[layer.source];
@@ -370,7 +374,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		if (renderOptions.isRenderingGlobe) this.drawFunctions.atmosphere(this, this.style.sky, this.style.light);
  		if (this.options.showTileBoundaries) {
  			const selectedSource = selectDebugSource(this.style, this.transform.zoom);
-@@ -18019,6 +18211,30 @@ var Painter = class Painter {
+@@ -18019,6 +18215,30 @@ var Painter = class Painter {
  		this.terrainFacilitator.coordsDirty = false;
  		this.drawFunctions.terrainCoords(this, this.style.map.terrain);
  	}
@@ -401,7 +405,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  	renderLayer(painter, tileManager, layer, coords, renderOptions) {
  		if (layer.isHidden(this.transform.zoom)) return;
  		if (layer.type !== "background" && layer.type !== "custom" && !(coords || []).length) return;
-@@ -18188,7 +18404,13 @@ var Painter = class Painter {
+@@ -18188,7 +18408,13 @@ var Painter = class Painter {
  			this._rttSharedFbo = null;
  		}
  		this.layerOpacityFbo?.destroy();
@@ -416,10 +420,10 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..47a0edc3c8bc2680476980444990cd55
  		if (this.debugBuffer) this.debugBuffer.destroy();
  		if (this.rasterBoundsBuffer) this.rasterBoundsBuffer.destroy();
 diff --git a/dist/maplibre-gl-shared-dev.mjs b/dist/maplibre-gl-shared-dev.mjs
-index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c287b90817 100644
+index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..eed8177a73dbad8e9c111e7d13afadd757d78240 100644
 --- a/dist/maplibre-gl-shared-dev.mjs
 +++ b/dist/maplibre-gl-shared-dev.mjs
-@@ -4564,6 +4564,118 @@ const latest = {
+@@ -4564,6 +4564,129 @@ const latest = {
  			},
  			"property-type": "data-driven"
  		},
@@ -516,6 +520,17 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
 +			},
 +			"property-type": "data-driven"
 +		},
++		"fill-pattern-nearest": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
 +		"fill-pattern-rotate": {
 +			"type": "number",
 +			"default": 0,
@@ -538,7 +553,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -4766,6 +4878,49 @@ const latest = {
+@@ -4766,6 +4889,49 @@ const latest = {
  			},
  			"property-type": "data-driven"
  		},
@@ -588,7 +603,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  		"line-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -5167,6 +5322,17 @@ const latest = {
+@@ -5167,6 +5333,17 @@ const latest = {
  		}
  	},
  	paint_symbol: {
@@ -606,7 +621,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  		"icon-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -18682,6 +18848,17 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
+@@ -18682,6 +18859,18 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
  	"fill-antialias": new DataConstantProperty(latest["paint_fill"]["fill-antialias"], "fill-antialias"),
  	"fill-opacity": new DataDrivenProperty(latest["paint_fill"]["fill-opacity"], "fill-opacity"),
  	"fill-layer-opacity": new DataConstantProperty(latest["paint_fill"]["fill-layer-opacity"], "fill-layer-opacity"),
@@ -615,6 +630,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
 +	"fill-layer-blur-mode": new DataConstantProperty(latest["paint_fill"]["fill-layer-blur-mode"], "fill-layer-blur-mode"),
 +	"fill-pattern-origin-x": new DataDrivenProperty(latest["paint_fill"]["fill-pattern-origin-x"], "fill-pattern-origin-x"),
 +	"fill-pattern-origin-y": new DataDrivenProperty(latest["paint_fill"]["fill-pattern-origin-y"], "fill-pattern-origin-y"),
++	"fill-pattern-nearest": new DataConstantProperty(latest["paint_fill"]["fill-pattern-nearest"], "fill-pattern-nearest"),
 +	"fill-pattern-rotate": new DataDrivenProperty(latest["paint_fill"]["fill-pattern-rotate"], "fill-pattern-rotate"),
 +	"fill-pattern-reference-zoom": new DataConstantProperty(latest["paint_fill"]["fill-pattern-reference-zoom"], "fill-pattern-reference-zoom"),
 +	"fill-shadow-color": new DataConstantProperty(latest["paint_fill"]["fill-shadow-color"], "fill-shadow-color"),
@@ -624,7 +640,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  	"fill-color": new DataDrivenProperty(latest["paint_fill"]["fill-color"], "fill-color"),
  	"fill-outline-color": new DataDrivenProperty(latest["paint_fill"]["fill-outline-color"], "fill-outline-color"),
  	"fill-translate": new DataConstantProperty(latest["paint_fill"]["fill-translate"], "fill-translate"),
-@@ -21613,6 +21790,10 @@ let paint$2;
+@@ -21613,6 +21802,10 @@ let paint$2;
  const getPaint$2 = () => paint$2 = paint$2 || new Properties({
  	"line-opacity": new DataDrivenProperty(latest["paint_line"]["line-opacity"], "line-opacity"),
  	"line-layer-opacity": new DataConstantProperty(latest["paint_line"]["line-layer-opacity"], "line-layer-opacity"),
@@ -635,7 +651,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  	"line-color": new DataDrivenProperty(latest["paint_line"]["line-color"], "line-color"),
  	"line-translate": new DataConstantProperty(latest["paint_line"]["line-translate"], "line-translate"),
  	"line-translate-anchor": new DataConstantProperty(latest["paint_line"]["line-translate-anchor"], "line-translate-anchor"),
-@@ -24484,6 +24665,7 @@ const getLayout = () => layout = layout || new Properties({
+@@ -24484,6 +24677,7 @@ const getLayout = () => layout = layout || new Properties({
  });
  let paint$1;
  const getPaint$1 = () => paint$1 = paint$1 || new Properties({
@@ -644,16 +660,17 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..746117b5fac4ec227951cde82f1c71c2
  	"icon-color": new DataDrivenProperty(latest["paint_symbol"]["icon-color"], "icon-color"),
  	"icon-halo-color": new DataDrivenProperty(latest["paint_symbol"]["icon-halo-color"], "icon-halo-color"),
 diff --git a/dist/maplibre-gl.d.ts b/dist/maplibre-gl.d.ts
-index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105b918c90d 100644
+index 67834dd09c8a0814db12c930c6352561dd58cd1e..5fa2c8c17f60be829fefc3d80d417f9427399502 100644
 --- a/dist/maplibre-gl.d.ts
 +++ b/dist/maplibre-gl.d.ts
-@@ -3051,6 +3051,17 @@ type FillPaintProps = {
+@@ -3051,6 +3051,18 @@ type FillPaintProps = {
    "fill-antialias": DataConstantProperty<boolean>;
    "fill-opacity": DataDrivenProperty<number>;
    "fill-layer-opacity": DataConstantProperty<number>;
 +  "fill-layer-blur": DataConstantProperty<number>;
 +  "fill-pattern-origin-x": DataDrivenProperty<number>;
 +  "fill-pattern-origin-y": DataDrivenProperty<number>;
++  "fill-pattern-nearest": DataConstantProperty<number>;
 +  "fill-pattern-rotate": DataDrivenProperty<number>;
 +  "fill-pattern-reference-zoom": DataConstantProperty<number>;
 +  "fill-shadow-color": DataConstantProperty<Color>;
@@ -665,13 +682,14 @@ index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105
    "fill-color": DataDrivenProperty<Color>;
    "fill-outline-color": DataDrivenProperty<Color>;
    "fill-translate": DataConstantProperty<[number, number]>;
-@@ -3061,6 +3072,17 @@ type FillPaintPropsPossiblyEvaluated = {
+@@ -3061,6 +3073,18 @@ type FillPaintPropsPossiblyEvaluated = {
    "fill-antialias": boolean;
    "fill-opacity": PossiblyEvaluatedPropertyValue<number>;
    "fill-layer-opacity": number;
 +  "fill-layer-blur": number;
 +  "fill-pattern-origin-x": PossiblyEvaluatedPropertyValue<number>;
 +  "fill-pattern-origin-y": PossiblyEvaluatedPropertyValue<number>;
++  "fill-pattern-nearest": number;
 +  "fill-pattern-rotate": PossiblyEvaluatedPropertyValue<number>;
 +  "fill-pattern-reference-zoom": number;
 +  "fill-shadow-color": Color;
@@ -683,7 +701,7 @@ index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105
    "fill-color": PossiblyEvaluatedPropertyValue<Color>;
    "fill-outline-color": PossiblyEvaluatedPropertyValue<Color>;
    "fill-translate": [number, number];
-@@ -3343,6 +3365,10 @@ type LineLayoutPropsPossiblyEvaluated = {
+@@ -3343,6 +3367,10 @@ type LineLayoutPropsPossiblyEvaluated = {
  type LinePaintProps = {
    "line-opacity": DataDrivenProperty<number>;
    "line-layer-opacity": DataConstantProperty<number>;
@@ -694,7 +712,7 @@ index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105
    "line-color": DataDrivenProperty<Color>;
    "line-translate": DataConstantProperty<[number, number]>;
    "line-translate-anchor": DataConstantProperty<"map" | "viewport">;
-@@ -3357,6 +3383,10 @@ type LinePaintProps = {
+@@ -3357,6 +3385,10 @@ type LinePaintProps = {
  type LinePaintPropsPossiblyEvaluated = {
    "line-opacity": PossiblyEvaluatedPropertyValue<number>;
    "line-layer-opacity": number;
@@ -705,7 +723,7 @@ index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105
    "line-color": PossiblyEvaluatedPropertyValue<Color>;
    "line-translate": [number, number];
    "line-translate-anchor": "map" | "viewport";
-@@ -3738,6 +3768,7 @@ type SymbolLayoutPropsPossiblyEvaluated = {
+@@ -3738,6 +3770,7 @@ type SymbolLayoutPropsPossiblyEvaluated = {
    "text-optional": boolean;
  };
  type SymbolPaintProps = {
@@ -713,7 +731,7 @@ index 67834dd09c8a0814db12c930c6352561dd58cd1e..4b82c6f931e36490e334eb5aa3b3c105
    "icon-opacity": DataDrivenProperty<number>;
    "icon-color": DataDrivenProperty<Color>;
    "icon-halo-color": DataDrivenProperty<Color>;
-@@ -3754,6 +3785,7 @@ type SymbolPaintProps = {
+@@ -3754,6 +3787,7 @@ type SymbolPaintProps = {
    "text-translate-anchor": DataConstantProperty<"map" | "viewport">;
  };
  type SymbolPaintPropsPossiblyEvaluated = {
