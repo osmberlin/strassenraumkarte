@@ -573,7 +573,7 @@ class Compiler {
             filter: all([bucketFilter, inLane]) as FilterSpecification,
           }
           if (rendererShadow) push(iconLayer(base, Number(rendererShadow.opacity), rendererShadow))
-          push(iconLayer(base, 1))
+          push(iconLayer(base, 1, undefined, r.orderBy[0]))
         }
       }
     }
@@ -724,7 +724,7 @@ function iconSize(z: number): Expr {
   return e('case', e('has', 't'), e('*', size, e('/', e('max', 1, e('floor', width)), width)), size)
 }
 
-function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpecification {
+function iconLayer(base: object, opacity: number, shadow?: QgisEffect, order?: { asc: boolean }): LayerSpecification {
   const suffix = shadow ? '~' : ''
   const at = (z: number) => e('concat', 'symbols:', e('get', 'i'), `${suffix}/${z}`)
   return {
@@ -735,6 +735,8 @@ function iconLayer(base: object, opacity: number, shadow?: QgisEffect): LayerSpe
       'icon-rotate': e('get', 'r'),
       'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
       'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0, 'symbol-z-order': 'source',
+      // Tiles keep the order of the export; the key (`o`, in steps) also sorts across tile edges.
+      ...(order ? { 'symbol-sort-key': e('*', order.asc ? 1 : -1, e('coalesce', e('get', 'o'), -1)) } : {}),
     },
     paint: {
       ...(opacity < 1 ? { 'symbol-layer-opacity': Number(opacity.toFixed(4)) } : {}),

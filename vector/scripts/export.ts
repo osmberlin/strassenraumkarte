@@ -247,6 +247,7 @@ function alongLine(line: Pt[], interval: number, start: number, averageMU: numbe
 }
 
 function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
+  const place = t.renderer!.orderBy.length > 0 ? evaluate(parseExpression(t.renderer!.orderBy[0]!.expr), envOf(row)) : null
   const rule = t.renderer!.rules[ri]!
   const layer = (row.props.layer as number | null) ?? undefined
   const id = markerSourceId(t.name, slot)
@@ -259,7 +260,7 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
       const icon = iconFor(part, row, angle, alpha, t, rule, split)
       if (!icon) continue
       const [dx, dy] = icon.shift ?? [0, 0]
-      write(id, { ...icon.attrs, g: ri, ...(layer ? { layer: Number(layer) } : {}) }, { type: 'Point', coordinates: [at[0] + dx, at[1] - dy] })
+      write(id, { ...icon.attrs, g: ri, ...(typeof place === 'number' ? { o: Math.round(place * 2) / 2 } : {}), ...(layer ? { layer: Number(layer) } : {}) }, { type: 'Point', coordinates: [at[0] + dx, at[1] - dy] })
     }
   }
   if (rule.symbol.type === 'marker') {
