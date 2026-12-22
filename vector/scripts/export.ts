@@ -18,7 +18,7 @@ import { SQL } from 'bun'
 import { LABEL_LAYERS } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, topLayer, type DataFacts, type OriginColumn,
+  compileQgisStyle, FLATTENED, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, overLayer, spreadingRules, topLayer, type DataFacts, type OriginColumn,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
@@ -102,9 +102,22 @@ const uncovered = (table: string) => `(
     WHERE b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
   ) u ON true)`
 
+/** How far shadows and glows reach at most (map units). */
+const REACH = 4
+
+/** See `overLayer`: the visible part of each area next to a spreading area below it, but not next to one above it. */
+const covering = (table: string, attr: string, values: string[]) => {
+  const spreads = `b.${attr} IN (${values.map((v) => `'${v.replaceAll("'", "''")}'`).join(',')})`
+  const near = (order: string) => `SELECT ST_Union(ST_Buffer(b.geom, ${REACH}, 4)) AS g FROM "${table}" b
+    WHERE ${spreads} AND ST_DWithin(a.geom, b.geom, ${REACH}) AND (ST_Area(b.geom), -b.tid) ${order} (ST_Area(a.geom), -a.tid)`
+  return `(
+  SELECT a.*, ST_CollectionExtract(ST_Intersection(a.rest, CASE WHEN above.g IS NULL THEN below.g ELSE ST_Difference(below.g, above.g) END), 3) AS part
+  FROM ${uncovered(table)} a, LATERAL (${near('>')}) below, LATERAL (${near('<')}) above WHERE below.g IS NOT NULL)`
+}
+
 async function load(table: string, from = `"${table}"`, geom = 'geom'): Promise<Row[]> {
   const rows = (await sql.unsafe(
-    `SELECT to_jsonb(t) - 'geom' - 'rest' AS props, ST_AsGeoJSON(t.${geom}, 3)::jsonb AS geom FROM ${from} t WHERE t.${geom} IS NOT NULL AND NOT ST_IsEmpty(t.${geom})`,
+    `SELECT to_jsonb(t) - 'geom' - 'rest' - 'part' AS props, ST_AsGeoJSON(t.${geom}, 3)::jsonb AS geom FROM ${from} t WHERE t.${geom} IS NOT NULL AND NOT ST_IsEmpty(t.${geom})`,
   )) as Row[]
   const parsed = rows.map((r) => ({
     props: typeof r.props === 'string' ? JSON.parse(r.props) : r.props,
@@ -496,6 +509,16 @@ async function main() {
     if (STACKED[table]) columns.add('_level')
     const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
     const top = new Set(FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : [])
+    if (FLATTENED.has(table)) {
+      for (const t of uses) {
+        const { attr } = t.renderer!
+        const values = spreadingRules(t).map((r) => r.value ?? '').filter(Boolean)
+        if (attr === undefined || values.length === 0) continue
+        for (const row of await load(table, covering(table, attr, values), 'part')) {
+          write(overLayer(table), Object.fromEntries([...columns].filter((c) => row.props[c] != null && !(c === 'layer' && Number(row.props[c]) === 0)).map((c) => [c, row.props[c]])), row.geom)
+        }
+      }
+    }
     const byId = new Map(rows.map((r) => [r.props.tid, r]))
     const origins = [...compiled.origins.values()].filter((o) => o.table === table)
     for (const row of [...rows, ...top]) {

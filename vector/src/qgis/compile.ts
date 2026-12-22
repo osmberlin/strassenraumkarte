@@ -100,6 +100,11 @@ export const isBurstLayer = (l: QgisSymbolLayer) => l.class === 'HashLine' || l.
  */
 export const FLATTENED = new Set(['landuse'])
 export const topLayer = (table: string) => `${table}_top`
+/** Source layer with the parts of areas that cover the shadow or glow of an area drawn before them. */
+export const overLayer = (table: string) => `${table}_over`
+/** Rules of a flattened table that paint outside their area. */
+export const spreadingRules = (t: QgisTemplate) =>
+  t.renderer!.rules.filter((r) => r.symbol.layers.some((l) => l.effects?.some((x) => x.type === 'dropShadow' || x.type === 'outerGlow')))
 
 /**
  * Drop shadows that fall on lower neighbours: the export numbers the features of these tables
@@ -425,6 +430,7 @@ class Compiler {
     const source = t.table
     const tableFilter = t.filter ? isTrue(this.parse(source, t.filter), VARS) : true
     const bucketFilter: Expr = bucket ? (osmLayerFilter(bucket) as Expr) : true
+    if (bucket) this.use(source, parseExpression('"layer"'))
     const name = slug(t.name)
     let n = 0
     const first = this.out.layers.length
@@ -487,8 +493,10 @@ class Compiler {
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
         const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(g[0]!.fixed.suffix))
         const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b))
+        const lastFill = sorted.reduce((last, g, i) => (['glow', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
-          const sourceLayer = flat && !(slot === 0 && (gi === 0 || g[0]!.fixed.suffix === 'glow')) ? topLayer(source) : source
+          const spreads = g[0]!.fixed.suffix === 'glow' || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
+          const sourceLayer = flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
           const filter = all([bucketFilter, tableFilter, any(when)])
@@ -523,6 +531,15 @@ class Compiler {
             ...(filter === true ? {} : { filter: filter as FilterSpecification }),
             ...(Object.keys(layout).length ? { layout } : {}), paint,
           } as unknown as LayerSpecification)
+          if (flat && slot === 0 && gi === lastFill) {
+            const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill')
+            const when = any(fills.map((p) => all([this.ruleFilter(t, p.rule), p.when])))
+            push({
+              type: 'fill', source: SOURCE_ID, 'source-layer': overLayer(source), ...zooms,
+              ...(when === true ? {} : { filter: when as FilterSpecification }),
+              paint: { 'fill-color': merge(fills.map((p) => p.paint['fill-color']!), fills.map((p) => this.ruleFilter(t, p.rule))) },
+            } as unknown as LayerSpecification)
+          }
         }
 
         if (burstRules.length > 0) {
