@@ -1,8 +1,8 @@
 /**
- * Vector source + glyph/sprite URLs for the MapLibre style.
+ * Vector source + sprite URLs for the MapLibre style.
  *
  * Sprites come from `scripts/build-sprite.ts` (`bun run sprite`).
- * Glyphs: MapLibre demotiles (Open Sans / Arial Unicode MS) — confirmed for G12.
+ * No glyph URL: MapLibre then draws the glyphs itself from the web fonts in `src/fonts.css`.
  */
 import type {
   SpriteSpecification,
@@ -19,14 +19,6 @@ export { SOURCE_ID, SOURCE_MAXZOOM, SOURCE_MINZOOM }
 
 /** Public URL path for the joined PMTiles archive (Vite `public/`). */
 export const PMTILES_PATH = '/tiles/strassenraumkarte.pmtiles'
-
-/**
- * Glyph endpoint for G12 labels. MapLibre demotiles serves the Open Sans /
- * Arial Unicode MS stack used in the style (HTTP 200 for the PBF ranges we
- * request). Swap to a self-hosted OpenMapTiles-compatible font when offline
- * or production pinning is required — QGIS uses DejaVu Sans Condensed.
- */
-export const GLYPHS_URL = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf'
 
 /** Sprite base path (no extension). MapLibre 6 requires an absolute URL at runtime. */
 export const SPRITE_PATH = '/sprites/strassenraumkarte'

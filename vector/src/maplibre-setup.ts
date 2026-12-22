@@ -3,6 +3,8 @@
  * https://maplibre.org/maplibre-gl-js/docs/guides/v5-to-v6-migration-guide/
  * and the install guide (`?worker&url` + setWorkerUrl).
  */
+import './fonts.css'
+
 import { Protocol } from 'pmtiles'
 import * as maplibregl from 'maplibre-gl'
 // `-dev` worker: our bun patch points the `maplibre-gl` export at the unminified

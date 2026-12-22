@@ -9,11 +9,10 @@ import type {
 
 import { MAP_MAX_ZOOM, MAP_MIN_ZOOM } from '../../layers'
 import { qgisLayerSpecs } from './qgis'
-import { GLYPHS_URL, SOURCE_ID, spriteSources, vectorSourceSpec, type SourceUrlOptions } from './source'
+import { SOURCE_ID, spriteSources, vectorSourceSpec, type SourceUrlOptions } from './source'
 
 export type BuildStyleOptions = SourceUrlOptions & {
   sprite?: SpriteSpecification
-  glyphs?: string
   name?: string
   backgroundColor?: string
 }
@@ -25,7 +24,6 @@ export function buildStyle(options: BuildStyleOptions): StyleSpecification {
   const {
     url,
     sprite = spriteSources(),
-    glyphs = GLYPHS_URL,
     name = 'Straßenraumkarte vector',
     backgroundColor = BACKGROUND,
   } = options
@@ -46,7 +44,6 @@ export function buildStyle(options: BuildStyleOptions): StyleSpecification {
       'strassenraumkarte:map-minzoom': MAP_MIN_ZOOM,
       'strassenraumkarte:map-maxzoom': MAP_MAX_ZOOM,
     },
-    glyphs,
     sprite,
     sources: {
       [SOURCE_ID]: vectorSourceSpec({ url }),
@@ -56,11 +53,10 @@ export function buildStyle(options: BuildStyleOptions): StyleSpecification {
 }
 
 export function emptyBaseStyle(
-  options: Pick<BuildStyleOptions, 'name' | 'glyphs' | 'backgroundColor' | 'sprite'> = {},
+  options: Pick<BuildStyleOptions, 'name' | 'backgroundColor' | 'sprite'> = {},
 ): StyleSpecification {
   const {
     name = 'Straßenraumkarte vector',
-    glyphs = GLYPHS_URL,
     sprite = spriteSources(),
     backgroundColor = BACKGROUND,
   } = options
@@ -68,7 +64,6 @@ export function emptyBaseStyle(
   return {
     version: 8,
     name,
-    glyphs,
     sprite,
     sources: {},
     layers: [

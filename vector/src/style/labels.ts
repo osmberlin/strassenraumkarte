@@ -8,9 +8,10 @@ import { SOURCE_ID } from '../../layers'
 import { MERCATOR_SCALE, pxPerMapUnit } from '../qgis/compile'
 import { scaleToZoom } from './metres'
 
-/** Demotiles stack; QGIS uses DejaVu Sans (Condensed). */
-const REGULAR = ['Open Sans Regular', 'Arial Unicode MS Regular']
-const BOLD = ['Open Sans Bold', 'Arial Unicode MS Regular']
+/** Families of `src/fonts.css`. */
+const CONDENSED = ['DejaVu Sans Condensed']
+const PLAIN = ['DejaVu Sans']
+const BOLD = ['DejaVu Sans Bold']
 const pt = (points: number) => Number(((points * 96) / 72).toFixed(2))
 
 const e = (...x: unknown[]) => x as unknown as ExpressionSpecification
@@ -26,11 +27,16 @@ type Label = {
   scale: [number, number]
   sizePt?: unknown
   colour: unknown
-  haloPt: unknown
+  /** QGIS buffer size in px: the width of a pen along the glyph edge, so half of it shows. */
+  buffer: unknown
   halo: unknown
   opacity?: unknown
   layout?: SymbolLayerSpecification['layout']
 }
+
+/** Halves a number or the outputs of a step / zoom curve. */
+const half = (x: unknown): unknown =>
+  typeof x === 'number' ? x / 2 : (x as unknown[]).map((y, i) => (typeof y === 'number' && (x as unknown[])[0] === 'step' ? (i % 2 === 0 ? y / 2 : y) : typeof y === 'number' && i >= 4 && i % 2 === 0 ? y / 2 : y))
 
 function label(l: Label): LayerSpecification {
   const [near, far] = l.scale
@@ -44,7 +50,7 @@ function label(l: Label): LayerSpecification {
     filter: l.filter as FilterSpecification,
     layout: {
       'text-field': (l.text ?? name) as ExpressionSpecification,
-      'text-font': REGULAR,
+      'text-font': CONDENSED,
       'text-size': (l.sizePt ?? pt(10)) as number,
       'text-optional': true,
       'text-padding': 1,
@@ -53,22 +59,25 @@ function label(l: Label): LayerSpecification {
     paint: {
       'text-color': l.colour as string,
       'text-halo-color': l.halo as string,
-      'text-halo-width': l.haloPt as number,
+      'text-halo-width': half(l.buffer) as number,
       ...(l.opacity === undefined ? {} : { 'text-opacity': l.opacity as number }),
     },
   }
 }
 
 const HAS_NAME = e('!=', e('coalesce', e('get', 'name'), ''), '')
-const ON_LINE = { 'symbol-placement': 'line', 'text-max-angle': 25, 'text-keep-upright': true } as const
+const ON_LINE = { 'symbol-placement': 'line', 'text-max-angle': 25, 'symbol-spacing': 800, 'text-keep-upright': true } as const
 /** Half transparent below 1:2000. */
 const FADE_NEAR = e('step', e('zoom'), 1, scaleToZoom(2000), 0.5)
 
 /** Labels of street furniture: beside the symbol, `offset` ground metres to the right. */
 const beside = (offset: number) => {
   const em = (z: number) => e('literal', [(offset * MERCATOR_SCALE * pxPerMapUnit(z)) / pt(7.5), 0])
-  return { 'text-anchor': 'left', 'text-offset': e('interpolate', e('exponential', 2), e('zoom'), 18, em(18), 21, em(21)) } as SymbolLayerSpecification['layout']
+  return { 'text-font': PLAIN, 'text-anchor': 'left', 'text-offset': e('interpolate', e('exponential', 2), e('zoom'), 18, em(18), 21, em(21)) } as SymbolLayerSpecification['layout']
 }
+
+/** Ground metres → px. */
+const groundPx = (m: number) => e('interpolate', e('exponential', 2), e('zoom'), 15, m * MERCATOR_SCALE * pxPerMapUnit(15), 21, m * MERCATOR_SCALE * pxPerMapUnit(21))
 
 const GREY_HALO = 'rgba(237,237,237,0.75)'
 
@@ -82,12 +91,12 @@ function furniture(): LayerSpecification[] {
         id: `${from}-capacity`, from, scale: [0, 750], text: e('concat', e('get', 'capacity'), 'x'), sizePt: pt(8),
         filter: e('all', oneOf('class', bikes), e('has', 'capacity')),
         colour: e('case', limited, '#606060', '#000000'), opacity: e('case', limited, 0.5, 1),
-        halo: 'rgba(191,190,207,0.75)', haloPt: 1.5, layout: { 'text-font': BOLD, 'text-anchor': 'top' },
+        halo: 'rgba(191,190,207,0.75)', buffer: groundPx(0.3), layout: { 'text-font': BOLD, 'text-anchor': 'top' },
       }),
       label({
         id: `${from}-ref`, from, scale: [0, 750], text: e('get', 'ref'), sizePt: pt(7.5),
         filter: e('all', oneOf('class', ['street_cabinet', 'street_lamp', 'water_well']), e('has', 'ref')),
-        colour: 'rgb(128,128,128)', halo: GREY_HALO, haloPt: pt(2.5), layout: beside(0.5),
+        colour: 'rgb(128,128,128)', halo: GREY_HALO, buffer: pt(2.5), layout: beside(0.5),
       }),
     )
   }
@@ -96,11 +105,11 @@ function furniture(): LayerSpecification[] {
       id: 'hydrant', from: 'label_feature_node', scale: [0, 750], sizePt: pt(7.5),
       text: e('concat', '⌀ ', e('get', 'diameter'), '\n', e('coalesce', e('get', 'ref'), '')),
       filter: e('all', e('==', e('get', 'class'), 'fire_hydrant'), e('has', 'diameter')),
-      colour: '#ff0000', halo: GREY_HALO, haloPt: pt(2.5), layout: { ...beside(0.5), 'text-justify': 'left' },
+      colour: '#ff0000', halo: GREY_HALO, buffer: pt(2.5), layout: { ...beside(0.5), 'text-justify': 'left' },
     }),
     label({
       id: 'tree-ref', from: 'label_tree', scale: [0, 750], text: e('get', 'ref'), sizePt: pt(7), filter: e('has', 'ref'),
-      colour: 'rgb(80,45,22)', opacity: 0.75, halo: 'rgba(189,219,189,0.75)', haloPt: pt(1.75), layout: beside(0),
+      colour: 'rgb(80,45,22)', opacity: 0.75, halo: 'rgba(189,219,189,0.75)', buffer: pt(1.75), layout: beside(0),
     }),
   )
   return out
@@ -114,14 +123,14 @@ function places(from: 'place_node' | 'place_polygon'): LayerSpecification[] {
   return [
     label({
       id: `${from}-square`, from, scale: [1000, far], filter: e('all', HAS_NAME, e('==', e('get', 'place'), 'square'), big),
-      colour: 'rgb(221,221,221)', halo, haloPt: pt(2), opacity: FADE_NEAR,
+      colour: 'rgb(221,221,221)', halo, buffer: pt(2), opacity: FADE_NEAR,
     }),
     label({
-      id: `${from}-block`, from, scale: [1000, far], sizePt: pt(10.8), haloPt: pt(2.5), halo, colour: 'rgb(238,238,238)',
+      id: `${from}-block`, from, scale: [1000, far], sizePt: pt(10.8), buffer: pt(2.5), halo, colour: 'rgb(238,238,238)',
       filter: e('all', HAS_NAME, oneOf('place', ['city_block', 'farm', 'isolated_dwelling']), big),
     }),
     label({
-      id: `${from}-quarter`, from, scale: [6000, 24000], sizePt: pt(10.8), haloPt: pt(2.5), halo, colour: 'rgb(238,238,238)',
+      id: `${from}-quarter`, from, scale: [6000, 24000], sizePt: pt(10.8), buffer: pt(2.5), halo, colour: 'rgb(238,238,238)',
       filter: e('all', HAS_NAME, oneOf('place', ['allotments', 'hamlet', 'islet', 'neighbourhood', 'quarter'])),
     }),
   ]
@@ -129,17 +138,17 @@ function places(from: 'place_node' | 'place_polygon'): LayerSpecification[] {
 
 export function labelLayers(): LayerSpecification[] {
   const small = oneOf('waterway', ['stream', 'ditch', 'drain'])
-  const landuse = { from: 'label_landuse', colour: 'rgb(168,168,167)', halo: 'rgba(225,227,189,0.75)', haloPt: pt(2), layout: { 'text-max-width': 8 } }
+  const landuse = { from: 'label_landuse', colour: 'rgb(168,168,167)', halo: 'rgba(225,227,189,0.75)', buffer: pt(2), layout: { 'text-max-width': 8 } }
   const primary = oneOf('class', ['forest', 'park', 'recreation_ground', 'wood'])
-  const water = { from: 'label_water_body', colour: 'rgb(171,165,216)', halo: 'rgba(205,203,234,0.75)', haloPt: pt(2), layout: { 'text-max-width': 8 } }
-  const street = { from: 'label_highway', colour: 'rgb(221,221,221)', halo: 'rgba(168,168,167,0.75)', haloPt: pt(2), layout: ON_LINE }
+  const water = { from: 'label_water_body', colour: 'rgb(171,165,216)', halo: 'rgba(205,203,234,0.75)', buffer: pt(2), layout: { 'text-max-width': 8 } }
+  const street = { from: 'label_highway', colour: 'rgb(221,221,221)', halo: 'rgba(168,168,167,0.75)', buffer: pt(2), layout: ON_LINE }
   const nearNumber = scaleToZoom(1000)
   return [
     ...furniture(),
     label({
       id: 'housenumber', from: 'housenumber', scale: [0, 2000], filter: true, text: e('coalesce', e('get', 'addr:housenumber'), ''),
       sizePt: e('step', e('zoom'), pt(5), nearNumber, pt(7.5)), colour: 'rgb(183,183,183)', halo: 'rgba(255,251,251,0.75)',
-      haloPt: e('step', e('zoom'), pt(1.25), nearNumber, pt(1.875)),
+      buffer: e('step', e('zoom'), pt(2), nearNumber, pt(2.5)), layout: { 'text-font': PLAIN },
     }),
     // Below 1:6000 only areas that are large at that scale: `$area / @map_scale < 25` hides.
     label({ ...landuse, id: 'landuse-far', scale: [6000, 64000], filter: e('all', primary, e('>', e('get', 'area'), 150_000 * MERCATOR_SCALE ** 2)) }),
@@ -147,7 +156,7 @@ export function labelLayers(): LayerSpecification[] {
     label({ ...landuse, id: 'landuse-small', scale: [2000, 4000], filter: oneOf('class', ['cemetery', 'dog_park', 'farmland', 'garden', 'playground']), opacity: 0.67 }),
     label({ ...water, id: 'water-body', scale: [2000, 60000], filter: HAS_NAME }),
     label({
-      id: 'waterway', from: 'label_waterway', scale: [2000, 32000], filter: HAS_NAME, haloPt: pt(2), layout: ON_LINE,
+      id: 'waterway', from: 'label_waterway', scale: [2000, 32000], filter: HAS_NAME, buffer: pt(2), layout: ON_LINE,
       colour: e('case', small, '#aba5d8', '#cdcbea'), halo: e('case', small, 'rgba(205,203,234,0.75)', 'rgba(171,165,216,0.75)'),
     }),
     label({ ...street, id: 'highway-high', scale: [1000, 4000], filter: e('==', e('get', 'zoom'), 'high'), opacity: FADE_NEAR }),
