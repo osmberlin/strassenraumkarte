@@ -747,8 +747,8 @@ fn resolve_conflicts(mut cands: Vec<Cand>) -> Vec<Cand> {
     kept
 }
 
-/// The halo goes over the glyphs: that is how the QGIS tiles look (text dimmed to about a
-/// quarter of its contrast).
+/// The halo goes under the glyphs, as in QGIS 3.34 (the version the project is made with) and
+/// the published map. QGIS 4.4 paints it over the text, so its labels are paler.
 fn draw(pixmap: &mut Pixmap, extent: RenderExtent, cands: &[Cand]) {
     let mut defs = String::new();
     let mut texts = String::new();
@@ -757,7 +757,7 @@ fn draw(pixmap: &mut Pixmap, extent: RenderExtent, cands: &[Cand]) {
         let size = c.look.size_px();
         let halo_w = c.look.halo_pt * PX_PER_PT;
         let style = format!(
-            "font-family=\"{fam}\" font-size=\"{size:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{halo_w:.2}\" stroke-linejoin=\"round\" dominant-baseline=\"central\"",
+            "font-family=\"{fam}\" font-size=\"{size:.2}\" fill=\"{}\" fill-opacity=\"{:.3}\" stroke=\"{}\" stroke-opacity=\"{:.3}\" stroke-width=\"{halo_w:.2}\" stroke-linejoin=\"round\" paint-order=\"stroke\" dominant-baseline=\"central\"",
             hex(c.look.text),
             c.look.text_op,
             hex(c.look.halo),

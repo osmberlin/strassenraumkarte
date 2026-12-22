@@ -13,6 +13,7 @@ import sharp from 'sharp'
 
 import { COMPARE_LOCATIONS } from '../locations'
 import { compileQgisStyle } from '../src/qgis/compile'
+import { labelLayers } from '../src/style/labels'
 
 const [id, names, scale = '3', crop = '200,200,220,220'] = process.argv.slice(2)
 const loc = COMPARE_LOCATIONS.find((l) => l.id === id)
@@ -52,7 +53,11 @@ const qgis = await sharp({ create: { width: cw, height: ch, channels: 3, backgro
   }))).png().toBuffer()
 
 const { byTemplate } = compileQgisStyle()
-const ids = wanted.flatMap((n) => byTemplate.get(n) ?? [])
+// Label layers are written by hand; they share the table name of the QGIS layer.
+const ids = wanted.flatMap((n) => [
+  ...(byTemplate.get(n) ?? []),
+  ...labelLayers().filter((l) => 'source-layer' in l && l['source-layer'] === n.replace('label landuse', 'label_landuse').replace('label water body', 'label_water_body')).map((l) => l.id),
+])
 const browser = await chromium.launch({ args: ['--use-angle=metal', '--ignore-gpu-blocklist'] })
 const page = await browser.newPage({ viewport: { width: PANE.width, height: 900 } })
 const lng = ((left + PANE.width / 2) / world) * 360 - 180
