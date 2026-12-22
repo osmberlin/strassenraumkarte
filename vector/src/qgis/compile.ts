@@ -609,12 +609,15 @@ class Compiler {
         ...(Number.isFinite(min) ? { minzoom: Math.max(0, scaleToZoom(min)) } : {}),
         ...(max > 0 ? { maxzoom: scaleToZoom(max) } : {}),
       }
-      const key = JSON.stringify([zooms, r.symbol.type])
+      // In a flattened table a hatch must come after the textures of the areas it shows.
+      const hatch = FLATTENED.has(t.table) && r.symbol.layers[0]!.class !== 'SimpleFill'
+      const key = JSON.stringify([zooms, r.symbol.type, hatch])
       const last = [...out].reverse().find((x) => x.key === key && !x.lane.some((j) => clash.has(`${j}/${i}`)))
       if (last) last.lane.push(i)
       else out.push({ lane: [i], key, zooms })
     }
-    return out
+    const late = (x: { key: string }) => Number(x.key.endsWith('true]'))
+    return out.sort((a, b) => late(a) - late(b))
   }
 }
 
