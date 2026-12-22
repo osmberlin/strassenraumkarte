@@ -88,13 +88,13 @@ Shared defaults live in `data/db_config.sh`.
 - **Interrupt and continue:** A render can be stopped at any time (Ctrl+C or **Stop** in the [preview](#interactive-preview)). The log then ends with a ready-to-use command to continue it; `--resume` skips tiles that already exist.
 - **Seamless tiles:** Tiles are rendered in blocks (metatiles) with a margin, so labels and symbols continue across tile edges.
 
-How long a render takes depends on the extent and the zoom range. Measured on a machine with 32 GB RAM and an Intel i7-7700HQ (8 threads):
+How long a render takes depends on the extent and the zoom range. Measured on a machine with 32 GB RAM and an oldish Intel i7-7700HQ (8 threads):
 
 | Extent                                                     | Zoom  | Duration                                     |
 | ---------------------------------------------------------- | ----- | -------------------------------------------- |
 | A few streets or a neighbourhood                           | 15–20 | a few minutes                                |
 | A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 30 minutes                               |
-| A major city (e.g. Berlin city area, ca. 400 km²)          | 12–20 | ca. 5.5 hours, plus ~45 min data preparation |
+| A major city such as [Berlin](https://strassenraumkarte.osm-berlin.org/) (ca. 900 km², with [boundary clip](#limit-to-a-boundary-optional)) | 11–20 | ca. 16 hours, plus ~1.5 hours data preparation |
 
 Zoom 20 takes by far the longest. For a first try, a small extent with `--zmax 19` is enough (see the examples below).
 
