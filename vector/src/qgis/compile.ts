@@ -28,8 +28,6 @@ export type DataFacts = {
   rules: Record<string, Record<string, number[]>>
   /** template → pairs of rules that match the same feature. */
   overlaps: Record<string, [number, number][]>
-  /** `table/column` → distinct values of materialised dash patterns. */
-  dashes: Record<string, string[]>
   /** template → bucket → highest `_level` (see `STACKED`). */
   levels: Record<string, Record<string, number>>
   /** ordered template → rule → mean place in the drawing order, 0..1. */
@@ -64,7 +62,8 @@ export type PatternRecipe =
 
 /** Extra source-layers and attributes the export has to produce. */
 export type MarkerSource = { template: string; slot: number; rules: number[] }
-export type DashColumn = { table: string; column: string; dash: string; width: string | number; widthUnit: number }
+/** Lines of `table` cut into dashes: `dash` is a QGIS expression for `length;gap` in map units. */
+export type DashSource = { table: string; source: string; dash: string }
 /**
  * Where a pattern starts on each feature: attributes `_ox<n>`, `_oy<n>` for `fill-pattern-origin-*`.
  * Textures start at the top left of the bounding box; hatches and point grids at the top left of
@@ -79,7 +78,7 @@ export type Compiled = {
   /** table → attributes read by fills and lines. */
   columns: Map<string, Set<string>>
   markers: MarkerSource[]
-  dashes: Map<string, DashColumn>
+  dashes: Map<string, DashSource>
   origins: Map<string, OriginColumn>
   bursts: BurstSource[]
   /** QGIS layer name → MapLibre layer ids, for docs and the legend. */
@@ -126,7 +125,7 @@ type Piece = {
   /** Condition besides the rule (enabled, outline style). */
   when: Expr
   /** Must be equal for pieces to share a MapLibre layer. */
-  fixed: { layout?: Record<string, unknown>; paint?: Record<string, unknown>; suffix: string }
+  fixed: { layout?: Record<string, unknown>; paint?: Record<string, unknown>; suffix: string; source?: string }
   /** Data-driven paint. */
   paint: Record<string, Expr>
 }
@@ -302,7 +301,8 @@ class Compiler {
         if (burst) fixed.paint!['line-cross-fade'] = 1
         const dash = this.dash(t, l)
         if (dash) {
-          paint['line-dasharray'] = dash
+          if (typeof dash === 'object' && 'dashSource' in dash) fixed.source = dash.dashSource
+          else paint['line-dasharray'] = dash
           fixed.suffix = 'dash'
         }
         out.push({ rule: ri, type: 'line', when: on, fixed, paint })
@@ -384,29 +384,28 @@ class Compiler {
     return { 'fill-pattern-origin-x': at('x'), 'fill-pattern-origin-y': at('y') }
   }
 
-  dash(t: QgisTemplate, l: QgisSymbolLayer): Expr | null {
+  dash(t: QgisTemplate, l: QgisSymbolLayer): Expr | { dashSource: string } | null {
     const width = l.dd?.outlineWidth ?? String(Number(l.props.line_width))
-    if (l.dd?.customDash) return this.dashColumn(t, l.dd.customDash, width)
-    if (l.props.use_custom_dash === '1') return this.dashColumn(t, `'${l.props.customdash}'`, width)
+    if (l.dd?.customDash) return this.dashSource(t, l.dd.customDash, width)
+    if (l.props.use_custom_dash === '1') return this.dashSource(t, `'${l.props.customdash}'`, width)
     // Qt pen styles, in pen widths.
     if (l.props.line_style === 'dash') return e('literal', [4, 2])
     if (l.props.line_style === 'dot') return e('literal', [1, 2])
     return null
   }
 
-  /** Dash arrays are strings computed per feature: the export writes them as an attribute. */
-  dashColumn(t: QgisTemplate, dash: string, width: string): Expr {
+  /**
+   * MapLibre starts a dash array anew at every tile edge. The export cuts these lines into their
+   * dashes instead: source layer `<table>_dash<n>`, same attributes as the table.
+   */
+  dashSource(t: QgisTemplate, dash: string, width: string): { dashSource: string } {
     const key = `${t.table}|${dash}|${width}`
     let col = this.out.dashes.get(key)
     if (!col) {
       const n = [...this.out.dashes.values()].filter((d) => d.table === t.table).length
-      this.out.dashes.set(key, (col = { table: t.table, column: `_dash${n}`, dash, width, widthUnit: 1 }))
+      this.out.dashes.set(key, (col = { table: t.table, source: `${t.table}_dash${n}`, dash }))
     }
-    this.use(t.table, { k: 'field', name: col.column })
-    const values = DATA_FACTS.dashes[`${t.table}/${col.column}`] ?? []
-    const solid = [1, 0]
-    if (values.length === 0) return e('literal', solid)
-    return e('match', e('get', col.column), ...values.flatMap((v) => [v, e('literal', v.split(',').map(Number))]), e('literal', solid))
+    return { dashSource: col.source }
   }
 
   /** Condition for drawing a rule; without the features that a later rule covers completely. */
@@ -510,7 +509,7 @@ class Compiler {
         const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(g[0]!.fixed.suffix) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
           const spreads = ['glow', 'cover'].includes(g[0]!.fixed.suffix) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
-          const sourceLayer = flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source
+          const sourceLayer = g[0]!.fixed.source ?? (flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source)
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
           // A rule that leaves a slot empty must not fall into another rule's branch.
           const filter = all([bucketFilter, tableFilter, any(when)])

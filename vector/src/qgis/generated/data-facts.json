@@ -783,24 +783,6 @@
    ]
   ]
  },
- "dashes": {
-  "barrier_way/_dash0": [
-   "3,3"
-  ],
-  "building_lines/_dash0": [
-   "4.5,4.5"
-  ],
-  "road_marking_way/_dash0": [
-   "1,0.5",
-   "12,12",
-   "2,1",
-   "20,4",
-   "25,25",
-   "4,4",
-   "4.17,2.08",
-   "8.33,8.33"
-  ]
- },
  "levels": {
   "building_parts_dissolved_height": {
    "l0": 7,

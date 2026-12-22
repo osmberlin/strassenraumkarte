@@ -275,6 +275,30 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
 }
 
 /** The strokes of a hashed line: `hash_length` long, across the line (plus `hash_angle`). */
+/** The dashes of a line, counted from its start; without a gap the line itself. */
+function cutDashes(line: Pt[], length: number, gap: number): Pt[][] {
+  if (!(length > 0) || !(gap > 0)) return [line]
+  const out: Pt[][] = []
+  let on = true
+  let left = length
+  let part: Pt[] = [line[0]!]
+  for (let i = 1; i < line.length; i++) {
+    let a = line[i - 1]!
+    const b = line[i]!
+    for (let d = Math.hypot(b[0] - a[0], b[1] - a[1]); d > left; d = Math.hypot(b[0] - a[0], b[1] - a[1])) {
+      a = [a[0] + ((b[0] - a[0]) * left) / d, a[1] + ((b[1] - a[1]) * left) / d]
+      if (on) out.push([...part, a])
+      on = !on
+      left = on ? length : gap
+      part = [a]
+    }
+    left -= Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (on) part.push(b)
+  }
+  if (on && part.length > 1) out.push(part)
+  return out
+}
+
 function hashes(id: string, t: QgisTemplate, ri: number, l: QgisSymbolLayer, row: Row) {
   const env = envOf(row)
   const val = (src: string | undefined) => (src ? evaluate(parseExpression(src), env) : null)
@@ -474,9 +498,9 @@ async function main() {
   for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
 
   // Compile without facts: the full style tells which attributes and icons are needed.
-  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, dashes: {}, levels: {}, places: {} })}\n`)
+  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, levels: {}, places: {} })}\n`)
   const compiled = compileQgisStyle()
-  const facts: DataFacts = { rules: {}, overlaps: {}, dashes: {}, levels: {}, places: {} }
+  const facts: DataFacts = { rules: {}, overlaps: {}, levels: {}, places: {} }
   const tables = [...new Set([...templateByName.values()].filter((t) => t.renderer).map((t) => t.table))].sort()
 
   for (const table of tables) {
@@ -534,17 +558,12 @@ async function main() {
         const v = c === '_area' ? +area(row.geom).toFixed(1) : c === '_length' ? +length(row.geom).toFixed(2) : row.props[c]
         if (v !== null && v !== undefined && !(c === 'layer' && Number(v) === 0)) props[c] = typeof v === 'number' && !Number.isInteger(v) ? +v.toFixed(4) : v
       }
-      for (const d of dashes) {
-        // MapLibre counts dashes in line widths.
-        const width = asNumber(evaluate(parseExpression(String(d.width)), env))
-        const list = asText(evaluate(parseExpression(d.dash), env)).split(';').map(Number)
-        if (!width || list.some((n) => !Number.isFinite(n)) || list.length < 2 || !(list[1]! > 0)) continue
-        const v = list.map((n) => +(n / width).toFixed(2)).join(',')
-        props[d.column] = v
-        const seen = (facts.dashes[`${table}/${d.column}`] ??= [])
-        if (!seen.includes(v)) seen.push(v)
-      }
       if (props.osm_id === undefined && row.props.osm_id != null) props.osm_id = row.props.osm_id
+      for (const d of dashes) {
+        const [length, gap] = asText(evaluate(parseExpression(d.dash), env)).split(';').map(Number)
+        const lines = paths(row.geom).flatMap((line) => cutDashes(line, length!, gap!))
+        if (lines.length) write(d.source, props, { type: 'MultiLineString', coordinates: lines })
+      }
       const isTop = top.has(row)
       const target = isTop ? topLayer(table) : table
       // Below the plain colours of a flattened table nothing needs an origin.
@@ -577,7 +596,6 @@ async function main() {
     await Bun.write(path.join(OUT_DIR, `${id}.geojsonl`), `${lines.join('\n')}\n`)
     layers[id] = lines.length
   }
-  for (const d of Object.values(facts.dashes)) d.sort()
   await Bun.write(path.join(OUT_DIR, 'layers.json'), JSON.stringify(layers, null, 1))
   await Bun.write(path.join(OUT_DIR, 'icons.json'), JSON.stringify(Object.fromEntries([...icons].sort(([a], [b]) => (a < b ? -1 : 1)))))
   await Bun.write(FACTS, `${JSON.stringify(facts, null, 1)}\n`)
