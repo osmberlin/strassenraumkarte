@@ -15,6 +15,6 @@ Numbers and pictures: [step 15](./maplibre-progress/15-compiled-from-qgis/README
 
 Still open:
 
-- Pattern start of areas that a QGIS tile cuts; label positions (QGIS places labels per tile).
+- Pattern start of areas that a QGIS tile cuts; a few street names (QGIS moves a name away from other labels, we keep it in the middle of the street).
 - The minified MapLibre build is not patched, so the bundle is larger than necessary.
 - All patches are local. `*-layer-blend` has an upstream proposal, the others do not.

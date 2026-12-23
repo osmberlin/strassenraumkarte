@@ -73,7 +73,8 @@ function label(l: Label): LayerSpecification {
 }
 
 const HAS_NAME = e('!=', e('coalesce', e('get', 'name'), ''), '')
-const ON_LINE = { 'symbol-placement': 'line', 'text-max-angle': 25, 'symbol-spacing': 800, 'text-keep-upright': true } as const
+/** One label per line, see `labelPiece`. */
+const ON_LINE = { 'symbol-placement': 'line-center', 'text-max-angle': 25, 'text-keep-upright': true } as const
 /** Half transparent below 1:2000. */
 const FADE_NEAR = e('step', e('zoom'), 1, scaleToZoom(2000), 0.5)
 

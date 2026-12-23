@@ -24,6 +24,7 @@ import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src
 import { aspectOf } from '../src/qgis/icon-svg'
 import { resolveMarker, unitToMapUnits, type Op } from '../src/qgis/markers'
 import { parseExpression } from '../src/qgis/parse'
+import { labelPiece, textLength } from '../src/style/line-label'
 import { templateByName, type QgisRule, type QgisSymbol, type QgisSymbolLayer, type QgisTemplate } from '../src/qgis/style-data'
 
 const ROOT = path.resolve(import.meta.dir, '..')
@@ -648,7 +649,13 @@ async function main() {
     )) as Row[]
     for (const r of rows) {
       const props = typeof r.props === 'string' ? JSON.parse(r.props) : r.props
-      write(l.id, Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null)), typeof r.geom === 'string' ? JSON.parse(r.geom) : r.geom)
+      const kept = Object.fromEntries(Object.entries(props).filter(([, v]) => v !== null))
+      const geom = (typeof r.geom === 'string' ? JSON.parse(r.geom) : r.geom) as Geometry
+      if (!l.line) write(l.id, kept, geom)
+      else if (kept.name) {
+        const need = textLength(String(kept.name), (10 * 96) / 72, l.line(kept))
+        for (const line of paths(geom)) write(l.id, kept, { type: 'LineString', coordinates: labelPiece(line, need, need / String(kept.name).length) })
+      }
     }
   }
 

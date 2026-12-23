@@ -16,6 +16,8 @@ export type LabelLayerDef = {
   columns: string[]
   /** Areas get one label, at the centroid; `inside`: moved into the area if needed. */
   area?: 'centroid' | 'inside'
+  /** Lines get one label, in the middle of the whole line; lowest zoom it is shown at. */
+  line?: (row: Record<string, unknown>) => number
 }
 
 export const LABEL_LAYERS: LabelLayerDef[] = [
@@ -29,12 +31,14 @@ export const LABEL_LAYERS: LabelLayerDef[] = [
     id: 'label_highway',
     table: 'label_highway',
     columns: ['name', 'class', 'zoom'],
+    line: (row) => (row.zoom === 'high' ? 16 : 15),
   },
   {
     id: 'label_waterway',
     table: 'label_waterway',
     // `waterway` drives QGIS colour / buffer swap (stream vs river).
     columns: ['name', 'waterway'],
+    line: () => 15,
   },
   {
     // Named water polygons — separate from wetland / dissolved fill layers.
