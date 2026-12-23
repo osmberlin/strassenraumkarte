@@ -4,7 +4,7 @@
 use anyhow::Result;
 use geo_types::Geometry;
 use tiny_skia::{
-    BlendMode, Color, FillRule, GradientStop, LinearGradient, PathBuilder, Pixmap, Point,
+    BlendMode, Color, FillRule, GradientStop, LineCap, LinearGradient, PathBuilder, Pixmap, Point,
     SpreadMode, Transform,
 };
 
@@ -182,6 +182,49 @@ pub fn tactile_paving(cx: &mut Cx, pm: &mut Pixmap) -> Result<()> {
         let offset = if text(&row, "class").as_deref() == Some("kerb") { -0.5 } else { 0.0 };
         tactile(pm, cx, &geom, 1.0, offset);
     }
+    Ok(())
+}
+
+/// `highway_oneway`: pale chevrons along one-way streets. The rule for cycle lanes needs a column
+/// that the table does not have.
+pub fn highway_oneway(cx: &mut Cx, pm: &mut Pixmap) -> Result<()> {
+    if cx.scale() > 12000.0 {
+        return Ok(());
+    }
+    let rows = cx.rows(
+        Clip::Whole,
+        "highway_oneway",
+        "highway, \"oneway:bicycle\"",
+        "dual_carriageway IS DISTINCT FROM 'yes' AND highway IS DISTINCT FROM 'cycleway'",
+        "tid",
+    )?;
+    let extent = cx.extent;
+    let ms = cx.ms();
+    cx.paint(|| {
+        for (row, geom) in &rows {
+            let (with, against) = match text(row, "highway").as_deref() {
+                Some("cycleway" | "footway" | "path") => (1.0, 0.6),
+                Some("service" | "track") => (1.5, 1.0),
+                _ => (2.5, 2.0),
+            };
+            let chevrons = |pm: &mut Pixmap, size: f64, start: f64, turn: f32, pen: Pen| {
+                let half = extent.metres_to_px(size / 2.0 * ms);
+                let mut pb = PathBuilder::new();
+                pb.move_to(-half, -half);
+                pb.line_to(0.0, 0.0);
+                pb.line_to(-half, half);
+                let Some(path) = pb.finish() else { return };
+                let pen = Pen { cap: LineCap::Square, ..pen };
+                for (x, y, a) in along(extent, geom, 12.0 * ms, start * ms) {
+                    pen.stroke_t(pm, &path, Transform::from_rotate(a + turn).post_translate(x, y));
+                }
+            };
+            chevrons(pm, with, 3.0, 0.0, Pen::new(hex_a("#ffffff", 0.251), extent.metres_to_px(0.2 * ms)));
+            if text(row, "oneway:bicycle").as_deref() == Some("no") {
+                chevrons(pm, against, 0.0, 180.0, Pen::new(hex_a("#bfacc5", 0.749), extent.metres_to_px(0.3)));
+            }
+        }
+    });
     Ok(())
 }
 

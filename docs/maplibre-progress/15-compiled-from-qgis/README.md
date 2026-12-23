@@ -12,15 +12,24 @@ Difference to QGIS (pixelmatch, threshold 0.1, labels included):
 | --- | ---: |
 | Intersection, z18 | 0.19 % |
 | Dense trees, z18 | 0.01 % |
-| Dense housing, z17 | 0.37 % |
+| Dense housing, z17 | 0.36 % |
 | Residential street, z19 | 0.31 % |
 | Playground, z18 | 0.18 % |
 | Courtyard furniture, z19 | 0.20 % |
-| Sett street, z20 | 0.25 % |
-| Park / water, z17 | 0.33 % |
-| **Mean** | **0.23 %** |
+| Sett street, z20 | 0.24 % |
+| Park / water, z17 | 0.21 % |
+| **Mean** | **0.21 %** |
 
 With the hand-written style the mean was 5.2 % against the same QGIS project.
+
+Seven other places that were never used for tuning have a mean of 0.31 % (z15 0.85 %, z16 0.30 % and
+0.31 %, z18 0.11 % and 0.22 %, z19 0.02 % and 0.33 %). They showed two errors that the first eight
+did not: names of areas repeated in every tile, and no shadow of shrubs on larger shrubs.
+
+![Other places](./other-places.jpg)
+
+In the third column the QGIS tile loses the pitch markings below a tile border; the vector map draws
+them in full.
 
 ## What still differs, and why
 
@@ -36,6 +45,7 @@ With the hand-written style the mean was 5.2 % against the same QGIS project.
   full map several small errors hide each other.
 - Most remaining errors were in the order of drawing, not in colours: shadow before glow before
   area, trees by crown size, hatches after textures.
+- Check places that were not used for tuning.
 - QGIS works in whole pixels: photos, upright icons and glow widths are rounded. Half a pixel is
   what made small icons look blurred.
 

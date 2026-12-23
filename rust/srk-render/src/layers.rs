@@ -260,6 +260,7 @@ pub fn render_full_approx(
         full_street::highway_area(cx, pm, textures)?;
         full_street::steps(cx, pm)?;
         full_street::tactile_paving(cx, pm)?;
+        full_street::highway_oneway(cx, pm)?;
         full_street::road_marking_polygon(cx, pm)?;
         full_street::kerb(cx, pm)?;
         full_street::road_marking_node(cx, pm, svg)?;
