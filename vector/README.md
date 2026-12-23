@@ -1,6 +1,7 @@
 # Straßenraumkarte · vector output
 
-PostGIS → GeoJSONSeq → tippecanoe → `.pmtiles`, styled with a MapLibre port of the QGIS cartography, plus a raster/vector compare harness.
+PostGIS → GeoJSONSeq → tippecanoe → `.pmtiles`, with a MapLibre style compiled from the QGIS project
+([how](../docs/maplibre-qgis-compiler.md)), plus a raster/vector compare harness.
 
 ## Prerequisites
 
@@ -15,8 +16,7 @@ PostGIS → GeoJSONSeq → tippecanoe → `.pmtiles`, styled with a MapLibre por
 ```bash
 cd vector
 bun install
-PGPASSWORD=… bun run pipeline   # export + tiles + report
-bun run sprite                  # pack style/textures + style/symbols → public/sprites/
+PGPASSWORD=… bun run pipeline   # export + tiles + sprite
 bun run validate-style          # validateStyleMin
 bun run dev                     # http://127.0.0.1:5177
 ```
@@ -34,68 +34,25 @@ bun run e2e           # console-clean Playwright across compare locations
 bun run check         # type-check + validate-style + unit tests
 ```
 
-## Tippecanoe flags
+## Zoom
 
-Groups in `layers.ts` with `-r1 --no-tiny-polygon-reduction --simplification=2 --preserve-input-order` (prep also used `--no-tile-compression` for easier debugging). Deliberately **not** `--drop-densest-as-needed`. Empty exports get a ~10 m stub feature so tippecanoe still registers the source-layer (MapLibre errors on missing layers).
+The archive holds z15–18 (`SOURCE_MAXZOOM` in `layers.ts`), the camera goes to z20 and enlarges z18
+tiles. Do not set `source.maxzoom` to 20: MapLibre would request tiles that do not exist.
 
-Measured Berlin extract (joined archive ~16 MiB with styled columns): ground ~0.9 MiB, streets ~2.4 MiB, buildings ~21 MiB, detail ~6.7 MiB, labels ~0.6 MiB.
+## Where things are
 
-## Zoom (tippecanoe ↔ MapLibre)
-
-| Level | Value | Why |
-| --- | --- | --- |
-| PMTiles archive / vector `source` | **15–18** | Every source-layer tippecanoe `-z` is 18 so z18 tiles are complete |
-| Map camera | **15–20** | overzoom z19–20 from parent z18 tiles |
-| Style layer `minzoom` | per layer `-Z` | detail/trees often from z17; ground/streets from z15 |
-
-Do **not** set `source.maxzoom` below the tippecanoe high zoom of any layer group — MapLibre
-requests that zoom’s tiles and will show only layers present there (e.g. z18 with only
-`detail` if streets/buildings stop at z17). Do **not** set `source.maxzoom` to 20 — MapLibre
-would request missing archive tiles.
-
-## Metres → pixels
-
-QGIS MapUnit sizes use `@mercator_scale`. MapLibre paints CSS px on 512 tiles:
-
-`px = m * 2^z / (78271.51696 * cos φ)` → `metresToPixels` / `metresToPixelsFromProp` (`src/style/metres.ts`). Paper MM (highway blur stack) use `mmToPixels` (96 DPI). Never nest zoom interpolates — bake scales into stop values.
-
-## Effects vs QGIS
-
-| QGIS | MapLibre approximation | Known deviation |
-| --- | --- | --- |
-| dropShadow | buildings: `layerShadow` (blur + multiply patch); elsewhere translated fill + blurred outline | buildings close to QGIS; others softer / weaker |
-| innerShadow | `fill-layer-blur-mode: inner-edge` (patch), multiplied | close to QGIS |
-| outerGlow | two stacked blurred outlines | join artefacts if too wide |
-| Shapeburst / gradients | 2–3 inward blurred `line` bands (`shore_m`) | roof shape skipped (experimental magma/#990003); water depth green ramp omitted; shoreline banded |
-| RasterFill textures (Multiply) | `fill-pattern` from sprite + `fill-layer-blend: multiply` (patch) | rotated textures restart at tile edges |
-| pitch_markings SvgMarker | `symbol` + packed `pitches/*` | uniform `icon-size` from `dist_long`; no independent aspect-fit |
-| SvgMarker / RasterMarker (furniture, arrows, rocks) | `symbol` + packed `symbols:*` sheet (`src/style/sprite-icons.ts`), QGIS `param(fill)` colours baked in | marker offsets dropped; short arrows not widened |
-| RasterMarker tree crowns (layer opacity 0.25) | `symbol` with `symbols:trees/*`, `symbol-layer-opacity` 0.25; crown drop shadow baked into the sprite, knocked out under the crown | shadow sigma and offset are fitted, not the QGIS 3 MU blur |
-| SvgMarker road-marking signs (open set) | `setMissingStyleImageResolver` (`symbols/traffic_signs/…#stretch`) | needs `/symbols/*` served (dev + preview middleware) |
-
-## Renderer patches and gaps
-
-MapLibre is patched locally (`patches/`, applied by `bun install`) — see [docs/maplibre-patches.md](../docs/maplibre-patches.md) for the workflow and pitfalls, [docs/maplibre-style-gaps.md](../docs/maplibre-style-gaps.md) for what is still missing, and [docs/maplibre-progress/](../docs/maplibre-progress/README.md) for before/after screenshots.
-
-| Patch | Style property |
+| Path | Role |
 | --- | --- |
-| layer blend modes | `fill-layer-blend`, `line-layer-blend`: `multiply` / `screen` / `plus` |
-| layer blur | `fill-layer-blur`, `line-layer-blur`: Gaussian blur radius in px (drop shadows via `layerShadow`) |
-| symbol layer opacity | `symbol-layer-opacity`: flatten, then fade (tree crowns) |
-| sub-pixel line ink | none — lines below 1 px get the ink QGIS gives them (`scripts/line-ink.ts` measures it) |
-| layer drop shadow | `fill-shadow-color` / `-opacity` / `-blur` / `-translate` (via `shadowPaint`) |
-| ground-sized, rotated patterns | `fill-pattern-reference-zoom`, `fill-pattern-rotate` (via `surfacePatternLayers`) |
-| layer blur mode | `fill-layer-blur-mode`: `inner-edge` (inner shadow) / `inner-core` |
+| `style-compiler/` | Reads the `.qgz` into `qgis-style.json` |
+| `src/qgis/` | Compiles that JSON into MapLibre layers |
+| `src/style/` | Labels, legend, source, units |
+| `layers.ts` | Label tables, zoom range |
+| `scripts/export.ts`, `build-tiles.ts`, `build-sprite.ts` | The three steps of `pipeline` |
+| `scripts/isolate.ts` | One QGIS layer next to its MapLibre counterpart |
+| `patches/` | MapLibre patches, applied by `bun install` ([docs](../docs/maplibre-patches.md)) |
+| `locations.ts`, `src/compare/` | Compare viewpoints and page |
 
-## Style modules
-
-| Module | Role |
-| --- | --- |
-| `layers.ts` | Export columns, tippecanoe zooms/groups |
-| `metres.ts` / `effects.ts` / `order.ts` | Scale, shadows/glows, OSM `layer` buckets |
-| `colors.ts` + `layers/*` | QGIS-faithful paints (w4c) |
-| `scripts/build-sprite.ts` | Sprites `@1x`/`@2x`: textures (palette PNG) + `-symbols` marker icons (RGBA) |
-| `locations.ts` + `src/compare/` | Compare viewpoints + UI |
+More: [gaps](../docs/maplibre-style-gaps.md), [before/after pictures](../docs/maplibre-progress/README.md).
 
 ## MapLibre 6 + Vite
 

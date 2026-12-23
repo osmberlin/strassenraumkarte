@@ -55,229 +55,63 @@ When bumping `maplibre-gl`, the patch has to be re-applied by hand against the n
   `bun run dev`. Vite does not notice changes inside `node_modules`.
 - **Check the console first.** `bun run e2e` fails on any console error at the compare
   locations; a thrown error in the style builder looks the same as a broken renderer (grey map).
-- **Judge by looking, not by the diff score.** The pixelmatch percentage from
-  `bun run screenshots` is dominated by labels, shadows and texture noise; a real improvement
-  can move it by 0.1 %. Use the montages in `docs/maplibre-progress/`.
+- **Look at the pictures, not only at the score.** Use `bun run scripts/isolate.ts` for one QGIS
+  layer at a time; in the full map small errors hide each other.
 - **Compare locations must lie inside the tile extent** (`bun run scripts/inspect-pmtiles.ts`
   prints the bounds). Outside it both panes are blank and the diff looks perfect.
 - **QGIS scale → MapLibre zoom is `log2(591657528 / scale) − 1`.** QGIS tiles are 256 px,
   MapLibre zooms count 512 px tiles. Use `scaleToZoom()` from `src/style/metres.ts`; without the
   −1 every scale-gated layer shows up one zoom level late.
-- **Read the QGIS project before trusting the port.** Several "MapLibre can't do this"
-  differences were port mistakes: a building footprint layer QGIS does not have, dash arrays
-  scaled by line width, an inverted shadow angle, swimming pools styled as plain landuse. The
-  unzipped `.qgs` XML answers these in minutes.
-- **Never use Unicode symbols as `text-field` stand-ins for markers.** The glyph PBFs only
-  contain what the font has; a missing character renders nothing and raises no error. Use a
-  sprite icon.
-- **Close-set icons along a line need `text-size: 0.01`** in the layout. MapLibre derives a
-  minimum spacing from the text size even without text and silently widens `symbol-spacing`
-  below about 57 px.
 - **`*-layer-*` properties cost a full-screen pass per layer.** Merge features into one layer
-  with `match` expressions instead of one layer per class.
+  with `case` expressions instead of one layer per class.
 
 ## Patches
 
-### `{fill,line}-layer-blend` — layer compositing modes
+Every patch has a script in `vector/patches/tools/` that made the edit. Its docstring says how the
+patch works; the scripts stop with an error if MapLibre's code changed. The style compiler
+([maplibre-qgis-compiler.md](./maplibre-qgis-compiler.md)) sets the properties, nobody writes them
+by hand.
 
-Closes gap #2 in [maplibre-style-gaps.md](./maplibre-style-gaps.md). Property names follow the
-upstream proposal ([style-spec#1661](https://github.com/maplibre/maplibre-style-spec/issues/1661),
-draft implementation [gl-js PR #8073](https://github.com/maplibre/maplibre-gl-js/pull/8073)), so
-the style keeps working when that lands and this patch can be dropped.
+### Compositing: draw a layer into an image first, then onto the map
 
-```ts
-paint: { 'fill-pattern': 'surface/sett', 'fill-opacity': 0.12, 'fill-layer-blend': 'multiply' }
-```
-
-Values: `normal` (default), `multiply`, `screen`, `plus`.
-
-How it works: MapLibre 6 already renders a layer into a scratch framebuffer when
-`*-layer-opacity < 1`. The patch takes the same path when a blend mode is set and composites the
-framebuffer with a different GL blend function (source is premultiplied):
-
-| Mode | `blendFunc` | Result |
+| Property | What it does | Script |
 |---|---|---|
-| multiply | `DST_COLOR, ONE_MINUS_SRC_ALPHA` | `S·D + D·(1 − Sₐ)` |
-| screen | `ONE, ONE_MINUS_SRC_COLOR` | `S + D·(1 − S)` |
-| plus | `ONE, ONE` | `S + D` |
+| `{fill,line}-layer-blend` | `multiply`, `screen`, `plus` for the whole layer. Names follow [style-spec#1661](https://github.com/maplibre/maplibre-style-spec/issues/1661) | (first patch, by hand) |
+| `symbol-layer-opacity` | Opacity of the finished layer: overlapping tree crowns do not add up | `apply-symbol-layer-opacity.py` |
+| `metadata: {"layer-group": {id, opacity, blend, blur}}` | Consecutive layers with the same `id` become one image. A car hides its own shadow first, then both turn transparent | `apply-layer-group.py`, `apply-group-blur.py` |
+| – | Order: nothing opaque is drawn ahead of these images, else they would cover areas above them | `apply-composite-order.py` |
+| – | Multisampled images, so area edges are exact without the extra outline | `apply-msaa-and-qgis-blur.py` |
 
-Because the whole layer is composited at once, features inside one layer do not multiply with
-each other — the same semantics as a QGIS *layer* blend mode.
+### Shadow, glow, blur
 
-Limits: only modes expressible with fixed-function blending (the upstream proposal also has
-`overlay`, `color`, `luminosity`, `erase`, which need a backdrop texture). Each blended layer
-costs one full-screen composite, so put all features that share a mode into one layer
-(`surfacePatternLayer` in `src/style/expr.ts` does this for the surface textures).
-
-### `{fill,line}-layer-blur` — Gaussian blur of a whole layer
-
-Closes gap #1 (drop shadows) in [maplibre-style-gaps.md](./maplibre-style-gaps.md); there is no
-upstream proposal for 2D layers.
-
-```ts
-paint: {
-  'fill-color': '#000',
-  'fill-opacity': 0.138,                 // per feature: overlapping shadows darken each other
-  'fill-translate': […], 'fill-translate-anchor': 'map',
-  'fill-layer-blur': ['interpolate', ['exponential', 2], ['zoom'], 15, 0.67, 20, 21.4],
-  'fill-layer-blend': 'multiply',
-}
-```
-
-Value: blur radius in CSS pixels, zoom expressions allowed. It is the QGIS `blur_level`
-converted to pixels; internally σ = radius / 2 and the kernel is cut at 3σ. Use
-`layerShadow()` from `src/style/effects.ts` instead of writing this by hand — it also converts
-QGIS MapUnits and the offset angle.
-
-How it works: the layer is rendered to the scratch framebuffer, blurred horizontally into a
-second framebuffer (`painter.layerBlurFbo`), then blurred vertically while being composited
-with the layer opacity and blend mode. 33 taps per pass with linear filtering.
-
-Things to know:
-
-- **QGIS effect sizes in MapUnits are Web-Mercator metres**, not ground metres — unlike symbol
-  sizes they are not multiplied by `@mercator_scale`. `layerShadow` converts at the equator.
-- **QGIS effect angles are clockwise from north** (135 = lower right).
-- **Per-feature vs per-layer:** a QGIS effect on a *symbol layer* is applied per feature, one on
-  the *renderer* per layer. Put the opacity in `fill-opacity` for the first and in
-  `fill-layer-opacity` for the second. Per-feature opacity inside the framebuffer followed by a
-  multiply composite gives exactly the stacked-multiply result `D·(1 − a)ⁿ`.
-- **Also check the symbol alpha.** The effect opacity is scaled by it (building parts: 0.4 × 0.7).
-- **A shadow cannot fall on features of its own layer.** QGIS interleaves shadow and source per
-  feature; here the whole shadow layer sits below the whole source layer.
-- The blur reads only what is on screen, so a shadow of something just outside the viewport is
-  approximated by edge clamping.
-- Cost: two extra full-screen passes per blurred layer.
-
-#### `{fill,line}-layer-blur-mode` — inner shadows and edge fades
-
-Combines the blurred layer alpha `b` with the unblurred layer `S` in the final pass:
-
-| Mode | Output | Use |
+| Property | What it does | Script |
 |---|---|---|
-| `normal` | blurred layer | drop shadow, outer glow |
-| `inner-edge` | `S·(1 − b)` | QGIS innerShadow / innerGlow: strongest at the polygon edge, gone one radius inside, nothing outside |
-| `inner-core` | `S·(2b − 1)` | zero at the edge, full one radius inside — a cheap stand-in for a Shapeburst fade |
+| `{fill,line}-layer-blur` | Blur radius in px, with the kernel of QGIS ("stack blur" up to 16 px, Gauss above) | `apply-layer-blur.py`, `apply-msaa-and-qgis-blur.py` |
+| `{fill,line}-layer-blur-mode` | `normal`; `inner-edge` = inner shadow; `inside` = blurred, but only within the area | `apply-layer-blur-mode.py`, `apply-group-blur.py` |
+| `fill-shadow-color`, `-opacity`, `-blur`, `-translate` | The layer casts its shadow itself | `apply-fill-shadow.py` |
 
-`innerShadow()` and `highwayInnerBlur()` in `src/style/effects.ts` use `inner-edge`. Before the
-patch these were offset blurred lines, which peaked *inside* the polygon and read as a hard
-kerb line along every carriageway.
+### Textures
 
-`patches/tools/apply-layer-blur.py` and `apply-layer-blur-mode.py` are the scripts that made the edits; the first documents every
-anchor and both are the starting point when re-applying to a new MapLibre version.
-
-### `symbol-layer-opacity` — opacity of a flattened symbol layer
-
-MapLibre 6 has `fill-layer-opacity` and `line-layer-opacity` but nothing for symbols.
-
-```ts
-paint: { 'symbol-layer-opacity': 0.25 }   // tree crowns
-```
-
-Icons and text of the layer are drawn at their own opacity into the scratch framebuffer, which
-is then composited once. Overlapping symbols do not add up — the behaviour of a QGIS layer
-opacity. Not combined with blur or blend modes yet (easy to add: it goes through the same
-`drawLayerOpacity`).
-
-A per-feature QGIS effect that must interleave with the features of its own layer (each tree's
-shadow falls on the trees drawn before it) cannot be a separate layer. Bake it into the sprite
-instead — see `shadow` in `src/style/sprite-icons.ts`.
-
-`patches/tools/apply-symbol-layer-opacity.py` made the edits.
-
-### Sub-pixel line ink (no style property)
-
-MapLibre draws a line narrower than one device pixel as a one-pixel ramp peaking at
-`w/2 + 0.5` alpha — `(w/2 + 0.5)²` px of ink, never below 0.25 px. Hairlines of 0.05 px come out
-crisp and several times too strong.
-
-The patch rescales the alpha of such lines so the ink is `w·(2 − w)`, in all five line fragment
-shaders (`line`, `lineSDF`, `linePattern`, `lineGradient`, `lineGradientSDF`). Untouched: lines
-of one pixel or more, lines with `line-blur`, lines with `line-gap-width`.
-
-The curve is fitted to QGIS output, not derived from theory. Plain geometric coverage
-(`ink = w`) was tried first and is visibly too faint: QGIS puts down about twice that for
-0.05–0.5 px lines. To re-check or re-fit:
-
-```bash
-SHOT_OUT=compare-output/ink bun run screenshots
-bun run scripts/line-ink.ts ink dense-housing intersection parking-street
-```
-
-It prints the median ink per line class for the QGIS pane and the vector pane. The numbers
-that led to the current curve are in `docs/maplibre-progress/08-hairline-coverage/README.md`.
-
-It is global and has no switch. If a thin line must stay strong, give it a width of at least
-one pixel at that zoom.
-
-`patches/tools/apply-hairline-coverage.py` made the edit.
-
-### `fill-shadow-*` — a fill layer casts its own drop shadow
-
-```ts
-paint: {
-  'fill-color': '#dadada',
-  'fill-shadow-color': '#000000',
-  'fill-shadow-opacity': 0.1,            // 0 (default) = no shadow
-  'fill-shadow-blur': […zoom expression, px…],
-  'fill-shadow-translate': […zoom expression, [x, y] px, map-anchored…],
-}
-```
-
-Use `shadowPaint()` from `src/style/effects.ts`; it converts QGIS MapUnits and the offset angle.
-
-How it works: the layer is rendered to the scratch framebuffer once. `drawLayerShadow` blurs
-its alpha, tints it with the shadow colour, samples it shifted by the translate vector (rotated
-by the map bearing) and multiplies it onto the map; then the layer is composited from the same
-framebuffer as usual. Shader mode 3 (`shadow`) of the `layerBlur` program.
-
-When to use which:
-
-| | `fill-shadow-*` | `layerShadow()` (separate layer) |
+| Property | What it does | Script |
 |---|---|---|
-| Style layers | one | shadow layer + source layer |
-| Opacity | once for the whole layer's shadow | per feature — overlapping shadows darken each other |
-| Source hidden (`building_shade`) | no | yes |
-| Shadow under *all* features of the layer | yes | yes |
+| `fill-pattern-reference-zoom` | The image keeps the ground size it has at that zoom | `apply-pattern-ground.py` |
+| `fill-pattern-rotate` | Rotation per feature | `apply-pattern-ground.py` |
+| `fill-pattern-origin-x`, `-y` | The pattern starts at the corner of the feature, not of the tile | `apply-pattern-origin.py` |
+| `fill-pattern-nearest` | No smoothing at the natural size, as QGIS does | `apply-pattern-nearest.py` |
 
-Neither can interleave a shadow between features of the same layer.
+### Lines and symbols
 
-`patches/tools/apply-fill-shadow.py` made the edits.
+| Property | What it does | Script |
+|---|---|---|
+| – | A line covers exactly the share of each pixel that it should, also below 1 px | `apply-exact-line-coverage.py` |
+| `line-cross-fade` | Opacity falls from one side of the line to the other (QGIS "Lineburst", kerb shade) | `apply-line-cross-fade.py` |
+| – | Icons do not show their neighbours in the sprite at their edges | `apply-symbol-centroid.py` |
+| `content` box in the sprite JSON | Upright icons start on a whole pixel while the map rests | `apply-icon-snap.py` |
+| – | The map stops redrawing when a symbol layer is outside its zoom range | `apply-placement-rest.py` |
 
-### `fill-pattern-reference-zoom` and `fill-pattern-rotate` — ground-sized, rotated patterns
+## Good to know about QGIS effects
 
-```ts
-paint: {
-  'fill-pattern': 'surface/sett',
-  'fill-pattern-reference-zoom': 19,                       // TEXTURE_REF_ZOOM
-  'fill-pattern-rotate': ['coalesce', ['get', 'direction'], 0],
-}
-```
-
-- `fill-pattern-reference-zoom` (number, default −1 = off; zoom expressions allowed): the
-  pattern image keeps the ground size it has at that zoom. Its size is multiplied by
-  `2^(tileZoom − reference)` and MapLibre's integer-zoom crossfade is bypassed. The pattern
-  stays anchored to the global pixel grid: seamless across tiles and zoom levels.
-- `fill-pattern-rotate` (degrees clockwise, data-driven): rotates the pattern per feature.
-  Only has an effect together with a reference zoom.
-
-Bake the sprite so that one logical sprite pixel is one CSS pixel at the reference zoom
-(`TEXTURE_REF_ZOOM` in `src/style/colors.ts`, used by `scripts/build-sprite.ts`). Use
-`surfacePatternLayers()` from `src/style/expr.ts` rather than writing the paint by hand.
-
-Things to know:
-
-- **Rotation pivots on the tile origin.** A rotated lattice cannot be reduced modulo the
-  pattern size per axis, and a float32 cannot carry a global pixel coordinate (up to 2^27)
-  through a rotation with sub-pixel precision. So a rotated feature shows a phase jump at tile
-  edges and when the tile zoom changes. An exact version needs split-precision arithmetic in
-  the vertex shader (or a per-feature phase computed in the worker); not done.
-- **No mipmaps.** Far below the reference zoom the pattern is undersampled into noise. Pick the
-  reference zoom near the zooms that matter and bake the sprite for it.
-- A new data-driven paint property needs no bucket code: adding a `DataDrivenProperty` to the
-  layer's paint properties and a `#pragma maplibre: define … pattern_rotate` to the vertex
-  shader is enough — the binder name is the property name minus the layer-type prefix.
-- Screen-sized textures (QGIS unit Pixel: grass, sand, gravel) must stay in a layer *without*
-  the reference zoom.
-
-`patches/tools/apply-pattern-ground.py` made the edits.
+- Sizes in map units are Web Mercator metres, not ground metres.
+- Angles run clockwise from north (135 = lower right).
+- Effects build on each other: the shadow is cast by the glow, not by the area.
+- An effect on a symbol layer works per feature, one on the renderer works per QGIS layer.

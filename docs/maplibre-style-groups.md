@@ -1,5 +1,8 @@
 # MapLibre style port — layer groups
 
+> **Historical.** Notes from the hand-written port. The style is now compiled from the QGIS
+> project, see [maplibre-qgis-compiler.md](./maplibre-qgis-compiler.md).
+
 Work doc for porting `style/strassenraumkarte.qgz` to a MapLibre GL style, group by group.
 Companion to the plan *MapLibre vector output channel*.
 
