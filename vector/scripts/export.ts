@@ -142,7 +142,7 @@ const covering = (table: string, attr: string, values: string[]) => {
 
 async function load(table: string, from = `"${table}"`, geom = 'geom'): Promise<Row[]> {
   const rows = (await sql.unsafe(
-    `SELECT to_jsonb(t) - 'geom' - 'rest' - 'part' AS props, ST_AsGeoJSON(t.${geom}, 3)::jsonb AS geom FROM ${from} t WHERE t.${geom} IS NOT NULL AND NOT ST_IsEmpty(t.${geom})`,
+    `SELECT to_jsonb(t) - 'geom' - 'rest' - 'part' AS props, ST_AsGeoJSON(t.${geom}, CASE WHEN ST_Dimension(t.${geom}) = 0 THEN 9 ELSE 3 END)::jsonb AS geom FROM ${from} t WHERE t.${geom} IS NOT NULL AND NOT ST_IsEmpty(t.${geom})`,
   )) as Row[]
   const parsed = rows.map((r) => ({
     props: typeof r.props === 'string' ? JSON.parse(r.props) : r.props,

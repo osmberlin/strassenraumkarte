@@ -916,9 +916,6 @@
   }
  },
  "empty": [
-  "q-landscape_node-0",
-  "q-highway_oneway-0",
-  "q-road_marking_way-0",
-  "q-feature_way-middleground-5"
+  "q-landscape_node-0"
  ]
 }
