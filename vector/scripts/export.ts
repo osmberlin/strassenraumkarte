@@ -15,10 +15,10 @@ import path from 'node:path'
 
 import { SQL } from 'bun'
 
-import { LABEL_LAYERS } from '../layers'
+import { LABEL_LAYERS, type LabelLayerDef } from '../layers'
 import { alphaOf, cssColour } from '../src/qgis/colour'
 import {
-  compileQgisStyle, FLATTENED, HAIRLINED, shownLayer, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, overLayer, spreadingRules, topLayer, type DataFacts, type OriginColumn,
+  compileWith, FLATTENED, HAIRLINED, shownLayer, STACKED, ICON_LODS, isBurstLayer, isMarkerLayer, markerSourceId, MERCATOR_SCALE, scaleAtZoom, overLayer, spreadingRules, topLayer, type DataFacts, type OriginColumn,
 } from '../src/qgis/compile'
 import { asNumber, asText, evaluate, isTrue, type Env, type Value } from '../src/qgis/evaluate'
 import { aspectOf } from '../src/qgis/icon-svg'
@@ -307,27 +307,27 @@ function markers(t: QgisTemplate, slot: number, ri: number, row: Row) {
   }
 }
 
-/** The dashes of a line, counted from its start; without a gap the line itself. */
-function cutDashes(line: Pt[], length: number, gap: number): Pt[][] {
-  if (!(length > 0) || !(gap > 0)) return [line]
+/** The dashes of a line, counted from its start (`dash`, gap, dash, gap …); without a gap the line itself. */
+function cutDashes(line: Pt[], dash: number[]): Pt[][] {
+  if (dash.length < 2 || dash.length % 2 || !dash.every((x) => x >= 0) || !(Math.max(...dash.filter((_, i) => i % 2)) > 0)) return [line]
   const out: Pt[][] = []
-  let on = true
-  let left = length
+  let at = 0
+  let left = dash[0]!
   let part: Pt[] = [line[0]!]
   for (let i = 1; i < line.length; i++) {
     let a = line[i - 1]!
     const b = line[i]!
     for (let d = Math.hypot(b[0] - a[0], b[1] - a[1]); d > left; d = Math.hypot(b[0] - a[0], b[1] - a[1])) {
       a = [a[0] + ((b[0] - a[0]) * left) / d, a[1] + ((b[1] - a[1]) * left) / d]
-      if (on) out.push([...part, a])
-      on = !on
-      left = on ? length : gap
+      if (at % 2 === 0) out.push([...part, a])
+      at = (at + 1) % dash.length
+      left = dash[at]!
       part = [a]
     }
     left -= Math.hypot(b[0] - a[0], b[1] - a[1])
-    if (on) part.push(b)
+    if (at % 2 === 0) part.push(b)
   }
-  if (on && part.length > 1) out.push(part)
+  if (at % 2 === 0 && part.length > 1) out.push(part)
   return out
 }
 
@@ -475,25 +475,27 @@ function orderRows(t: QgisTemplate, rows: Row[]): Row[] {
 }
 
 /** Sets `_level`: 0, or one more than the highest lower neighbour within `reach` (see `STACKED`). */
-async function stack(table: string, rows: Row[], { by, reach, max }: { by: string; reach: number; max: number }) {
+async function stack(table: string, rows: Row[], { by, only = 'true', reach, max }: (typeof STACKED)[string]) {
+  const from = `(SELECT tid, layer, geom, ${by} AS place FROM "${table}" WHERE ${only})`
   const pairs = (await sql.unsafe(
-    `SELECT a.tid::text AS low, b.tid::text AS high FROM "${table}" a JOIN "${table}" b
-     ON ST_DWithin(a.geom, b.geom, ${reach}) AND coalesce(a.layer, 0) = coalesce(b.layer, 0) AND a."${by}" < b."${by}"`,
+    `SELECT a.tid::text AS low, b.tid::text AS high FROM ${from} a JOIN ${from} b
+     ON ST_DWithin(a.geom, b.geom, ${reach}) AND coalesce(a.layer, 0) = coalesce(b.layer, 0) AND a.place < b.place ORDER BY b.place, b.tid`,
   )) as { low: string; high: string }[]
   const below = new Map<string, string[]>()
   for (const p of pairs) below.set(p.high, [...(below.get(p.high) ?? []), p.low])
   const level = new Map<string, number>()
-  for (const r of [...rows].sort((a, b) => Number(a.props[by] ?? 0) - Number(b.props[by] ?? 0))) {
-    const id = String(r.props.tid)
-    level.set(id, Math.max(-1, ...(below.get(id) ?? []).map((low) => level.get(low) ?? -1)) + 1)
-    if (level.get(id)) r.props._level = Math.min(level.get(id)!, max)
+  // In drawing order (`Map` keeps the order of the query), so the neighbours below are done first.
+  for (const [id, lows] of below) level.set(id, Math.max(...lows.map((low) => level.get(low) ?? 0)) + 1)
+  for (const r of rows) {
+    const own = level.get(String(r.props.tid))
+    if (own) r.props._level = Math.min(own, max)
   }
 }
 
 /** Web-Mercator position → its place inside the zoom-14 tile, for `fill-pattern-origin-*`. */
 const inBlock = (v: number) => +((((v + Math.PI * R) / (2 * Math.PI * R)) * 2 ** 14) % 1).toFixed(8)
 
-/** `_ox<n>`, `_oy<n>` of one polygon (`rings` as the feature is drawn by QGIS). */
+/** `_ox_<id>`, `_oy_<id>` of one polygon (`rings` as the feature is drawn by QGIS). */
 function originAttributes(rings: Pt[][], origins: OriginColumn[], env: Env): Record<string, number> {
   const out: Record<string, number> = {}
   for (const o of origins) {
@@ -508,8 +510,8 @@ function originAttributes(rings: Pt[][], origins: OriginColumn[], env: Env): Rec
       top = Math.min(top, -s * x + c * y)
     }
     top += o.shift
-    out[`_ox${o.n}`] = inBlock(x0 + c * left - s * top)
-    out[`_oy${o.n}`] = inBlock(-(y0 - (s * left + c * top)))
+    out[`_ox_${o.id}`] = inBlock(x0 + c * left - s * top)
+    out[`_oy_${o.id}`] = inBlock(-(y0 - (s * left + c * top)))
   }
   return out
 }
@@ -525,20 +527,37 @@ function sourcePolygon(whole: Geometry, part: Pt[][]): Pt[][] {
   }) ?? part)
 }
 
+/**
+ * QGIS labels an area once: at its centroid, or at a point inside if that lies outside. MapLibre
+ * would label every tile the area touches. `room` = width of the area there, for "only if it fits".
+ */
+function labelQuery({ table, filter = 'true', columns, area }: LabelLayerDef): string {
+  if (!area) return `SELECT ${[...columns, 'geom'].join(', ')} FROM ${table} WHERE ${filter}`
+  const centre = area === 'inside' ? 'CASE WHEN ST_Intersects(shape, ST_Centroid(shape)) THEN ST_Centroid(shape) ELSE ST_PointOnSurface(shape) END' : 'ST_Centroid(shape)'
+  return `
+    SELECT ${columns.join(', ')}, centre AS geom, (
+      SELECT round(ST_Length(d.geom)::numeric, 1)::float8
+      FROM ST_Dump(ST_CollectionExtract(ST_Intersection(shape, ST_SetSRID(ST_MakeLine(
+        ST_MakePoint(ST_XMin(shape) - 1, ST_Y(centre)), ST_MakePoint(ST_XMax(shape) + 1, ST_Y(centre))), 3857)), 2)) d
+      ORDER BY d.geom <-> centre LIMIT 1) AS room
+    FROM (SELECT *, ${centre} AS centre
+      FROM (SELECT *, ST_CollectionExtract(ST_MakeValid(geom), 3) AS shape FROM ${table} WHERE ${filter}) a) b`
+}
+
 async function main() {
   await mkdir(OUT_DIR, { recursive: true })
   for (const f of await readdir(OUT_DIR)) if (/\.(geojsonl|json)$/.test(f)) await rm(path.join(OUT_DIR, f))
 
   // Compile without facts: the full style tells which attributes and icons are needed.
-  await Bun.write(FACTS, `${JSON.stringify({ rules: {}, overlaps: {}, levels: {}, places: {} })}\n`)
-  const compiled = compileQgisStyle()
+  const compiled = compileWith({ rules: {}, overlaps: {}, levels: {}, places: {} })
   const facts: DataFacts = { rules: {}, overlaps: {}, levels: {}, places: {} }
   const tables = [...new Set([...templateByName.values()].filter((t) => t.renderer).map((t) => t.table))].sort()
 
   for (const table of tables) {
     const rows = await load(table)
-    if (STACKED[table]) await stack(table, rows, STACKED[table]!)
     const uses = [...templateByName.values()].filter((t) => t.renderer && t.table === table)
+    const stacked = uses.filter((t) => STACKED[t.name])
+    for (const t of stacked) await stack(table, rows, STACKED[t.name]!)
     let drawnDirectly = false
     for (const t of uses) {
       const buckets: Record<string, Set<number>> = {}
@@ -558,9 +577,10 @@ async function main() {
         for (const a of hit) for (const b of hit) if (a < b) overlaps.add(`${a},${b}`)
         for (const m of slots) for (const i of hit) if (m.rules.includes(i)) markers(t, m.slot, i, row)
       }
-      if (STACKED[table]) {
+      if (STACKED[t.name]) {
         const max: Record<string, number> = (facts.levels[t.name] = {})
-        for (const r of rows) max[bucketOf(r.props.layer)] = Math.max(max[bucketOf(r.props.layer)] ?? 0, Number(r.props._level ?? 0))
+        const bucket = (r: Row) => (t.buckets.length ? bucketOf(r.props.layer) : '')
+        for (const r of rows) max[bucket(r)] = Math.max(max[bucket(r)] ?? 0, Number(r.props._level ?? 0))
       }
       facts.rules[t.name] = Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, [...v].sort((a, b) => a - b)]))
       if (t.renderer!.orderBy.length) facts.places[t.name] = Object.fromEntries([...places].map(([i, p]) => [i, +(p.sum / p.n).toFixed(3)]))
@@ -568,7 +588,7 @@ async function main() {
     }
     if (!drawnDirectly) continue
     const columns = compiled.columns.get(table) ?? new Set<string>()
-    if (STACKED[table]) columns.add('_level')
+    if (stacked.length) columns.add('_level')
     const dashes = [...compiled.dashes.values()].filter((d) => d.table === table)
     const top = new Set(FLATTENED.has(table) ? await load(table, uncovered(table), 'rest') : [])
     if (FLATTENED.has(table)) {
@@ -588,6 +608,7 @@ async function main() {
       }
     }
     const byId = new Map(rows.map((r) => [r.props.tid, r]))
+    for (const r of top) if (byId.get(r.props.tid)?.props._level) r.props._level = byId.get(r.props.tid)!.props._level
     const origins = [...compiled.origins.values()].filter((o) => o.table === table)
     for (const row of [...rows, ...top]) {
       const env = envOf(row)
@@ -598,8 +619,8 @@ async function main() {
       }
       if (props.osm_id === undefined && row.props.osm_id != null) props.osm_id = row.props.osm_id
       for (const d of dashes) {
-        const [length, gap] = asText(evaluate(parseExpression(d.dash), env)).split(';').map(Number)
-        const lines = paths(row.geom).flatMap((line) => cutDashes(line, length!, gap!))
+        const dash = asText(evaluate(parseExpression(d.dash), env)).split(';').map(Number)
+        const lines = paths(row.geom).flatMap((line) => cutDashes(line, dash))
         if (lines.length) write(d.source, props, { type: 'MultiLineString', coordinates: lines })
       }
       const isTop = top.has(row)
@@ -621,7 +642,7 @@ async function main() {
 
   for (const l of LABEL_LAYERS) {
     const rows = (await sql.unsafe(
-      `SELECT to_jsonb(t) - 'geom' AS props, ST_AsGeoJSON(t.geom, 3)::jsonb AS geom FROM (SELECT ${[...l.columns, 'geom'].join(', ')} FROM ${l.table}${l.filter ? ` WHERE ${l.filter}` : ''}) t`,
+      `SELECT to_jsonb(t) - 'geom' AS props, ST_AsGeoJSON(t.geom, 3)::jsonb AS geom FROM (${labelQuery(l)}) t`,
     )) as Row[]
     for (const r of rows) {
       const props = typeof r.props === 'string' ? JSON.parse(r.props) : r.props
@@ -636,7 +657,8 @@ async function main() {
   }
   await Bun.write(path.join(OUT_DIR, 'layers.json'), JSON.stringify(layers, null, 1))
   await Bun.write(path.join(OUT_DIR, 'icons.json'), JSON.stringify(Object.fromEntries([...icons].sort(([a], [b]) => (a < b ? -1 : 1)))))
-  facts.empty = compiled.markers.map((m) => markerSourceId(m.template, m.slot)).filter((id) => !writers.has(id))
+  const wanted = [...compiled.layers.flatMap((l) => ('source-layer' in l ? l['source-layer']! : [])), ...LABEL_LAYERS.map((l) => l.id)]
+  facts.empty = [...new Set(wanted)].filter((id) => !writers.has(id)).sort()
   await Bun.write(FACTS, `${JSON.stringify(facts, null, 1)}\n`)
   console.log(`[export] ${Object.keys(layers).length} layers, ${Object.values(layers).reduce((a, b) => a + b, 0)} features, ${icons.size} icons`)
 }

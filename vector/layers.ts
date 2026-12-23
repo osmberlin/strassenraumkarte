@@ -14,6 +14,8 @@ export type LabelLayerDef = {
   filter?: string
   /** SELECT columns besides geom (quoted as needed) */
   columns: string[]
+  /** Areas get one label, at the centroid; `inside`: moved into the area if needed. */
+  area?: 'centroid' | 'inside'
 }
 
 export const LABEL_LAYERS: LabelLayerDef[] = [
@@ -37,6 +39,7 @@ export const LABEL_LAYERS: LabelLayerDef[] = [
   {
     // Named water polygons — separate from wetland / dissolved fill layers.
     id: 'label_water_body',
+    area: 'inside',
     table: 'water_body',
     filter: "name IS NOT NULL AND name <> ''",
     columns: ['osm_id', 'name', '"natural"', 'water', 'ST_Area(geom) AS area'],
@@ -49,12 +52,14 @@ export const LABEL_LAYERS: LabelLayerDef[] = [
   },
   {
     id: 'place_polygon',
+    area: 'centroid',
     table: 'place_polygon',
     filter: "name IS NOT NULL AND name <> ''",
     columns: ['osm_id', 'place', 'name', 'ST_Area(geom) AS area'],
   },
   {
     id: 'label_landuse',
+    area: 'inside',
     table: 'landuse',
     filter: "name IS NOT NULL AND name <> ''",
     columns: ['osm_id', 'class', 'name', 'ST_Area(geom) AS area'],
@@ -68,6 +73,7 @@ export const LABEL_LAYERS: LabelLayerDef[] = [
   },
   {
     id: 'label_feature_polygon',
+    area: 'centroid',
     table: 'feature_polygon',
     filter: "capacity IS NOT NULL OR ref IS NOT NULL",
     columns: ['class', 'access', 'capacity', 'ref'],

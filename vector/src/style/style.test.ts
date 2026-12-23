@@ -2,11 +2,11 @@
 import { describe, expect, test } from 'bun:test'
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec'
 
-import { DATA_FACTS, compileQgisStyle } from '../qgis/compile'
-import { QGIS_STYLE } from '../qgis/style-data'
+import { compileQgisStyle, compileWith, DATA_FACTS } from '../qgis/compile'
+import { QGIS_STYLE, slug } from '../qgis/style-data'
 import { buildStyle } from './build-style'
 import { legendEntries } from './legend'
-import { metresToPixels, metresToPixelsAtZoom, mmToPixels } from './metres'
+import { metresToPixelsAtZoom, mmToPixels } from './metres'
 import { osmLayerFilter } from './order'
 
 const style = buildStyle({ url: 'pmtiles://http://127.0.0.1:5177/tiles/strassenraumkarte.pmtiles' })
@@ -21,10 +21,7 @@ const position = (name: string) => compiled.layers.indexOf(layersOf(name)[0]!)
 
 describe('units', () => {
   test('metres double in pixels per zoom', () => {
-    const curve = metresToPixels(2)
-    expect(curve[1]).toEqual(['exponential', 2])
-    expect(curve[4]).toBeCloseTo(metresToPixelsAtZoom(2, 15), 10)
-    expect(curve[6]).toBeCloseTo(metresToPixelsAtZoom(2, 20), 10)
+    expect(metresToPixelsAtZoom(2, 16)).toBeCloseTo(2 * metresToPixelsAtZoom(2, 15), 10)
   })
 
   test('millimetres use 96 DPI', () => {
@@ -46,10 +43,23 @@ describe('compiled style', () => {
 
   test('covers every QGIS layer that has data', () => {
     const missing = QGIS_STYLE.templates
-      .filter((t) => t.renderer && (DATA_FACTS.rules[t.name]?.length ?? 0) > 0)
+      .filter((t) => t.renderer && Object.keys(DATA_FACTS.rules[t.name] ?? {}).length > 0)
       .filter((t) => layersOf(t.name).length === 0)
+      // Matching features, but nothing to draw for them.
+      .filter((t) => !DATA_FACTS.empty?.some((id) => id.startsWith(`q-${slug(t.name)}-`)))
       .map((t) => t.name)
     expect(missing).toEqual([])
+  })
+
+  test('names the same attributes and dash sources whatever rules have data', () => {
+    const full = compileWith({ rules: {}, overlaps: {}, levels: {}, places: {} })
+    for (const key of compiled.origins.keys()) expect(full.origins.get(key)).toEqual(compiled.origins.get(key))
+    for (const key of compiled.dashes.keys()) expect(full.dashes.get(key)).toEqual(compiled.dashes.get(key))
+  })
+
+  test('leaves out layers whose source layer is empty', () => {
+    const without = compileWith({ ...DATA_FACTS, empty: ['highway_area'] })
+    expect(without.layers.some((l) => 'source-layer' in l && l['source-layer'] === 'highway_area')).toBe(false)
   })
 
   test('keeps the drawing order of the project', () => {

@@ -12,12 +12,12 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import sharp from 'sharp'
 
-import { COMPARE_LOCATIONS } from '../locations'
+import { shotLocations } from './shot-locations'
 import { compileQgisStyle } from '../src/qgis/compile'
 import { labelLayers } from '../src/style/labels'
 
 const [id, names, scale = process.argv[3] === '*' ? '1' : '3', crop = process.argv[3] === '*' ? '0,0,640,740' : '200,200,220,220'] = process.argv.slice(2)
-const loc = COMPARE_LOCATIONS.find((l) => l.id === id)
+const loc = shotLocations().find((l) => l.id === id)
 if (!loc || !names) throw new Error('usage: isolate.ts <location> "<layers>" [scale] [x,y,w,h]')
 const ROOT = path.resolve(import.meta.dir, '..')
 const OUT = path.join(ROOT, 'compare-output', 'isolate')

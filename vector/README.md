@@ -6,7 +6,7 @@ PostGIS → GeoJSONSeq → tippecanoe → `.pmtiles`, with a MapLibre style comp
 ## Prerequisites
 
 - Running PostGIS with processed Straßenraumkarte tables (defaults: `localhost:5433` / `strassenraumkarte` / `postgres` — same as `data/db_config.sh`)
-- `ogr2ogr` (GDAL), `tippecanoe`, `tile-join`, `bun`
+- `tippecanoe`, `bun`
 - `PGPASSWORD` (or `~/.pgpass`) for the DB user
 - Optional for compare: QGIS tiles under `render/tiles/` (Vite serves them at `/raster/…`; `./render/preview_server.py` on `:8000` is only needed for the standalone QGIS preview UI)
 - Optional for 3-pane compare: Rust **full-approx** tiles from `./audit/tile-regression/scripts/render-suite-full.sh` (Vite serves newest `runs/full-approx-*/rust` or `runs/latest-rust` at `/raster-rust/…`, or set `RUST_TILES_ROOT=… bun run dev`)

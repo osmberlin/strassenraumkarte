@@ -131,8 +131,8 @@ export function opSvg(op: Op, px: number): string {
       return g(`<image x="${-op.w / 2}" y="${-h / 2}" width="${op.w}" height="${h}" preserveAspectRatio="none" href="data:image/png;base64,${png.toString('base64')}"/>`)
     }
     case 'text':
-      // FontMarker: the glyph's bounding box is centred; 0.36 em ≈ half a capital's height.
-      return g(`<text font-family="DejaVu Sans, Verdana, sans-serif" font-weight="${op.bold ? 700 : 400}" font-size="${op.w}" text-anchor="middle" y="${op.w * 0.36}" ${paint(1)}>${op.ref}</text>`)
+      // FontMarker: QGIS puts the baseline half the ascent below the point (DejaVu: 0.93 em).
+      return g(`<text font-family="DejaVu Sans, Verdana, sans-serif" font-weight="${op.bold ? 700 : 400}" font-size="${op.w}" text-anchor="middle" y="${op.w * 0.464}" ${paint(1)}>${op.ref}</text>`)
   }
 }
 

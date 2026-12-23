@@ -191,7 +191,6 @@ function likeAsRegex(p: string): string {
 }
 
 export const isTrue = (a: Ast, vars: Vars) => condition(a, true, vars)
-export const isFalse = (a: Ast, vars: Vars) => condition(a, false, vars)
 
 const ARITHMETIC = new Set(['+', '-', '*', '/', '%', '^'])
 

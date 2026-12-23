@@ -789,6 +789,9 @@
    "l1": 4,
    "lm1": 0,
    "l2": 2
+  },
+  "scrub (> z16)": {
+   "": 2
   }
  },
  "places": {
@@ -916,6 +919,12 @@
   }
  },
  "empty": [
-  "q-landscape_node-0"
+  "q-feature_way-middleground-3",
+  "q-feature_way-middleground-4",
+  "q-feature_way-middleground-5",
+  "q-highway_oneway-0",
+  "q-landscape_node-0",
+  "q-road_marking_way-0",
+  "q-tunnel_entrance-outline-0"
  ]
 }

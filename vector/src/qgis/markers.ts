@@ -125,8 +125,10 @@ function placeLayer(l: QgisSymbolLayer, env: Env, lineAngle: number, alpha: numb
   oy += (1 - Number(p.vertical_anchor_point ?? 1)) * (h / 2)
   const [x, y] = rotateBy(ox, oy, angle)
 
-  const fill = cssColour(asText(dd(l, 'fillColor', env)) || p.color || '#000') ?? undefined
-  const stroke = cssColour(asText(dd(l, 'outlineColor', env)) || p.outline_color || '#000') ?? undefined
+  // A colour from OSM that is none falls back to the one of the symbol, as in QGIS.
+  const colour = (key: string, own: string | undefined) => cssColour(asText(dd(l, key, env))) ?? cssColour(own || '#000') ?? undefined
+  const fill = colour('fillColor', p.color)
+  const stroke = colour('outlineColor', p.outline_color)
   const strokeWidth = num('outlineWidth', p.outline_width, unitToMapUnits(p.outline_width_unit, env))
   const line = kind === 'shape' && ['line', 'cross2', 'cross', 'arrowhead'].includes(ref)
   const op: Placed = { kind, ref, x, y, w, angle, rawAngle: !l.dd?.angle && lineAngle === 0 }

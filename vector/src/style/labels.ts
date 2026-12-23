@@ -32,13 +32,20 @@ type Label = {
   halo: unknown
   opacity?: unknown
   layout?: SymbolLayerSpecification['layout']
+  /** Only where the area is wide enough for the text, wrapped after this many characters. */
+  fits?: number
 }
 
 /** Halves a number or the outputs of a step / zoom curve. */
 const half = (x: unknown): unknown =>
   typeof x === 'number' ? x / 2 : (x as unknown[]).map((y, i) => (typeof y === 'number' && (x as unknown[])[0] === 'step' ? (i % 2 === 0 ? y / 2 : y) : typeof y === 'number' && i >= 4 && i % 2 === 0 ? y / 2 : y))
 
+/** Width of a condensed character in em. */
+const CHAR = 0.55
+const wraps = (characters: number) => ({ 'text-max-width': characters * CHAR })
+
 function label(l: Label): LayerSpecification {
+  const fits = l.fits && e('>=', e('*', e('coalesce', e('get', 'room'), 0), e('^', 2, e('zoom')), pxPerMapUnit(0)), e('*', e('min', e('length', name), l.fits), CHAR * pt(10)))
   const [near, far] = l.scale
   return {
     id: `label-${l.id}`,
@@ -47,7 +54,7 @@ function label(l: Label): LayerSpecification {
     'source-layer': l.from,
     minzoom: Math.max(0, scaleToZoom(far)),
     ...(near > 0 ? { maxzoom: scaleToZoom(near) } : {}),
-    filter: l.filter as FilterSpecification,
+    filter: (fits ? e('all', l.filter, fits) : l.filter) as FilterSpecification,
     layout: {
       'text-field': (l.text ?? name) as ExpressionSpecification,
       'text-font': CONDENSED,
@@ -70,9 +77,9 @@ const ON_LINE = { 'symbol-placement': 'line', 'text-max-angle': 25, 'symbol-spac
 /** Half transparent below 1:2000. */
 const FADE_NEAR = e('step', e('zoom'), 1, scaleToZoom(2000), 0.5)
 
-/** Labels of street furniture: beside the symbol, `offset` ground metres to the right. */
+/** Labels of street furniture: beside the symbol, `offset` map units to the right. */
 const beside = (offset: number) => {
-  const em = (z: number) => e('literal', [(offset * MERCATOR_SCALE * pxPerMapUnit(z)) / pt(7.5), 0])
+  const em = (z: number) => e('literal', [(offset * pxPerMapUnit(z)) / pt(7.5), 0])
   return { 'text-font': PLAIN, 'text-anchor': 'left', 'text-offset': e('interpolate', e('exponential', 2), e('zoom'), 18, em(18), 21, em(21)) } as SymbolLayerSpecification['layout']
 }
 
@@ -100,7 +107,7 @@ function furniture(): LayerSpecification[] {
       label({
         id: `${from}-ref`, from, scale: [0, 750], text: e('get', 'ref'), sizePt: pt(7.5),
         filter: e('all', oneOf('class', ['street_cabinet', 'street_lamp', 'water_well']), e('has', 'ref')),
-        colour: 'rgb(128,128,128)', halo: GREY_HALO, buffer: pt(2.5), layout: beside(0.5),
+        colour: 'rgb(128,128,128)', halo: GREY_HALO, buffer: pt(2.5), layout: beside(0.5 * MERCATOR_SCALE),
       }),
     )
   }
@@ -109,11 +116,11 @@ function furniture(): LayerSpecification[] {
       id: 'hydrant', from: 'label_feature_node', scale: [0, 750], sizePt: pt(7.5),
       text: e('concat', '⌀ ', e('get', 'diameter'), '\n', e('coalesce', e('get', 'ref'), '')),
       filter: e('all', e('==', e('get', 'class'), 'fire_hydrant'), e('has', 'diameter')),
-      colour: '#ff0000', halo: GREY_HALO, buffer: pt(2.5), layout: { ...beside(0.5), 'text-justify': 'left' },
+      colour: '#ff0000', halo: GREY_HALO, buffer: pt(2.5), layout: { ...beside(0.5 * MERCATOR_SCALE), 'text-justify': 'left' },
     }),
     label({
       id: 'tree-ref', from: 'label_tree', scale: [0, 750], text: e('get', 'ref'), sizePt: pt(7), filter: e('has', 'ref'),
-      colour: 'rgb(80,45,22)', opacity: 0.75, halo: 'rgba(189,219,189,0.75)', buffer: pt(1.75), layout: beside(0),
+      colour: 'rgb(80,45,22)', opacity: 0.75, halo: 'rgba(189,219,189,0.75)', buffer: pt(1.75), layout: beside(0.5),
     }),
   )
   return [...out, ...counts]
@@ -142,9 +149,9 @@ function places(from: 'place_node' | 'place_polygon'): LayerSpecification[] {
 
 export function labelLayers(): LayerSpecification[] {
   const small = oneOf('waterway', ['stream', 'ditch', 'drain'])
-  const landuse = { from: 'label_landuse', colour: 'rgb(168,168,167)', halo: 'rgba(225,227,189,0.75)', buffer: pt(2), layout: { 'text-max-width': 8 } }
+  const landuse = { from: 'label_landuse', colour: 'rgb(168,168,167)', halo: 'rgba(225,227,189,0.75)', buffer: pt(2), layout: wraps(20), fits: 20 }
   const primary = oneOf('class', ['forest', 'park', 'recreation_ground', 'wood'])
-  const water = { from: 'label_water_body', colour: 'rgb(171,165,216)', halo: 'rgba(205,203,234,0.75)', buffer: pt(2), layout: { 'text-max-width': 8 } }
+  const water = { from: 'label_water_body', colour: 'rgb(171,165,216)', halo: 'rgba(205,203,234,0.75)', buffer: pt(2), layout: wraps(15), fits: 15 }
   const street = { from: 'label_highway', colour: 'rgb(221,221,221)', halo: 'rgba(168,168,167,0.75)', buffer: pt(2), layout: ON_LINE }
   const nearNumber = scaleToZoom(1000)
   return [

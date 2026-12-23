@@ -4,7 +4,7 @@
  *
  * Usage: `bun run scripts/compare-tile-list.ts [location-id …]`
  */
-import { COMPARE_LOCATIONS } from '../locations'
+import { shotLocations } from './shot-locations'
 
 /** One compare pane at the 1280×800 screenshot viewport. */
 const PANE = { width: 640, height: 800 }
@@ -12,7 +12,7 @@ const MAX_TILE_ZOOM = 21
 
 const only = process.argv.slice(2)
 const tiles = new Set<string>()
-for (const loc of COMPARE_LOCATIONS) {
+for (const loc of shotLocations()) {
   if (only.length > 0 && !only.includes(loc.id)) continue
   // MapLibre zooms count 512 px tiles, the raster pyramid 256 px tiles.
   const z = Math.min(loc.zoom + 1, MAX_TILE_ZOOM)

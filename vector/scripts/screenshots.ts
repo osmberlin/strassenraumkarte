@@ -3,7 +3,7 @@
  *
  * Prerequisites: `bun run dev` and preferably `./render/preview_server.py` for raster.
  *
- * Usage: `bun run screenshots`
+ * Usage: `bun run screenshots` (other places: see `shot-locations.ts`)
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -12,7 +12,8 @@ import { chromium, type Page } from 'playwright'
 import pixelmatch from 'pixelmatch'
 import { PNG } from 'pngjs'
 
-import { COMPARE_LOCATIONS, type CompareLocation } from '../locations'
+import type { CompareLocation } from '../locations'
+import { shotLocations } from './shot-locations'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 // SHOT_OUT lets before/after runs live side by side (e.g. compare-output/before).
@@ -54,7 +55,7 @@ function alignedCentre(loc: CompareLocation, pane: { width: number; height: numb
 async function shoot(page: Page, loc: CompareLocation) {
   // Explicit panes: the default also shows the Rust raster pane, which would be nth(1).
   const open = async (map: string) => {
-    await page.goto(`${BASE}/?compare=1&mode=side-by-side&panes=qgis,vector&location=${loc.id}&map=${map}`, { timeout: 60_000 })
+    await page.goto(`${BASE}/?compare=1&mode=side-by-side&panes=qgis,vector&location=intersection&map=${map}`, { timeout: 60_000 })
     await page.locator('.compare-pane').nth(1).waitFor()
   }
   const at = (c: { lng: number; lat: number }) => `${loc.zoom}/${c.lat.toFixed(9)}/${c.lng.toFixed(9)}`
@@ -111,7 +112,7 @@ async function main() {
   }[] = []
 
   const only = process.env.SHOT_ONLY?.split(',')
-  const queue = COMPARE_LOCATIONS.filter((l) => !only || only.includes(l.id))
+  const queue = shotLocations().filter((l) => !only || only.includes(l.id))
   async function worker(first: boolean) {
     const page = await browser.newPage({ viewport: VIEWPORT })
     // Warm-up: the first load after a source edit triggers Vite's dependency re-optimisation

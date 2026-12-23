@@ -1,4 +1,6 @@
-/** QGIS colour notations → CSS: `r,g,b,a` (0–255), `#AARRGGBB`, Qt names with spaces. */
+import { Color } from '@maplibre/maplibre-gl-style-spec'
+
+/** QGIS colour notations → CSS: `r,g,b,a` (0–255), `#AARRGGBB`, Qt names with spaces. Null if it is none. */
 export function cssColour(c: string): string | null {
   const s = c.trim()
   if (!s) return null
@@ -9,7 +11,8 @@ export function cssColour(c: string): string | null {
     const n = Number.parseInt(argb[2]!, 16)
     return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${round(Number.parseInt(argb[1]!, 16) / 255)})`
   }
-  return s.startsWith('#') || s.startsWith('rgb') ? s : s.replace(/\s+/g, '').toLowerCase()
+  const css = s.replace(/\s+/g, '').toLowerCase()
+  return css === 'transparent' || Color.parse(css) ? css : null
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000

@@ -22,7 +22,7 @@ import {
 } from './style-data'
 import { all, any, caseOf, constant, GEOMETRY_ATTRIBUTES, isTrue, nonNull, not, times, value, type Expr, type Vars } from './translate'
 
-/** What the export found in the data; keeps unused layers out of the style. */
+/** What the export found in the data; keeps unused layers out of the style. Without: everything stays in. */
 export type DataFacts = {
   /** template → bucket ('' = not stacked) → indexes of the rules with features. */
   rules: Record<string, Record<string, number[]>>
@@ -32,7 +32,7 @@ export type DataFacts = {
   levels: Record<string, Record<string, number>>
   /** ordered template → rule → mean place in the drawing order, 0..1. */
   places: Record<string, Record<string, number>>
-  /** Marker sources without a single icon. */
+  /** Source layers without a single feature; tippecanoe leaves them out of the archive. */
   empty?: string[]
 }
 export const DATA_FACTS = dataFacts as unknown as DataFacts
@@ -64,14 +64,14 @@ export type PatternRecipe =
 
 /** Extra source-layers and attributes the export has to produce. */
 export type MarkerSource = { template: string; slot: number; rules: number[] }
-/** Lines of `table` cut into dashes: `dash` is a QGIS expression for `length;gap` in map units. */
+/** Lines of `table` cut into dashes: `dash` is a QGIS expression for `length;gap;…` in map units. */
 export type DashSource = { table: string; source: string; dash: string }
 /**
  * Where a pattern starts on each feature: attributes `_ox<n>`, `_oy<n>` for `fill-pattern-origin-*`.
  * Textures start at the top left of the bounding box; hatches and point grids at the top left of
  * the box in the rotated frame, `shift` map units further down.
  */
-export type OriginColumn = { table: string; n: number; rotated: boolean; angle: string; shift: number }
+export type OriginColumn = { table: string; id: string; rotated: boolean; angle: string; shift: number }
 export type BurstSource = { template: string; slot: number }
 
 export type Compiled = {
@@ -119,12 +119,20 @@ export const spreadingRules = (t: QgisTemplate) =>
   t.renderer!.rules.filter((r) => r.symbol.layers.some((l) => l.effects?.some((x) => x.type === 'dropShadow' || x.type === 'outerGlow')))
 
 /**
- * Drop shadows that fall on lower neighbours: the export numbers the features of these tables
+ * Drop shadows that fall on features drawn before: the export numbers the features of these QGIS layers
  * (`_level`) so that everything a feature can shade is on a lower level, one layer per level.
- * `reach` is how far the shadow is visible in map units.
+ * `by` and `only` are SQL (drawing order, features), `reach` is how far the shadow is visible in map units.
  */
-export const STACKED: Record<string, { by: string; reach: number; max: number }> = {
+export const STACKED: Record<string, { by: string; only?: string; reach: number; max: number }> = {
   building_parts_dissolved_height: { by: 'height', reach: 2, max: 7 },
+  'scrub (> z16)': { by: '-ST_Area(geom)', only: "class = 'scrub'", reach: 2, max: 2 },
+}
+
+/** Names in tiles and style must agree, whatever rules have data: they come from the content. */
+const shortHash = (s: string) => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
 }
 
 export const markerSourceId = (template: string, slot: number) => `q-${slug(template)}-${slot}`
@@ -142,6 +150,8 @@ type Piece = {
 }
 
 class Compiler {
+  constructor(private readonly facts: DataFacts) {}
+
   out: Compiled = {
     layers: [], patterns: new Map(), columns: new Map(), markers: [], dashes: new Map(), origins: new Map(), bursts: [], byTemplate: new Map(),
   }
@@ -397,10 +407,9 @@ class Compiler {
     const key = JSON.stringify([table, rotated, angle, shift])
     let o = this.out.origins.get(key)
     if (!o) {
-      const n = [...this.out.origins.values()].filter((x) => x.table === table).length
-      this.out.origins.set(key, (o = { table, n, rotated, angle, shift }))
+      this.out.origins.set(key, (o = { table, id: shortHash(key), rotated, angle, shift }))
     }
-    const at = (a: string) => e('coalesce', e('get', `_o${a}${o.n}`), -1)
+    const at = (a: string) => e('coalesce', e('get', `_o${a}_${o.id}`), -1)
     return { 'fill-pattern-origin-x': at('x'), 'fill-pattern-origin-y': at('y') }
   }
 
@@ -416,21 +425,20 @@ class Compiler {
 
   /**
    * MapLibre starts a dash array anew at every tile edge. The export cuts these lines into their
-   * dashes instead: source layer `<table>_dash<n>`, same attributes as the table.
+   * dashes instead: source layer `<table>_dash_<id>`, same attributes as the table.
    */
   dashSource(t: QgisTemplate, dash: string, width: string): { dashSource: string } {
     const key = `${t.table}|${dash}|${width}`
     let col = this.out.dashes.get(key)
     if (!col) {
-      const n = [...this.out.dashes.values()].filter((d) => d.table === t.table).length
-      this.out.dashes.set(key, (col = { table: t.table, source: `${t.table}_dash${n}`, dash }))
+      this.out.dashes.set(key, (col = { table: t.table, source: `${t.table}_dash_${shortHash(key)}`, dash }))
     }
     return { dashSource: col.source }
   }
 
   /** Condition for drawing a rule; without the features that a later rule covers completely. */
   ruleFilter(t: QgisTemplate, ri: number): Expr {
-    const covering = (DATA_FACTS.overlaps[t.name] ?? []).filter(([a, b]) => a === ri && covers(t, a, b)).map(([, b]) => this.ownFilter(t, b))
+    const covering = (this.facts.overlaps[t.name] ?? []).filter(([a, b]) => a === ri && covers(t, a, b)).map(([, b]) => this.ownFilter(t, b))
     return covering.length ? all([this.ownFilter(t, ri), not(any(covering))]) : this.ownFilter(t, ri)
   }
 
@@ -453,7 +461,7 @@ class Compiler {
   template(t: QgisTemplate, bucket: Bucket | null) {
     const r = t.renderer!
     // Without facts (first pass of the export) everything stays in.
-    const facts = DATA_FACTS.rules[t.name]
+    const facts = this.facts.rules[t.name]
     const live = r.rules.map((_, i) => i).filter((i) => !facts || facts[bucket ?? '']?.includes(i))
     if (live.length === 0) return
     const ids: string[] = this.out.byTemplate.get(t.name) ?? []
@@ -470,7 +478,7 @@ class Compiler {
       ids.push(id)
       this.out.layers.push({ ...layer, id } as LayerSpecification)
     }
-    const levels = STACKED[source] ? (DATA_FACTS.levels?.[t.name]?.[bucket ?? ''] ?? 0) : 0
+    const levels = STACKED[t.name] ? (this.facts.levels?.[t.name]?.[bucket ?? ''] ?? 0) : 0
     for (let level = 0; level <= levels; level++) {
       const here = levels ? all([bucketFilter, e('==', e('coalesce', e('get', '_level'), 0), level)]) : bucketFilter
       this.symbols(t, live, source, tableFilter, here, push)
@@ -480,6 +488,7 @@ class Compiler {
 
   /** Opacity and blend mode of the QGIS layer: one layer has properties for it, several form a group. */
   compose(t: QgisTemplate, bucket: Bucket | null, layers: LayerSpecification[]) {
+    if (t.blend !== 0 && t.blend !== 6) throw new Error(`${t.name}: blend mode ${t.blend}`)
     if (t.opacity === 1 && t.blend !== 6) return
     if (layers.length === 1 && layers[0]!.type !== 'background') {
       const l = layers[0]!
@@ -527,7 +536,7 @@ class Compiler {
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
         const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(kind(g)))
         // Rules that cannot share a layer: those drawn earlier on average go first.
-        const place = (g: Piece[]) => g.reduce((sum, p) => sum + (DATA_FACTS.places?.[t.name]?.[p.rule] ?? 0), 0) / g.length
+        const place = (g: Piece[]) => g.reduce((sum, p) => sum + (this.facts.places?.[t.name]?.[p.rule] ?? 0), 0) / g.length
         // A flattened table starts with the colours of most rules, the others lie on top without their covered parts.
         const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === -1 ? b.length - a.length : kind(a) === 'cast' ? suffix(a).localeCompare(suffix(b)) : place(a) - place(b)))
         const lastFill = sorted.reduce((last, g, i) => (['cast', 'glow', 'cover', 'fill'].includes(kind(g)) ? i : last), -1)
@@ -570,7 +579,8 @@ class Compiler {
             ...(Object.keys(layout).length ? { layout } : {}), paint,
             ...(['cast', 'glow'].includes(kind(g)) ? { metadata: { 'layer-group': blurGroup(groupId, g[0]!.fixed.suffix) } } : {}),
           } as unknown as LayerSpecification)
-          if (flat && slot === 0 && gi === lastFill) {
+          // Not with levels: there the area itself is drawn after the shadow it covers.
+          if (flat && !STACKED[t.name] && slot === 0 && gi === lastFill) {
             const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill' || p.fixed.suffix === 'cover')
             const when = any(fills.map((p) => all([this.ruleFilter(t, p.rule), p.when])))
             push({
@@ -587,7 +597,6 @@ class Compiler {
         }
         if (markerRules.length > 0) {
           this.registerMarkers(t.name, slot, markerRules)
-          if (DATA_FACTS.empty?.includes(markerSourceId(t.name, slot))) continue
           const inLane = e('in', e('get', 'g'), e('literal', markerRules))
           const base = {
             source: SOURCE_ID, 'source-layer': markerSourceId(t.name, slot), ...zooms,
@@ -620,7 +629,7 @@ class Compiler {
   }
 
   lanes(t: QgisTemplate, live: number[]): { lane: number[]; zooms: { minzoom?: number; maxzoom?: number } }[] {
-    const clash = new Set((DATA_FACTS.overlaps[t.name] ?? []).filter(([a, b]) => !covers(t, a, b)).map(([a, b]) => `${a}/${b}`))
+    const clash = new Set((this.facts.overlaps[t.name] ?? []).filter(([a, b]) => !covers(t, a, b)).map(([a, b]) => `${a}/${b}`))
     const out: { lane: number[]; key: string; zooms: { minzoom?: number; maxzoom?: number } }[] = []
     for (const i of live) {
       const r = t.renderer!.rules[i]!
@@ -825,13 +834,18 @@ function burstLayers(
 }
 
 let cached: Compiled | null = null
-/** Compiles the whole project (once). Labels are not part of it — see `style/layers/labels.ts`. */
-export function compileQgisStyle(): Compiled {
-  if (cached) return cached
-  const c = new Compiler()
+/** The style for the tiles that the export wrote. Labels are not part of it — see `style/labels.ts`. */
+export const compileQgisStyle = (): Compiled => (cached ??= compileWith(DATA_FACTS))
+
+export function compileWith(facts: DataFacts): Compiled {
+  const c = new Compiler(facts)
   for (const [name, bucket] of QGIS_STYLE.order) {
     const t = templateByName.get(name)!
     if (t.renderer) c.template(t, bucket)
   }
-  return (cached = c.out)
+  const absent = new Set(facts.empty)
+  const gone = new Set(c.out.layers.filter((l) => 'source-layer' in l && absent.has(l['source-layer']!)).map((l) => l.id))
+  c.out.layers = c.out.layers.filter((l) => !gone.has(l.id))
+  for (const [name, ids] of c.out.byTemplate) c.out.byTemplate.set(name, ids.filter((id) => !gone.has(id)))
+  return c.out
 }

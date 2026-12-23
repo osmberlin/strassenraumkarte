@@ -8,47 +8,17 @@
  *
  * Paper units (MM / Point) must NOT go through this helper — use `mmToPixels`.
  */
-import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec'
-
 /** Neukölln / Berlin reference latitude used by the raster pipeline. */
 export const DEFAULT_LAT = 52.48
 
 /** Metres of ground covered by one CSS pixel at zoom 0 on the equator (Web Mercator, 512). */
 export const METRES_PER_PIXEL_Z0 = 78271.51696
 
-export type MetresInput = number | ExpressionSpecification
-
 function metresFactorAtZoom(zoom: number, lat: number): number {
   return 2 ** zoom / (METRES_PER_PIXEL_Z0 * Math.cos((lat * Math.PI) / 180))
 }
 
-function scaleMetres(m: MetresInput, factor: number): number | ExpressionSpecification {
-  if (typeof m === 'number') return m * factor
-  return ['*', m, factor] as ExpressionSpecification
-}
-
-/**
- * Exact zoom interpolate for a ground-metre width/size/offset.
- * Stops at z15 and z20 match the Straßenraumkarte camera range.
- */
-export function metresToPixels(
-  m: MetresInput,
-  lat: number = DEFAULT_LAT,
-): ExpressionSpecification {
-  const z15 = metresFactorAtZoom(15, lat)
-  const z20 = metresFactorAtZoom(20, lat)
-  return [
-    'interpolate',
-    ['exponential', 2],
-    ['zoom'],
-    15,
-    scaleMetres(m, z15),
-    20,
-    scaleMetres(m, z20),
-  ] as ExpressionSpecification
-}
-
-/** Pixel factor at a single zoom (tests / one-off calcs). */
+/** Ground metres → px at one zoom. */
 export function metresToPixelsAtZoom(m: number, zoom: number, lat: number = DEFAULT_LAT): number {
   return m * metresFactorAtZoom(zoom, lat)
 }
