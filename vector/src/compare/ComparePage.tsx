@@ -19,13 +19,16 @@ import {
   COMPARE_LOCATIONS,
   COMPARE_MODES,
   COMPARE_PANES,
+  RUST_STYLES,
   findLocation,
   isNearCompareLocation,
   type CompareMode,
   type ComparePaneId,
   type ComparePanes,
+  type RustStyleId,
 } from '../../locations'
 import type { MapParam } from '../lib/mapParam'
+import { Credit } from '../components/Credit'
 import { exposeMainMapForDebugging } from '../lib/expose-main-map'
 import { CANVAS, mapLib, pmtilesSourceUrl } from '../maplibre-setup'
 import { emptyBaseStyle } from '../style/build-style'
@@ -35,7 +38,7 @@ import { qgisLayerSpecs } from '../style/qgis'
 const RASTER_SOURCE = 'qgis-raster'
 const RUST_RASTER_SOURCE = 'rust-raster'
 /** 256 px tiles: one level more than the camera zoom of the 512 px vector tiles. */
-const RASTER_MAX_ZOOM = MAP_MAX_ZOOM + 1
+const RASTER_MAX_ZOOM = Number(import.meta.env.VITE_RASTER_MAX_ZOOM ?? MAP_MAX_ZOOM + 1)
 const vectorLayers = qgisLayerSpecs() as LayerSpecification[]
 const baseStyle = emptyBaseStyle({
   name: 'compare',
@@ -46,12 +49,14 @@ type Props = {
   locationId: string
   mode: CompareMode
   panes: ComparePanes
+  rustStyle: RustStyleId
   /** Viewport from `?map=zoom/lat/lng` — sole camera source of truth. */
   map: MapParam
   onMap: (map: MapParam) => void
   onLocation: (id: string) => void
   onMode: (mode: CompareMode) => void
   onPanes: (panes: ComparePanes) => void
+  onRustStyle: (id: RustStyleId) => void
   onBack: () => void
 }
 
@@ -68,14 +73,18 @@ export function ComparePage({
   locationId,
   mode,
   panes,
+  rustStyle,
   map,
   onMap,
   onLocation,
   onMode,
   onPanes,
+  onRustStyle,
   onBack,
 }: Props) {
   const location = findLocation(locationId)
+  const rustLabel = RUST_STYLES.find((s) => s.id === rustStyle)!.label
+  const rustTiles = useMemo(() => [`/raster-rust/${rustStyle}/{z}/{x}/{y}.webp`], [rustStyle])
   // Ephemeral controlled sync across panes; seeded from ?map= and written back on move end.
   const [view, setView] = useState<MapParam>(map)
   const [blend, setBlend] = useState(0.5)
@@ -242,6 +251,22 @@ export function ComparePage({
             </span>
           ))}
         </div>
+        {panes.rust && (
+          <label className="compare-field">
+            Rust style
+            <select
+              className="select"
+              value={rustStyle}
+              onChange={(e) => onRustStyle(e.target.value as RustStyleId)}
+            >
+              {RUST_STYLES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="compare-field">
           Location
           <select
@@ -307,6 +332,7 @@ export function ComparePage({
             />
           </label>
         )}
+        <Credit />
       </header>
 
       <div
@@ -332,7 +358,7 @@ export function ComparePage({
               <Source
                 id={RASTER_SOURCE}
                 type="raster"
-                tiles={['/raster/{z}/{x}/{y}.jpg']}
+                tiles={['/raster/{z}/{x}/{y}.webp']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
                 maxzoom={RASTER_MAX_ZOOM}
@@ -349,7 +375,7 @@ export function ComparePage({
 
         {split && showRustSplit && (
           <div className="compare-pane">
-            <div className="compare-label">Raster (Rust full-approx)</div>
+            <div className="compare-label">Raster (Rust · {rustLabel})</div>
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
@@ -359,9 +385,10 @@ export function ComparePage({
               onLoad={onRustLoad}
             >
               <Source
+                key={rustStyle}
                 id={RUST_RASTER_SOURCE}
                 type="raster"
-                tiles={['/raster-rust/{z}/{x}/{y}.webp']}
+                tiles={rustTiles}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
                 maxzoom={RASTER_MAX_ZOOM}
@@ -426,7 +453,7 @@ export function ComparePage({
               <Source
                 id={RASTER_SOURCE}
                 type="raster"
-                tiles={['/raster/{z}/{x}/{y}.jpg']}
+                tiles={['/raster/{z}/{x}/{y}.webp']}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
                 maxzoom={RASTER_MAX_ZOOM}
@@ -450,7 +477,7 @@ export function ComparePage({
                 : undefined
             }
           >
-            <div className="compare-label">Raster (Rust full-approx)</div>
+            <div className="compare-label">Raster (Rust · {rustLabel})</div>
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
@@ -461,9 +488,10 @@ export function ComparePage({
             >
               <NavigationControl position="top-right" />
               <Source
+                key={rustStyle}
                 id={RUST_RASTER_SOURCE}
                 type="raster"
-                tiles={['/raster-rust/{z}/{x}/{y}.webp']}
+                tiles={rustTiles}
                 tileSize={256}
                 minzoom={MAP_MIN_ZOOM}
                 maxzoom={RASTER_MAX_ZOOM}

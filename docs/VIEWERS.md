@@ -17,6 +17,8 @@ Every map viewer and compare page in the repo, what it is for, and which one to 
 
 Not viewers: `docs/design-research/tools/legend.py` and `map_sheet.py` (images), `audit/tile-compare/compare-tiles.py` and `audit/sql-compare/compare.py` (metrics).
 
+**Online:** <https://strassenraumkarte-preview.netlify.app> has the vector app and the compare page with four Rust styles. A static copy of the Schillerkiez, z15 to z19; how to update it: [vector/README.md](../vector/README.md#online-preview).
+
 ## Decision: separate, one entry point for scenes, same look
 
 **Keep the viewers separate. Do not merge them into one app.** They differ in the thing they draw and in what they need to run:

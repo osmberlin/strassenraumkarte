@@ -10,10 +10,12 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url))
 const rasterTilesRoot = process.env.QGIS_TILES_ROOT?.trim()
   ? path.resolve(process.env.QGIS_TILES_ROOT.trim())
   : path.resolve(rootDir, '../render/tiles')
+/** Rust styles for the compare page, one folder each (`scripts/render-preview-tiles.sh`). */
+const previewTilesRoot = path.resolve(rootDir, '../tmp/preview-tiles')
 const tileRegressionRuns = path.resolve(rootDir, '../audit/tile-regression/runs')
 
 const RASTER_TILE_RE = /^\/raster\/(\d+)\/(\d+)\/(\d+)\.(webp|jpg|jpeg|png)$/i
-const RUST_TILE_RE = /^\/raster-rust\/(\d+)\/(\d+)\/(\d+)\.(webp|png|jpg|jpeg)$/i
+const RUST_TILE_RE = /^\/raster-rust\/(?:([a-z-]+)\/)?(\d+)\/(\d+)\/(\d+)\.(webp|png|jpg|jpeg)$/i
 
 // Prefer RUST_TILES_ROOT env, else newest full-approx-*/rust or bench-*/rust
 // by mtime, else runs/latest-rust symlink from render-suite-full.sh.
@@ -119,10 +121,15 @@ function rustRasterTilesPlugin(): Plugin {
           next()
           return
         }
-        const z = m[1]!
-        const x = m[2]!
-        const y = m[3]!
-        const extRaw = m[4]!
+        const style = m[1] ?? 'full-approx'
+        const styleRoot = path.resolve(previewTilesRoot, style)
+        const useRun =
+          style === 'full-approx' && (process.env.RUST_TILES_ROOT?.trim() || !existsSync(styleRoot))
+        const root = useRun ? rustTilesRoot : styleRoot
+        const z = m[2]!
+        const x = m[3]!
+        const y = m[4]!
+        const extRaw = m[5]!
         const ext = extRaw.toLowerCase() === 'jpeg' ? 'jpg' : extRaw.toLowerCase()
         const fallbacks =
           ext === 'webp'
@@ -131,8 +138,8 @@ function rustRasterTilesPlugin(): Plugin {
               ? ['png', 'webp', 'jpg']
               : ['jpg', 'webp', 'png']
         for (const suffix of fallbacks) {
-          const file = path.resolve(rustTilesRoot, z, x, `${y}.${suffix}`)
-          if (!file.startsWith(rustTilesRoot) || !existsSync(file)) continue
+          const file = path.resolve(root, z, x, `${y}.${suffix}`)
+          if (!file.startsWith(root) || !existsSync(file)) continue
           res.setHeader('Content-Type', rustTileContentType(suffix))
           res.setHeader('Cache-Control', 'no-store')
           createReadStream(file).pipe(res)

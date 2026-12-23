@@ -34,6 +34,19 @@ bun run e2e           # console-clean Playwright across compare locations
 bun run check         # type-check + validate-style + unit tests
 ```
 
+## Online preview
+
+<https://strassenraumkarte-preview.netlify.app>, a static copy without a server or database.
+
+```bash
+scripts/render-preview-tiles.sh   # raster tiles: QGIS and the Rust styles, about 10 minutes
+bun run preview:build             # → dist/, about 240 MB; stops if a local path is in it
+netlify deploy --prod --no-build --dir dist --site strassenraumkarte-preview
+```
+
+The site belongs to the Netlify team `tordans`. The URL stays the same after each deploy. A push does
+not update it: run the commands above after a change that people should see.
+
 ## Zoom
 
 The archive holds z15–18 (`SOURCE_MAXZOOM` in `layers.ts`), the camera goes to z20 and enlarges z18

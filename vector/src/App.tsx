@@ -17,10 +17,13 @@ import {
   modeById,
   panesFromParam,
   panesToParam,
+  rustStyleFromParam,
   type CompareMode,
   type ComparePanes,
+  type RustStyleId,
 } from '../locations'
 import { ComparePage } from './compare/ComparePage'
+import { Credit } from './components/Credit'
 import { Legend } from './components/Legend'
 import { exposeMainMapForDebugging } from './lib/expose-main-map'
 import {
@@ -57,6 +60,7 @@ type RouteState = {
   location: string
   mode: CompareMode
   panes: ComparePanes
+  rustStyle: RustStyleId
   style: StyleMode
   map: MapParam
 }
@@ -85,6 +89,7 @@ function readRoute(): RouteState {
     location,
     mode: modeById(q.get('mode')),
     panes: panesFromParam(q.get('panes')),
+    rustStyle: rustStyleFromParam(q.get('rust')),
     style: styleModeFromParam(q.get('style')),
     map,
   }
@@ -103,6 +108,7 @@ function writeRoute(next: RouteState) {
     }
     parts.push(`mode=${encodeURIComponent(next.mode)}`)
     parts.push(`panes=${encodeURIComponent(panesToParam(next.panes))}`)
+    if (next.rustStyle !== 'full-approx') parts.push(`rust=${next.rustStyle}`)
   }
   if (next.style === 'debug') parts.push('style=debug')
   parts.push(`map=${serializeMapParam(next.map)}`)
@@ -279,11 +285,13 @@ export function App() {
           locationId={route.location}
           mode={route.mode}
           panes={route.panes}
+          rustStyle={route.rustStyle}
           map={route.map}
           onMap={setMap}
           onLocation={(location) => setRoute((r) => ({ ...r, location }))}
           onMode={(mode) => setRoute((r) => ({ ...r, mode }))}
           onPanes={(panes) => setRoute((r) => ({ ...r, panes }))}
+          onRustStyle={(rustStyle) => setRoute((r) => ({ ...r, rustStyle }))}
           onBack={() => setRoute((r) => ({ ...r, compare: false }))}
         />
       </MapProvider>
@@ -322,6 +330,7 @@ export function App() {
             · <code>?style=debug</code>
           </span>
           <span className={error ? 'err' : 'ok'}>{error ?? status}</span>
+          <Credit />
         </header>
         <div className="workspace">
           <Legend

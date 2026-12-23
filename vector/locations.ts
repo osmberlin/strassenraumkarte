@@ -138,6 +138,20 @@ export const COMPARE_PANES: { id: ComparePaneId; label: string }[] = [
   { id: 'vector', label: 'Vector' },
 ]
 
+/** Styles of the Rust renderer, one tile folder each (`scripts/render-preview-tiles.sh`). */
+export const RUST_STYLES = [
+  { id: 'full-approx', label: 'QGIS port' },
+  { id: 'la-cars', label: 'Landscape plan' },
+  { id: 'ink-cars', label: 'Fantasy ink map' },
+  { id: 'bold', label: 'Bold lines' },
+] as const
+
+export type RustStyleId = (typeof RUST_STYLES)[number]['id']
+
+export function rustStyleFromParam(raw: string | null | undefined): RustStyleId {
+  return RUST_STYLES.find((s) => s.id === raw)?.id ?? 'full-approx'
+}
+
 export type ComparePanes = Record<ComparePaneId, boolean>
 
 export const DEFAULT_COMPARE_PANES: ComparePanes = {

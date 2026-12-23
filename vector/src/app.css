@@ -73,6 +73,17 @@ body,
   max-width: 40rem;
 }
 
+.credit {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: #52525b;
+  white-space: nowrap;
+}
+
+.credit a {
+  color: inherit;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
