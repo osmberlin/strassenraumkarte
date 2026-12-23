@@ -7,17 +7,16 @@
     "build": "vite build",
     "export": "bun run scripts/export.ts",
     "tiles": "bun run scripts/build-tiles.ts",
-    "tile-report": "bun run scripts/tile-report.ts",
-    "pipeline": "bun run export && bun run tiles && bun run tile-report",
+    "pipeline": "bun run export && bun run tiles && bun run sprite",
     "verify-preview": "bun run scripts/verify-preview.ts",
     "validate-style": "bun run scripts/validate-style.ts",
     "sprite": "bun run scripts/build-sprite.ts",
     "screenshots": "bun run scripts/screenshots.ts",
     "capture-viewers": "bun run scripts/capture-viewers.ts",
     "e2e": "playwright test",
-    "test": "bun test src/style",
+    "test": "bun test src",
     "type-check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.scripts.json",
-    "check": "bun run type-check && bun run validate-style && bun test src/style"
+    "check": "bun run type-check && bun run validate-style && bun test src"
   },
   "dependencies": {
     "maplibre-gl": "6.0.0",
