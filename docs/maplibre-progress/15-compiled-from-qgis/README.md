@@ -44,12 +44,27 @@ Multisampled image area per frame on a Retina display, in screens:
 | Intersection | 33 | 7.5 | 3.4 |
 | Dense housing | 55 | 15 | 6.7 |
 
-Dense places at z17 to z18 are still not smooth on a Retina display.
+A complete frame still takes 80 to 200 ms in dense places on a Retina display. While the map moves it
+therefore shows the last finished picture and draws the next one over several frames
+([apply-moving-image.py](../../../vector/patches/tools/apply-moving-image.py)). Frames per second while
+moving 760 px/s, 1440 × 900 on a Retina display:
+
+| Location | Before | Now |
+|---|---|---|
+| Intersection | 19 | 60 |
+| Dense housing | 11 | 55 |
+| Playground | 12 | 55 |
+
+A new picture is ready 3 to 5 times per second. In between, the edge that comes into view shows plain
+areas and buildings without trees, cars and shadows, here at the right and at the bottom:
+
+![A frame during a movement](moving.jpg)
 
 ## What still differs, and why
 
 - **Labels.** QGIS 4.4 paints the halo over the letters. The published map has the letters on top,
-  so we keep that. Street names sit elsewhere because QGIS places them per tile.
+  so we keep that. Street names sit in the middle of the street as in QGIS; a few differ, because QGIS
+  moves a name away from other labels.
 - **Texture phase** of areas that a QGIS tile cuts: the pattern starts at the corner of the cut
   piece, which no other tile layout can repeat.
 - **±1 colour steps** where many transparent layers meet (rounding).

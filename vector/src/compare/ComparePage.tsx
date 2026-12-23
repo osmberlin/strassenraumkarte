@@ -349,6 +349,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-raster"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -379,6 +380,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-rust"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -409,6 +411,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-vector"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -444,6 +447,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-raster"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -481,6 +485,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-rust"
               style={{ width: '100%', height: '100%' }}
               {...shared}
@@ -531,6 +536,7 @@ export function ComparePage({
             <Map
               mapLib={mapLib}
               canvasContextAttributes={CANVAS}
+              progressiveMovement
               id="compare-vector"
               style={{ width: '100%', height: '100%' }}
               {...shared}

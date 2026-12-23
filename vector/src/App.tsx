@@ -204,6 +204,7 @@ function MapCanvas({
     <Map
       mapLib={mapLib}
       canvasContextAttributes={CANVAS}
+      progressiveMovement
       id={MAP_ID}
       style={{ width: '100%', height: '100%' }}
       mapStyle={BASE_STYLE}

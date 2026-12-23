@@ -110,6 +110,14 @@ by hand.
 | `content` box in the sprite JSON | Upright icons start on a whole pixel while the map rests | `apply-icon-snap.py` |
 | – | The map stops redrawing when a symbol layer is outside its zoom range | `apply-placement-rest.py` |
 
+### Movement
+
+| Map option | What it does | Script |
+|---|---|---|
+| `progressiveMovement` | While the map moves, it shows the last finished picture, shifted and scaled, and draws the next one over several frames. Where that picture does not reach yet, only the plain areas are drawn. At rest nothing changes | `apply-moving-image.py` |
+
+Examples of the patches next to the released MapLibre, and what we could propose upstream, are in the pull request that builds on this branch.
+
 ## Good to know about QGIS effects
 
 - Sizes in map units are Web Mercator metres, not ground metres.
