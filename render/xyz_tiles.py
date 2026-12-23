@@ -842,7 +842,11 @@ def layer_uses_masks(layer) -> bool:
             try:
                 for provider in labeling.subProviders():
                     settings = labeling.settings(provider)
-                    if settings is not None and settings.format().mask().enabled():
+                    if settings is None:
+                        continue
+                    # Keep the format alive: mask() points into it, and QGIS 4.4 crashes otherwise.
+                    text_format = settings.format()
+                    if text_format.mask().enabled():
                         uses = True
                         break
             except Exception:  # noqa: BLE001 — be conservative on API surprises
