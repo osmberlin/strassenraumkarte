@@ -213,8 +213,7 @@ pub fn render_highway_area(
 /// Port of `style/strassenraumkarte.qgz`: ground layers, then the street, furniture, tree and
 /// building layers once per OSM `layer` bucket, then labels. Order as in the QGIS layer tree.
 ///
-/// Not ported: `dog park` (paw pattern at 7 % opacity), `water body (depth effect)`, the
-/// capacity / ref / diameter labels below 1:750.
+/// Not ported: `dog park` (paw pattern at 7 % opacity), `water body (depth effect)`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_full_approx(
     client: &mut Client,

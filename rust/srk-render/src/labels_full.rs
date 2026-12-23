@@ -6,7 +6,7 @@
 //! - `label landuse`   park / forest / … names centred in the polygon, 10 pt
 //! - `label water body` / `label_waterway` water names, 10 pt
 //! - `place_node` / `place_polygon` settlement and square names, 10 pt
-//! - `housenumber`     house numbers, 7.5 pt (scale ≤ 1:1000)
+//! - `housenumber`     house numbers, 7.5 pt, 5 pt above 1:1000 (scale ≤ 1:2000)
 //!
 //! Seam safety: every candidate is derived from the whole feature geometry in world (EPSG:3857)
 //! coordinates, not from the clipped tile piece. Conflicts are resolved greedily by priority and a
@@ -661,8 +661,9 @@ pub fn paint(
         }
     }
 
-    // house numbers: 1:1000 and closer
-    if in_gate(scale, 0.0, 1000.0) {
+    // house numbers: 1:2000 and closer, small above 1:1000
+    if in_gate(scale, 0.0, 2000.0) {
+        let look = if scale >= 1000.0 { Look { size_pt: 5.0, halo_pt: 2.0, ..HOUSENUMBER } } else { HOUSENUMBER };
         let sql = format!(
             "SELECT \"addr:housenumber\" AS hn, ST_AsBinary(geom) AS wkb FROM housenumber WHERE \"addr:housenumber\" IS NOT NULL AND geom && {env}"
         );
@@ -672,7 +673,7 @@ pub fn paint(
             let Some(wkb) = wkb_of(row, "wkb") else { continue };
             let Ok(geom) = decode_wkb(&wkb) else { continue };
             for p in geometry_points(geom) {
-                c.point(&hn, HOUSENUMBER, 5, (p.x(), p.y()), None);
+                c.point(&hn, look, 5, (p.x(), p.y()), None);
                 break;
             }
         }
@@ -687,7 +688,10 @@ pub fn paint(
              WHERE class IN ('street_cabinet', 'street_lamp', 'water_well') AND ref IS NOT NULL AND geom && {env} \
              UNION ALL SELECT ref, 'tree', ST_AsBinary(geom) FROM tree \
              WHERE source = 'osm_feature' AND ref IS NOT NULL AND geom && {env} \
-             UNION ALL SELECT capacity::text || 'x', 'capacity', ST_AsBinary(geom) FROM feature_node \
+             UNION ALL SELECT capacity::text || 'x', \
+               CASE WHEN access IN ('private', 'customers', 'no') THEN 'private capacity' ELSE 'capacity' END, ST_AsBinary(geom) \
+             FROM (SELECT class, capacity, access, geom FROM feature_node \
+               UNION ALL SELECT class, capacity, access, ST_Centroid(geom) FROM feature_polygon WHERE geom && {env}) parking \
              WHERE class IN ('bicycle_parking', 'bicycle_rental', 'small_electric_vehicle_parking') \
                AND capacity IS NOT NULL AND geom && {env}"
         );
@@ -704,13 +708,14 @@ pub fn paint(
             let Some(geom) = wkb_of(row, "wkb").and_then(|w| decode_wkb(&w).ok()) else { continue };
             let look = match kind.as_str() {
                 "capacity" => capacity,
+                "private capacity" => Look { text: (96, 96, 96), text_op: 0.5, ..capacity },
                 "tree" => TREE_REF,
                 "hydrant" => Look { text: (255, 0, 0), ..REF },
                 _ => REF,
             };
             let mpp = extent.metres_per_px();
             for p in geometry_points(geom) {
-                if kind == "capacity" {
+                if kind.ends_with("capacity") {
                     let at = (p.x(), p.y() - f64::from(look.size_px()) * 0.6 * mpp);
                     c.point(&text, look, 5, at, None);
                     continue;

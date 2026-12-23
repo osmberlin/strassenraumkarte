@@ -15,7 +15,12 @@ The two numbers are not comparable with each other: tiles and share of labels di
 
 - Start of hatches and textures in areas that a QGIS tile cuts.
 - Not ported: dog park icon, depth effect of water.
-- Grey capacity labels of private parking.
+- Which of two colliding labels stays.
+
+![Intersection](./2026-12-23/rust-intersection.jpg)
+![Dense housing](./2026-12-23/rust-dense-housing.jpg)
+![Park](./2026-12-23/rust-park.jpg)
+![Residential street](./2026-12-23/rust-residential-street.jpg)
 
 ## MapLibre: what is left
 
