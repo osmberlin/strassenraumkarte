@@ -454,7 +454,14 @@ pub fn qgis_blur(a: &mut [u8], w: usize, h: usize, radius: u32) {
     if radius > 16 {
         return gaussian(a, w, h, radius as usize);
     }
-    let k = TAB[radius as usize - 1];
+    stack_blur(a, w, h, TAB[radius as usize - 1]);
+}
+
+/// The four one-pole passes of `QgsImageOperation::stackBlur`, each keeping `16 - k` sixteenths.
+pub fn stack_blur(a: &mut [u8], w: usize, h: usize, k: i32) {
+    if w == 0 || h == 0 {
+        return;
+    }
     let mut pass = |starts: &mut dyn Iterator<Item = usize>, step: isize, n: usize| {
         for s in starts {
             let mut acc = i32::from(a[s]) << 4;

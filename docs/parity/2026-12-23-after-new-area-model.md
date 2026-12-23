@@ -14,7 +14,8 @@ The two numbers are not comparable with each other: tiles and share of labels di
 ## Rust: what is left
 
 - Start of hatches and textures in areas that a QGIS tile cuts.
-- Not ported: dog park icon, depth effect of water.
+- Paw prints in large dog parks sit elsewhere: QGIS starts the grid at the corner of the part inside the
+  tile, Rust at the corner of the whole dog park, so its tiles join.
 - Which of two colliding labels stays.
 
 ![Intersection](./2026-12-23/rust-intersection.jpg)
@@ -33,3 +34,9 @@ See [step 15](../maplibre-progress/15-compiled-from-qgis/README.md).
 - `render/xyz_tiles.py` crashed with QGIS 4.4 while reading the label mask settings; fixed in a1d7bba.
 - With GEOS 3.11 the roof processing stopped at a few overlay errors ("side location conflict");
   those pairs are skipped since 66b20f8.
+
+## Dog parks and depth of water in Rust
+
+Ported after the table above was measured; both are too faint to change its numbers. QGIS · before · now:
+
+![Water and dog park](2026-12-23/rust-water-dog-park.jpg)

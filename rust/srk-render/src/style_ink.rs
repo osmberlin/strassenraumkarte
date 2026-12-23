@@ -1059,7 +1059,10 @@ fn draw_equipment(pm: &mut Pixmap, x: f32, y: f32, s: f32, lw: f32, accent: Colo
             pb.line_to(x + s * 0.85, y - s * 0.55);
         }
         _ => {
-            pb.push_rect(tiny_skia::Rect::from_xywh(x - s * 0.5, y - s * 1.0, s, s).unwrap());
+            // none for an equipment area without a valid centre
+            if let Some(r) = tiny_skia::Rect::from_xywh(x - s * 0.5, y - s * 1.0, s, s) {
+                pb.push_rect(r);
+            }
         }
     }
     if let Some(p) = pb.finish() {

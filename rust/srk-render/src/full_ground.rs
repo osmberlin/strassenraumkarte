@@ -1,12 +1,14 @@
 //! `full-approx` layers below the OSM layer buckets: landuse, pitches, water, landscape.
 
 use anyhow::Result;
-use geo_types::Geometry;
-use tiny_skia::{BlendMode, Color, LineCap, PathBuilder, Pixmap, Transform};
+use geo_types::{Geometry, Polygon};
+use tiny_skia::{
+    BlendMode, Color, FillRule, LineCap, Mask, PathBuilder, Pixmap, PixmapPaint, Transform,
+};
 
 use crate::paint::{
     fill_polygons, fill_polygons_inner_shadow_multiply, fill_polygons_raster_fill,
-    geometry_points, geometry_polygons, hatch_pass, DropShadow, RasterFillParams,
+    geometry_points, geometry_polygons, hatch_pass, polygon_to_path, DropShadow, RasterFillParams,
 };
 use crate::palette::{
     fill_for_landuse, fill_for_pitch, fill_sandpit, landuse_class_rules, landuse_surface_rule,
@@ -14,9 +16,10 @@ use crate::palette::{
 };
 use crate::pitch_markings::{stamp_at_map_point, stem_for_feature, PitchMarkingCatalog};
 use crate::qgis::{
-    along, circle, hex, hex_a, num, polygon_shadow, simple_fill, solid, text, with_opacity, Clip,
-    Cx, Pen,
+    along, circle, hex, hex_a, num, polygon_shadow, simple_fill, solid, stack_blur, text,
+    with_opacity, Clip, Cx, Pen,
 };
+use crate::svg_stamps::SvgStampCatalog;
 use crate::textures::TextureCatalog;
 use crate::tile::RenderExtent;
 
@@ -218,11 +221,20 @@ pub fn sandpit(cx: &mut Cx, pm: &mut Pixmap, textures: &TextureCatalog) -> Resul
     Ok(())
 }
 
-/// `waterway_clipped`, `water body` (with rim shade and texture) and `wetland`.
+/// `waterway_clipped`, `water body` (with rim shade and texture), its depth effect and `wetland`.
 pub fn water(cx: &mut Cx, pm: &mut Pixmap, textures: &TextureCatalog) -> Result<()> {
     let ways = cx.rows(Clip::Line, "waterway_clipped", "waterway, width, tunnel, covered", "TRUE", "tid")?;
     let bodies = cx.rows(Clip::Polygon, "water_body_dissolved", "ST_Area(geom)::float8 AS area", "TRUE", "tid")?;
     let wetlands = cx.rows(Clip::Polygon, "water_body", "", r#""natural" = 'wetland'"#, "tid")?;
+    // Unclipped, with the radius of the largest inner circle: the depth ramp spans the whole
+    // shape, and clipped edges must not count as shores (both would give seams between tiles).
+    let depths = cx.rows(
+        Clip::Whole,
+        "water_body_dissolved",
+        "(ST_MaximumInscribedCircle(geom)).radius::float8 AS radius",
+        "TRUE",
+        "tid",
+    )?;
     let extent = cx.extent;
     let ms = cx.ms();
     cx.paint(|| {
@@ -245,6 +257,12 @@ pub fn water(cx: &mut Cx, pm: &mut Pixmap, textures: &TextureCatalog) -> Result<
             fill_polygons_inner_shadow_multiply(pm, extent, &[geom.clone()], sigma, 0.7, 1.0);
             inner_glow(pm, extent, geom, hex_a("#ffffff", 0.2), extent.metres_to_px(rim * ms));
             texture(pm, extent, geom, textures, WATER, None);
+        }
+        for (row, geom) in &depths {
+            let max_px = extent.metres_to_px(num(row, "radius").unwrap_or(0.0));
+            for poly in geometry_polygons(geom.clone()) {
+                depth_effect(pm, extent, &poly, max_px);
+            }
         }
         for (_, geom) in &wetlands {
             texture(pm, extent, geom, textures, WETLAND, None);
@@ -288,6 +306,194 @@ fn inner_glow(pm: &mut Pixmap, extent: RenderExtent, geom: &Geometry<f64>, color
             pm.stroke_path(&path, &solid(c), &stroke, Transform::identity(), Some(&mask));
         }
     }
+}
+
+/// `water body (depth effect)`: ShapeburstFill from transparent grey at the shore to blue at the
+/// innermost point, blurred, on a layer of 15 % opacity. `max_px` is that point's shore distance.
+fn depth_effect(pm: &mut Pixmap, extent: RenderExtent, poly: &Polygon<f64>, max_px: f32) {
+    // Three standard deviations of the blur.
+    const BLUR_REACH: f32 = 66.0;
+    if max_px <= 0.0 {
+        return;
+    }
+    let Some(path) = polygon_to_path(extent, poly) else { return };
+    let b = path.bounds();
+    // The buffer and what the blur pulls into it.
+    let x0 = (b.left() - 2.0).max(-BLUR_REACH).floor() as i32;
+    let y0 = (b.top() - 2.0).max(-BLUR_REACH).floor() as i32;
+    let x1 = (b.right() + 2.0).min(pm.width() as f32 + BLUR_REACH).ceil() as i32;
+    let y1 = (b.bottom() + 2.0).min(pm.height() as f32 + BLUR_REACH).ceil() as i32;
+    if x1 <= 0 || y1 <= 0 || x0 >= pm.width() as i32 || y0 >= pm.height() as i32 {
+        return;
+    }
+    let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    // Distances need every shore within `max_px` of that window. A large lake makes this canvas
+    // huge, so it gets coarser then; the ramp is smooth enough for that.
+    let pad = max_px + BLUR_REACH;
+    let left = (b.left() - 2.0).max(-pad).floor();
+    let top = (b.top() - 2.0).max(-pad).floor();
+    let right = (b.right() + 2.0).min(pm.width() as f32 + pad).ceil();
+    let bottom = (b.bottom() + 2.0).min(pm.height() as f32 + pad).ceil();
+    let step = ((right - left).max(bottom - top) / 2048.0).ceil().max(1.0);
+    let cols = ((right - left) / step).ceil() as usize + 1;
+    let rows = ((bottom - top) / step).ceil() as usize + 1;
+    let (Some(mut inside), Some(mut clip)) =
+        (Mask::new(cols as u32, rows as u32), Mask::new(pm.width(), pm.height()))
+    else {
+        return;
+    };
+    let coarse = Transform::from_translate(-left, -top).post_scale(1.0 / step, 1.0 / step);
+    inside.fill_path(&path, FillRule::EvenOdd, false, coarse);
+    clip.fill_path(&path, FillRule::EvenOdd, true, Transform::identity());
+    let dist = shore_distance(inside.data(), cols, rows);
+    // Bilinear; exact where `step` is 1.
+    let at = |x: usize, y: usize| {
+        let u = ((x0 as f32 + x as f32 + 0.5 - left) / step - 0.5).clamp(0.0, (cols - 1) as f32);
+        let v = ((y0 as f32 + y as f32 + 0.5 - top) / step - 0.5).clamp(0.0, (rows - 1) as f32);
+        let (i, j) = (u as usize, v as usize);
+        let row = |j: usize| {
+            let (a, b) = (dist[j * cols + i], dist[j * cols + (i + 1).min(cols - 1)]);
+            a + (b - a) * (u - i as f32)
+        };
+        let (upper, lower) = (row(j), row((j + 1).min(rows - 1)));
+        step * (upper + (lower - upper) * (v - j as f32))
+    };
+    // Premultiplied channels, blurred one by one.
+    let mut channels = [vec![0u8; w * h], vec![0u8; w * h], vec![0u8; w * h], vec![0u8; w * h]];
+    for i in 0..w * h {
+        let t = (at(i % w, i / w) / max_px).min(1.0);
+        // QGIS two-colour ramp: rgba(237,237,237,0) → rgba(0,0,205,255).
+        let grey = 237.0 * (1.0 - t);
+        for (c, v) in [grey, grey, 237.0 - 32.0 * t].into_iter().enumerate() {
+            channels[c][i] = (v * t).round() as u8;
+        }
+        channels[3][i] = (255.0 * t).round() as u8;
+    }
+    // Blur radius 18 px; Qt's stack blur uses k = 1 from radius 18 on.
+    for c in &mut channels {
+        stack_blur(c, w, h, 1);
+    }
+    let Some(mut img) = Pixmap::new(w as u32, h as u32) else { return };
+    for (i, px) in img.data_mut().chunks_exact_mut(4).enumerate() {
+        let a = channels[3][i];
+        px.copy_from_slice(&[channels[0][i].min(a), channels[1][i].min(a), channels[2][i].min(a), a]);
+    }
+    let paint = PixmapPaint { opacity: 0.15, ..PixmapPaint::default() };
+    pm.draw_pixmap(x0, y0, img.as_ref(), &paint, Transform::identity(), Some(&clip));
+}
+
+/// Euclidean distance of every covered pixel to the nearest uncovered one (Felzenszwalb).
+fn shore_distance(mask: &[u8], w: usize, h: usize) -> Vec<f32> {
+    // Larger than any squared distance in a canvas, small enough to stay exact in f32 sums.
+    const FAR: f32 = 1e10;
+    let mut d: Vec<f32> = mask.iter().map(|m| if *m > 127 { FAR } else { 0.0 }).collect();
+    let n = w.max(h);
+    let (mut f, mut v, mut z) = (vec![0f32; n], vec![0usize; n], vec![0f32; n + 1]);
+    // Lower envelope of parabolas along one line.
+    let mut line = |d: &mut [f32], start: usize, step: usize, len: usize| {
+        for i in 0..len {
+            f[i] = d[start + i * step];
+        }
+        let cross = |f: &[f32], q: usize, p: usize| {
+            ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2 * (q - p)) as f32
+        };
+        let mut k = 0;
+        v[0] = 0;
+        z[0] = f32::NEG_INFINITY;
+        z[1] = f32::INFINITY;
+        for q in 1..len {
+            let mut s = cross(&f, q, v[k]);
+            while s <= z[k] {
+                k -= 1;
+                s = cross(&f, q, v[k]);
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = f32::INFINITY;
+        }
+        k = 0;
+        for q in 0..len {
+            while z[k + 1] < q as f32 {
+                k += 1;
+            }
+            let dx = q as f32 - v[k] as f32;
+            d[start + q * step] = dx * dx + f[v[k]];
+        }
+    };
+    for x in 0..w {
+        line(&mut d, x, w, h);
+    }
+    for y in 0..h {
+        line(&mut d, y * w, 1, w);
+    }
+    d.iter_mut().for_each(|v| *v = v.sqrt());
+    d
+}
+
+/// Centres of the `dog park` PointPatternFill (map units) inside `window` = (xmin, ymin, xmax,
+/// ymax). The grid starts at the top left corner of the feature (`anchor`); every second row is
+/// shifted right by half a step, every second column up by a quarter. As QGIS draws it, the
+/// column at the left edge is a shifted one.
+fn paw_grid(anchor: (f64, f64), step: f64, window: (f64, f64, f64, f64)) -> Vec<(f64, f64)> {
+    let (ax, ay) = anchor;
+    let first = |v: f64| (v / step).floor() as i64 - 1;
+    let last = |v: f64| (v / step).ceil() as i64 + 1;
+    let mut out = Vec::new();
+    for i in first(window.0 - ax)..=last(window.2 - ax) {
+        for j in first(ay - window.3)..=last(ay - window.1) {
+            let x = ax + i as f64 * step + if j.rem_euclid(2) == 1 { step / 2.0 } else { 0.0 };
+            let y = ay - j as f64 * step + if i.rem_euclid(2) == 0 { step / 4.0 } else { 0.0 };
+            if x >= window.0 && x <= window.2 && y >= window.1 && y <= window.3 {
+                out.push((x, y));
+            }
+        }
+    }
+    out
+}
+
+/// `dog park`: paw prints every 10 m, clipped to the area, at 10 % marker × 75 % layer opacity.
+pub fn dog_park(cx: &mut Cx, pm: &mut Pixmap, svg: &SvgStampCatalog) -> Result<()> {
+    if cx.scale() > 6000.0 {
+        return Ok(());
+    }
+    // Unclipped: the grid hangs on the feature's bounding box.
+    let rows = cx.rows(Clip::Whole, "landuse", "", "class = 'dog_park'", "tid")?;
+    let (extent, ms) = (cx.extent, cx.ms());
+    let size = 3.0 * ms;
+    let b = extent.bounds;
+    cx.paint(|| {
+        for (_, geom) in rows {
+            for poly in geometry_polygons(geom) {
+                let Some(path) = polygon_to_path(extent, &poly) else { continue };
+                let pts = &poly.exterior().0;
+                let min = |f: fn(&geo_types::Coord) -> f64| pts.iter().map(f).fold(f64::INFINITY, f64::min);
+                let max = |f: fn(&geo_types::Coord) -> f64| pts.iter().map(f).fold(f64::NEG_INFINITY, f64::max);
+                let (x0, y0, x1, y1) = (min(|c| c.x), min(|c| c.y), max(|c| c.x), max(|c| c.y));
+                let window = (
+                    x0.max(b.minx) - size,
+                    y0.max(b.miny) - size,
+                    x1.min(b.maxx) + size,
+                    y1.min(b.maxy) + size,
+                );
+                if window.0 > window.2 || window.1 > window.3 {
+                    continue;
+                }
+                let (Some(mut layer), Some(mut clip)) =
+                    (Pixmap::new(pm.width(), pm.height()), Mask::new(pm.width(), pm.height()))
+                else {
+                    return;
+                };
+                for (x, y) in paw_grid((x0, y1), 10.0 * ms, window) {
+                    svg.stamp_feature_marker(&mut layer, extent, "leisure/paw.svg", None, x, y, size, None, 20.0, 1.0);
+                }
+                clip.fill_path(&path, FillRule::EvenOdd, true, Transform::identity());
+                let paint = PixmapPaint { opacity: 0.075, ..PixmapPaint::default() };
+                pm.draw_pixmap(0, 0, layer.as_ref(), &paint, Transform::identity(), Some(&clip));
+            }
+        }
+    });
+    Ok(())
 }
 
 /// `landscape_way`: cliff / embankment / earth bank, a spine with one-sided triangles.
@@ -350,4 +556,26 @@ pub fn landscape_node(cx: &mut Cx, pm: &mut Pixmap) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shore_distance_counts_pixels_to_the_nearest_uncovered_one() {
+        let mut mask = vec![255u8; 25];
+        mask[0] = 0;
+        let d = shore_distance(&mask, 5, 5);
+        assert_eq!((d[0], d[1], d[5]), (0.0, 1.0, 1.0));
+        assert!((d[24] - 32f32.sqrt()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn paw_grid_shifts_every_second_row_and_column() {
+        let pts = paw_grid((0.0, 0.0), 10.0, (0.0, -10.0, 16.0, 3.0));
+        for p in [(0.0, 2.5), (5.0, -7.5), (10.0, 0.0), (15.0, -10.0)] {
+            assert!(pts.contains(&p), "{p:?} missing in {pts:?}");
+        }
+    }
 }
