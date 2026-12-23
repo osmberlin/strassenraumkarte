@@ -239,23 +239,31 @@ class Compiler {
         const shadow = effect('dropShadow')
         const glow = effect('outerGlow')
         if (glow && fillOn !== false) {
-          // QGIS: full inside, linear to zero at `spread`, then blurred (`layer-group` with the blur).
-          const paint = { colour: glow.single_color!, opacity: times(alpha, Number(glow.opacity)) }
-          const suffix = `glow:${glow.blur_level}`
-          out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix, paint: { 'fill-antialias': false } }, paint: { 'fill-color': paint.colour, 'fill-opacity': paint.opacity } })
-          out.push({
-            rule: ri, type: 'line', when: fillOn,
-            fixed: { suffix, layout: layout('round', 'round'), paint: { 'line-blur': metresInterpolate(Number(glow.spread), 1, 0) } },
-            paint: { 'line-color': paint.colour, 'line-width': this.mapUnits(() => 2 * Number(glow.spread)), 'line-opacity': paint.opacity },
-          })
+          // QGIS: full inside, linear to zero at `spread` (whole px, counted from pixel to pixel), then
+          // blurred (`layer-group` with the blur).
+          const spread = (px: (spread: number) => number) =>
+            e('interpolate', e('exponential', 2), e('zoom'), ...[14, 15, 16, 17, 18, 19, 20, 21].flatMap((z) => [z, px(Math.round(Number(glow.spread) * pxPerMapUnit(z)))]))
+          const shape = (suffix: string, colour: string, opacity: Expr, move: (type: 'fill' | 'line') => object = () => ({})) => {
+            out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix, paint: { 'fill-antialias': false, ...move('fill') } }, paint: { 'fill-color': colour, 'fill-opacity': opacity } })
+            out.push({
+              rule: ri, type: 'line', when: fillOn,
+              fixed: { suffix, layout: layout('round', 'round'), paint: { 'line-blur': spread((px) => px), ...move('line') } },
+              paint: { 'line-color': colour, 'line-width': spread((px) => 2 * Math.max(0, px - 0.5)), 'line-opacity': opacity },
+            })
+          }
+          // Effects build on each other: the shadow is cast by the glow, so it is blurred twice.
+          if (shadow) {
+            const blur = Math.hypot(Number(glow.blur_level), Number(shadow.blur_level)).toFixed(3)
+            const translate = metreOffsetTranslate(Number(shadow.offset_distance), Number(shadow.offset_angle), 0)
+            shape(`cast:${blur}:${shadow.opacity}`, shadow.color!, alpha, (type) => ({ [`${type}-translate`]: translate, [`${type}-translate-anchor`]: 'map' }))
+          }
+          shape(`glow:${glow.blur_level}`, glow.single_color!, times(alpha, Number(glow.opacity)))
         }
         if (fillOn !== false && (drawsSource || shadow) && !(typeof colour === 'string' && alphaOf(colour) === 0)) {
           const blur = effect('blur')
           // The canvas is multisampled; the outline pass is only for hairlines.
           const paint: Record<string, unknown> = { 'fill-antialias': lineVisible && hairline && !blur }
-          // QGIS paints shadow, glow, area: the glow lies over the shadow.
-          const cover = shadow && glow ? { ...paint } : null
-          if (shadow) Object.assign(paint, shadowPaint(shadow, rule.symbol.dd?.alpha ? 1 : rule.symbol.alpha))
+          if (shadow && !glow) Object.assign(paint, shadowPaint(shadow, rule.symbol.dd?.alpha ? 1 : rule.symbol.alpha))
           if (blur) paint['fill-layer-blur'] = metresInterpolate(Number(blur.blur_level), 1, 0)
           if (l.props.style === 'diagonal_x') {
             const ids = leaves(colour, (c) => {
@@ -267,8 +275,7 @@ class Compiler {
           } else {
             const p: Record<string, Expr> = { 'fill-color': colour, 'fill-opacity': alpha }
             if (lineVisible && hairline && !blur) p['fill-outline-color'] = lineColour
-            out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: cover ? 'shadow' : 'fill', paint }, paint: p })
-            if (cover) out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: 'cover', paint: cover }, paint: p })
+            out.push({ rule: ri, type: 'fill', when: fillOn, fixed: { suffix: glow ? 'cover' : 'fill', paint }, paint: p })
           }
         }
         for (const x of fx) {
@@ -499,7 +506,7 @@ class Compiler {
       const slots = Math.max(...lane.map((i) => r.rules[i]!.symbol.layers.length))
       const pureMarkers = r.rules[lane[0]!]!.symbol.type === 'marker'
       for (let slot = 0; slot < (pureMarkers ? 1 : slots); slot++) {
-        const glowId = `${slug(t.name)}-glow-${this.out.layers.length}`
+        const groupId = `${slug(t.name)}-${this.out.layers.length}`
         const here = lane.filter((i) => r.rules[i]!.symbol.layers[slot])
         const markerRules = here.filter((i) => pureMarkers || isMarkerLayer(r.rules[i]!.symbol.layers[slot]!))
         const burstRules = here.filter((i) => isBurstLayer(r.rules[i]!.symbol.layers[slot]!))
@@ -513,18 +520,19 @@ class Compiler {
             groups.set(key, [...(groups.get(key) ?? []), p])
           }
         }
-        const order = ['shadow', 'glow', 'cover', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
+        const order = ['cast', 'glow', 'cover', 'fill', 'cross', 'texture-px', 'texture', 'inner', 'burst', 'line', 'dash', 'ticks', 'outline']
         const flat = FLATTENED.has(source)
-        const kind = (g: Piece[]) => g[0]!.fixed.suffix.split(':')[0]!
+        const suffix = (g: Piece[]) => g[0]!.fixed.suffix
+        const kind = (g: Piece[]) => suffix(g).split(':')[0]!
         const plain = (g: Piece[]) => g[0]!.fixed.suffix === 'fill' && Object.keys(g[0]!.fixed.paint!).length <= 1
         const rank = (g: Piece[]) => (flat && slot === 0 && plain(g) ? -1 : order.indexOf(kind(g)))
         // Rules that cannot share a layer: those drawn earlier on average go first.
         const place = (g: Piece[]) => g.reduce((sum, p) => sum + (DATA_FACTS.places?.[t.name]?.[p.rule] ?? 0), 0) / g.length
         // A flattened table starts with the colours of most rules, the others lie on top without their covered parts.
-        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === -1 ? b.length - a.length : place(a) - place(b)))
-        const lastFill = sorted.reduce((last, g, i) => (['shadow', 'glow', 'cover', 'fill'].includes(kind(g)) ? i : last), -1)
+        const sorted = [...groups.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === -1 ? b.length - a.length : kind(a) === 'cast' ? suffix(a).localeCompare(suffix(b)) : place(a) - place(b)))
+        const lastFill = sorted.reduce((last, g, i) => (['cast', 'glow', 'cover', 'fill'].includes(kind(g)) ? i : last), -1)
         for (const [gi, g] of sorted.entries()) {
-          const spreads = ['glow', 'cover'].includes(kind(g)) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
+          const spreads = ['cast', 'glow', 'cover'].includes(kind(g)) || g[0]!.fixed.paint?.['fill-shadow-color'] !== undefined
           const cut = HAIRLINED[source] && g[0]!.fixed.paint?.['fill-antialias'] === true ? shownLayer(source) : undefined
           const sourceLayer = g[0]!.fixed.source ?? cut ?? (flat && !(slot === 0 && (gi === 0 || spreads)) ? topLayer(source) : source)
           const when = g.map((p) => all([this.ruleFilter(t, p.rule), p.when]))
@@ -560,7 +568,7 @@ class Compiler {
             type, source: SOURCE_ID, 'source-layer': sourceLayer, ...zooms,
             ...(filter === true ? {} : { filter: filter as FilterSpecification }),
             ...(Object.keys(layout).length ? { layout } : {}), paint,
-            ...(kind(g) === 'glow' ? { metadata: { 'layer-group': { id: glowId, blur: Number(g[0]!.fixed.suffix.split(':')[1]) * pxPerMapUnit(20) } } } : {}),
+            ...(['cast', 'glow'].includes(kind(g)) ? { metadata: { 'layer-group': blurGroup(groupId, g[0]!.fixed.suffix) } } : {}),
           } as unknown as LayerSpecification)
           if (flat && slot === 0 && gi === lastFill) {
             const fills = sorted.flat().filter((p) => p.fixed.suffix === 'fill' || p.fixed.suffix === 'cover')
@@ -708,6 +716,12 @@ function dropDefaults(p: Record<string, unknown>) {
   for (const k of ['fill-opacity', 'line-opacity']) if (p[k] === 1) delete p[k]
   if (p['fill-pattern-rotate'] === 0) delete p['fill-pattern-rotate']
   if (p['fill-antialias'] === true) delete p['fill-antialias']
+}
+
+/** Layer group of the pieces `glow:<blur>` and `cast:<blur>:<opacity>` (blur in map units). */
+function blurGroup(id: string, suffix: string) {
+  const [kind, blur, opacity] = suffix.split(':')
+  return { id: `${id}-${suffix}`, blur: Number(blur) * pxPerMapUnit(20), ...(kind === 'cast' ? { opacity: Number(opacity), blend: 'multiply' } : {}) }
 }
 
 function shadowPaint(x: QgisEffect, alpha: number): Record<string, unknown> {
