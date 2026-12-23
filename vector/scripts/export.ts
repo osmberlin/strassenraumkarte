@@ -198,13 +198,16 @@ type Icon = { radius: number; ops?: Op[]; lods?: Record<number, Op[]>; zooms: [n
 const icons = new Map<string, Icon>()
 
 function iconFor(symbol: QgisSymbol, row: Row, lineAngle: number, alpha: number, t: QgisTemplate, rule: QgisRule, detach = false) {
-  const base = resolveMarker(symbol, envOf(row, 18), aspectOf, lineAngle, alpha, detach)
+  let base = resolveMarker(symbol, envOf(row, 18), aspectOf, lineAngle, alpha, detach)
   const perZoom = JSON.stringify([symbol, rule.symbol.dd ?? {}]).includes('@map_scale')
   const min = Math.min(t.minDetailScale ?? Infinity, rule.minDetailScale ?? Infinity)
   const max = Math.max(t.maxDetailScale ?? 0, rule.maxDetailScale ?? 0)
   const zoomOf = (s: number) => Math.log2(591_657_528 / s) - 1
   const lo = Number.isFinite(min) ? Math.max(ICON_LODS[0]!, Math.floor(zoomOf(min))) : ICON_LODS[0]!
   const hi = max > 0 ? Math.max(lo, Math.ceil(zoomOf(max)) - 1) : ICON_LODS.at(-1)!
+  // QGIS draws a single upright SVG as an image of whole pixels, on whole pixels (`q`, see `iconSize`).
+  const upright = !perZoom && base?.rotate === 0 && base.ops.length === 1 && base.ops[0]!.kind === 'svg' && base.ops[0]!.angle === 0 && !t.renderer!.effects?.length
+  if (upright && !detach) base = resolveMarker(symbol, envOf(row, 18), aspectOf, lineAngle, alpha, true)
   let marker = base
   let lods: Record<number, Op[]> | undefined
   if (perZoom) {
@@ -226,14 +229,15 @@ function iconFor(symbol: QgisSymbol, row: Row, lineAngle: number, alpha: number,
   // A photo gets one image per size class, so small trees are not shrunk from the largest one.
   const photo = marker.ops.length === 1 && marker.ops[0]!.kind === 'image' ? marker.ops[0]! : null
   const sizeClass = photo && !lods ? Math.round(Math.log2(marker.radius) * 2) : 0
-  const key = JSON.stringify([lods ?? marker.ops, shadow, sizeClass])
+  const width = upright ? +marker.width.toFixed(3) : undefined
+  const key = JSON.stringify([lods ?? marker.ops, shadow, sizeClass, width])
   const id = Bun.hash(key).toString(36).slice(0, 7)
   const icon = icons.get(id)
   if (icon) {
     icon.radius = Math.max(icon.radius, marker.radius)
     icon.zooms = [Math.min(icon.zooms[0], lo), Math.max(icon.zooms[1], hi)]
-  } else icons.set(id, { radius: marker.radius, zooms: [lo, hi], ...(lods ? { lods } : { ops: marker.ops }), ...(shadow ? { shadow } : {}) })
-  return { shift: marker.shift, attrs: { i: id, s: +marker.radius.toFixed(3), r: +marker.rotate.toFixed(1), ...(photo ? { t: +(photo.w * marker.radius).toFixed(3) } : {}) } }
+  } else icons.set(id, { radius: marker.radius, zooms: [lo, hi], ...(lods ? { lods } : { ops: marker.ops }), ...(shadow ? { shadow } : {}), ...(width ? { width } : {}) })
+  return { shift: marker.shift, attrs: { i: id, s: +marker.radius.toFixed(3), r: +marker.rotate.toFixed(1), ...(photo ? { t: +(photo.w * marker.radius).toFixed(3) } : {}), ...(width ? { q: width } : {}) } }
 }
 
 /** Points along lines and rings, as QGIS places them (`offset_along_line`, then every `interval`). */
@@ -632,6 +636,7 @@ async function main() {
   }
   await Bun.write(path.join(OUT_DIR, 'layers.json'), JSON.stringify(layers, null, 1))
   await Bun.write(path.join(OUT_DIR, 'icons.json'), JSON.stringify(Object.fromEntries([...icons].sort(([a], [b]) => (a < b ? -1 : 1)))))
+  facts.empty = compiled.markers.map((m) => markerSourceId(m.template, m.slot)).filter((id) => !writers.has(id))
   await Bun.write(FACTS, `${JSON.stringify(facts, null, 1)}\n`)
   console.log(`[export] ${Object.keys(layers).length} layers, ${Object.values(layers).reduce((a, b) => a + b, 0)} features, ${icons.size} icons`)
 }

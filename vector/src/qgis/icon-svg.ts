@@ -136,9 +136,9 @@ export function opSvg(op: Op, px: number): string {
   }
 }
 
-/** A square document: the icon centre is the centre, the icon radius touches the border. */
-export function iconSvg(ops: Op[], sizePx: number): string {
+/** The icon centre is the centre, the icon radius touches the border (`heightPx`: stretched). */
+export function iconSvg(ops: Op[], sizePx: number, heightPx = sizePx): string {
   const px = 2 / sizePx
   // sharp/librsvg handles tiny user units badly: scale the radius to 1000.
-  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${sizePx}" height="${sizePx}" viewBox="-1000 -1000 2000 2000"><g transform="scale(1000)">${ops.map((o) => opSvg(o, px)).join('')}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${sizePx}" height="${heightPx}" viewBox="-1000 -1000 2000 2000" preserveAspectRatio="none"><g transform="scale(1000)">${ops.map((o) => opSvg(o, px)).join('')}</g></svg>`
 }

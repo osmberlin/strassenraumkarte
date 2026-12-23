@@ -26,8 +26,9 @@ const MAX_ICON_RADIUS_PX = 256
 
 sharp.concurrency(2)
 
-type Image = { id: string; png: Buffer; width: number; height: number; pixelRatio: number }
-type Icon = { radius: number; ops?: Op[]; lods?: Record<string, Op[]>; zooms: [number, number]; shadow?: { blurMU: number; colour: string } }
+/** `content`: the image starts on a whole pixel (see `apply-icon-snap.py`). */
+type Image = { id: string; png: Buffer; width: number; height: number; pixelRatio: number; content?: number[] }
+type Icon = { radius: number; ops?: Op[]; lods?: Record<string, Op[]>; zooms: [number, number]; shadow?: { blurMU: number; colour: string }; width?: number }
 
 /** Runs `f` over `items`, four at a time. */
 async function pool<T, R>(items: T[], f: (item: T) => Promise<R>): Promise<R[]> {
@@ -57,6 +58,17 @@ async function photoImage(id: string, op: Op, radiusPx: number): Promise<Image> 
   return { id, png, width: width + 2, height: height + 2, pixelRatio: width / (op.w * ICON_RADIUS_PX) }
 }
 
+/** An upright SVG as in QGIS: a square one fills the whole pixels, others keep their size and are cut. */
+async function uprightImage(id: string, op: Op, icon: Icon, z: number): Promise<Image> {
+  const aspect = op.h ? op.h / op.w : aspectOf(op.ref)
+  const exact = [icon.width! * pxPerMapUnit(z), icon.width! * aspect * pxPerMapUnit(z)] as const
+  const [pxW, pxH] = [Math.max(1, Math.floor(exact[0])), Math.max(1, Math.floor(exact[1]))]
+  const [w, h] = Math.abs(aspect - 1) < 1e-4 ? [2, 2] : [(2 * exact[0]) / pxW, (2 * exact[1]) / pxH]
+  const [width, height] = [pxW * ICON_OVERSAMPLE, pxH * ICON_OVERSAMPLE]
+  const png = await sharp(Buffer.from(iconSvg([{ ...op, x: 0, y: 0, w, h, strokeWidth: ((op.strokeWidth ?? 0) * w) / op.w }], width, height)), { density: 72 }).ensureAlpha().png().toBuffer()
+  return { id, png, width, height, pixelRatio: width / ((icon.width! / icon.radius) * ICON_RADIUS_PX), content: [0, 0, width, height] }
+}
+
 async function iconImages(id: string, icon: Icon): Promise<Image[]> {
   const images: Image[] = []
   for (const z of ICON_LODS) {
@@ -66,6 +78,10 @@ async function iconImages(id: string, icon: Icon): Promise<Image[]> {
     const photo = ops.length === 1 && ops[0]!.kind === 'image' && !icon.shadow ? ops[0]! : null
     if (photo) {
       images.push(await photoImage(`${id}/${z}`, photo, icon.radius * pxPerMapUnit(z)))
+      continue
+    }
+    if (icon.width) {
+      images.push(await uprightImage(`${id}/${z}`, ops[0]!, icon, z))
       continue
     }
     const scale = pxPerMapUnit(z) * ICON_OVERSAMPLE
@@ -232,7 +248,7 @@ async function writeSheet(images: Image[], name: string, rowWidth: number, palet
   const at: OverlayOptions[] = []
   for (const i of sorted) {
     if (x > 0 && x + i.width > rowWidth) [x, y, rowH] = [0, y + rowH, 0]
-    json[i.id] = { x, y, width: i.width, height: i.height, pixelRatio: i.pixelRatio }
+    json[i.id] = { x, y, width: i.width, height: i.height, pixelRatio: i.pixelRatio, ...(i.content ? { content: i.content } : {}) }
     at.push({ input: i.png, left: x, top: y })
     rowH = Math.max(rowH, i.height)
     x += i.width

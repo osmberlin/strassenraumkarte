@@ -43,6 +43,8 @@ export type Marker = {
   radius: number
   /** Degrees clockwise. */
   rotate: number
+  /** Exact width of the first layer (map units). */
+  width: number
   /** Offset taken out of the recipe (map units, y down), see `detach`. */
   shift?: [number, number]
 }
@@ -199,7 +201,7 @@ export function resolveMarker(symbol: QgisSymbol, env: Env, aspectOf: AspectOf, 
     if (o.opacity !== undefined) out.opacity = Number(o.opacity.toFixed(2))
     return out
   })
-  return { ops, radius, rotate: mod360(rotate), ...(shift ? { shift } : {}) }
+  return { ops, radius, width: placed[0]!.w, rotate: mod360(rotate), ...(shift ? { shift } : {}) }
 }
 
 function turned(o: Op, rotate: number) {

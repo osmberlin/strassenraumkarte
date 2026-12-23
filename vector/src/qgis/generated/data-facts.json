@@ -914,5 +914,11 @@
   "water body (depth effect)": {
    "0": 0.475
   }
- }
+ },
+ "empty": [
+  "q-landscape_node-0",
+  "q-highway_oneway-0",
+  "q-road_marking_way-0",
+  "q-feature_way-middleground-5"
+ ]
 }

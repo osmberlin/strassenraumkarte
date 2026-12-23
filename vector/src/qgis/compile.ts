@@ -32,6 +32,8 @@ export type DataFacts = {
   levels: Record<string, Record<string, number>>
   /** ordered template → rule → mean place in the drawing order, 0..1. */
   places: Record<string, Record<string, number>>
+  /** Marker sources without a single icon. */
+  empty?: string[]
 }
 export const DATA_FACTS = dataFacts as unknown as DataFacts
 
@@ -577,6 +579,7 @@ class Compiler {
         }
         if (markerRules.length > 0) {
           this.registerMarkers(t.name, slot, markerRules)
+          if (DATA_FACTS.empty?.includes(markerSourceId(t.name, slot))) continue
           const inLane = e('in', e('get', 'g'), e('literal', markerRules))
           const base = {
             source: SOURCE_ID, 'source-layer': markerSourceId(t.name, slot), ...zooms,
@@ -734,7 +737,11 @@ function iconSize(z: number): Expr {
   const px = Number(pxPerMapUnit(z).toPrecision(6))
   const size = e('*', e('get', 's'), Number((px / ICON_RADIUS_PX).toPrecision(6)))
   const width = e('*', e('get', 't'), px)
-  return e('case', e('has', 't'), e('*', size, e('/', e('max', 1, e('floor', width)), width)), size)
+  const upright = e('*', e('get', 'q'), px)
+  return e(
+    'case', e('has', 't'), e('*', size, e('/', e('max', 1, e('floor', width)), width)),
+    e('has', 'q'), e('*', size, e('/', e('max', 1, e('floor', upright)), upright)), size,
+  )
 }
 
 function iconLayer(base: object, opacity: number, shadow?: QgisEffect, order?: { asc: boolean }): LayerSpecification {
