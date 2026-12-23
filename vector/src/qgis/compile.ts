@@ -108,7 +108,7 @@ export const overLayer = (table: string) => `${table}_over`
 /**
  * MapLibre draws the hairlines of a layer after all its fills, so the outline of a covered area
  * would show on top of the area that hides it. Areas with hairlines come from `<table>_shown`:
- * every area without the parts that later areas cover (`order` = drawing order, first drawn is largest).
+ * every area without the parts that later painted areas cover (`order` = drawing order, first drawn is largest).
  */
 export const HAIRLINED: Record<string, { order: string }> = {
   highway_area: { order: 'coalesce(#.hierarchy, 1e9), -#.tid' },

@@ -115,15 +115,15 @@ const uncovered = (table: string) => `(
     WHERE b.class IN (${opaqueValues(table)}) AND b.geom && a.geom AND ST_Relate(a.geom, b.geom, 'T********') AND (ST_Area(b.geom), -b.tid) < (ST_Area(a.geom), -a.tid)
   ) u ON true)`
 
-/** See `HAIRLINED`; areas on different `layer`s are drawn in separate steps. */
-const shown = (table: string, order: string) => {
+/** See `HAIRLINED`; areas on different `layer`s are drawn in separate steps. Only `painted` areas (by `tid`) cover others. */
+const shown = (table: string, order: string, painted: Set<unknown>) => {
   const by = (t: string) => `(${order.replaceAll('#', t)})`
   const valid = (t: string) => `CASE WHEN ST_IsValid(${t}.geom) THEN ${t}.geom ELSE ST_CollectionExtract(ST_MakeValid(${t}.geom), 3) END`
   return `(
   SELECT a.*, CASE WHEN u.g IS NULL THEN a.geom ELSE ST_CollectionExtract(ST_Difference(${valid('a')}, u.g), 3) END AS rest
   FROM "${table}" a LEFT JOIN LATERAL (
     SELECT ST_Union(${valid('b')}) AS g FROM "${table}" b
-    WHERE b.geom && a.geom AND coalesce(b.layer::text, '0') = coalesce(a.layer::text, '0') AND ${by('b')} < ${by('a')}
+    WHERE b.tid = ANY('{${[...painted].join(',')}}'::bigint[]) AND b.geom && a.geom AND coalesce(b.layer::text, '0') = coalesce(a.layer::text, '0') AND ${by('b')} < ${by('a')}
   ) u ON true)`
 }
 
@@ -559,6 +559,7 @@ async function main() {
     const stacked = uses.filter((t) => STACKED[t.name])
     for (const t of stacked) await stack(table, rows, STACKED[t.name]!)
     let drawnDirectly = false
+    const painted = new Set<unknown>()
     for (const t of uses) {
       const buckets: Record<string, Set<number>> = {}
       const overlaps = new Set<string>()
@@ -569,6 +570,7 @@ async function main() {
         if (!passesTable(t, row)) continue
         const hit = matchingRules(t, envOf(row))
         const bucket = t.buckets.length ? bucketOf(row.props.layer) : ''
+        if (hit.some((i) => t.renderer!.rules[i]!.symbol.layers.some((l) => l.class === 'SimpleFill'))) painted.add(row.props.tid)
         for (const i of hit) {
           (buckets[bucket] ??= new Set()).add(i)
           const p = places.get(i) ?? { sum: 0, n: 0 }
@@ -602,7 +604,7 @@ async function main() {
       }
     }
     if (HAIRLINED[table]) {
-      for (const row of orderRows(uses[0]!, await load(table, shown(table, HAIRLINED[table].order), 'rest'))) {
+      for (const row of orderRows(uses[0]!, await load(table, shown(table, HAIRLINED[table].order, painted), 'rest'))) {
         const props = Object.fromEntries([...columns].filter((c) => row.props[c] != null && !(c === 'layer' && Number(row.props[c]) === 0)).map((c) => [c, row.props[c]]))
         write(shownLayer(table), props, row.geom)
       }

@@ -22,9 +22,10 @@ Difference to QGIS (pixelmatch, threshold 0.1, labels included):
 
 With the hand-written style the mean was 5.2 % against the same QGIS project.
 
-Seven other places that were never used for tuning have a mean of 0.31 % (z15 0.85 %, z16 0.30 % and
-0.31 %, z18 0.11 % and 0.22 %, z19 0.02 % and 0.33 %). They showed two errors that the first eight
-did not: names of areas repeated in every tile, and no shadow of shrubs on larger shrubs.
+Seven other places that were never used for tuning have a mean of 0.30 % (z15 0.84 %, z16 0.30 % and
+0.31 %, z18 0.11 % and 0.22 %, z19 0.02 % and 0.33 %). They showed three errors that the first eight
+did not: names of areas repeated in every tile, no shadow of shrubs on larger shrubs, and car parks
+missing below parking spaces. At z15 nearly all of the rest is street names.
 
 ![Other places](./other-places.jpg)
 
