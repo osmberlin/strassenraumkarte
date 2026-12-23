@@ -21,7 +21,7 @@ The QGIS raster tiles are the reference.
 | [12-ground-sized-rotated-textures](./12-ground-sized-rotated-textures/README.md) | Patch: `fill-pattern-reference-zoom` and `fill-pattern-rotate` for surface textures |
 | [13-trees-and-street-icons](./13-trees-and-street-icons/README.md) | Tree crown resampling and shadow; hydrant, bicycle, box and street-lamp icons as in QGIS |
 | [14-new-qgis-style](./14-new-qgis-style/README.md) | New QGIS style: parked cars, tree variants from z15, kerb shade, one-way arrows, construction and traffic calming |
-| [15-compiled-from-qgis](./15-compiled-from-qgis/README.md) | The style is compiled from the QGIS project; difference 5.2 % → 0.21 % |
+| [15-compiled-from-qgis](./15-compiled-from-qgis/README.md) | The style is compiled from the QGIS project; difference 5.2 % → 0.22 % |
 
 ## Adding a step
 

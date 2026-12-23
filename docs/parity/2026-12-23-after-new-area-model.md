@@ -6,7 +6,7 @@ project. Both renderers follow it now. Difference to QGIS 4.4 (pixelmatch, thres
 | Renderer | Before | Now | Measured on |
 |---|--:|--:|---|
 | Rust `full-approx` | 2.42 % | 0.28 % | 10 tiles of the suite, z15–20, with labels |
-| MapLibre | 5.2 % | 0.21 % | 8 compare locations, z17–20, with labels |
+| MapLibre | 5.2 % | 0.22 % | 8 compare locations, z17–20, with labels |
 
 The two numbers are not comparable with each other: tiles and share of labels differ. Rust had
 0.11 % while it painted the label halo like QGIS 4.4 (see below); the rest is the letters on top.

@@ -10,20 +10,20 @@ Difference to QGIS (pixelmatch, threshold 0.1, labels included):
 
 | Location | Now |
 | --- | ---: |
-| Intersection, z18 | 0.19 % |
+| Intersection, z18 | 0.18 % |
 | Dense trees, z18 | 0.01 % |
-| Dense housing, z17 | 0.36 % |
-| Residential street, z19 | 0.31 % |
-| Playground, z18 | 0.18 % |
-| Courtyard furniture, z19 | 0.20 % |
-| Sett street, z20 | 0.24 % |
-| Park / water, z17 | 0.21 % |
-| **Mean** | **0.21 %** |
+| Dense housing, z17 | 0.46 % |
+| Residential street, z19 | 0.30 % |
+| Playground, z18 | 0.17 % |
+| Courtyard furniture, z19 | 0.21 % |
+| Sett street, z20 | 0.26 % |
+| Park / water, z17 | 0.13 % |
+| **Mean** | **0.22 %** |
 
 With the hand-written style the mean was 5.2 % against the same QGIS project.
 
-Seven other places that were never used for tuning have a mean of 0.30 % (z15 0.84 %, z16 0.30 % and
-0.31 %, z18 0.11 % and 0.22 %, z19 0.02 % and 0.33 %). They showed three errors that the first eight
+Seven other places that were never used for tuning have a mean of 0.25 % (z15 0.67 %, z16 0.10 % and
+0.27 %, z18 0.11 % and 0.21 %, z19 0.02 % and 0.34 %). They showed three errors that the first eight
 did not: names of areas repeated in every tile, no shadow of shrubs on larger shrubs, and car parks
 missing below parking spaces. At z15 nearly all of the rest is street names.
 
