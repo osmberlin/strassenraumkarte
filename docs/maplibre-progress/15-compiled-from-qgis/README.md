@@ -32,6 +32,20 @@ missing below parking spaces. At z15 nearly all of the rest is street names.
 In the third column the QGIS tile loses the pitch markings below a tile border; the vector map draws
 them in full.
 
+## Speed
+
+Composited layers (shadow, glow, opacity, groups) were drawn through images as large as the screen.
+They now cover only their content, and use one pixel per CSS px when they are blurred or the map
+moves ([apply-scratch-images.py](../../../vector/patches/tools/apply-scratch-images.py)).
+Multisampled image area per frame on a Retina display, in screens:
+
+| Location | Before | At rest | Moving |
+|---|---|---|---|
+| Intersection | 33 | 7.5 | 3.4 |
+| Dense housing | 55 | 15 | 6.7 |
+
+Dense places at z17 to z18 are still not smooth on a Retina display.
+
 ## What still differs, and why
 
 - **Labels.** QGIS 4.4 paints the halo over the letters. The published map has the letters on top,

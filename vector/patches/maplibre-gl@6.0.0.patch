@@ -1,5 +1,5 @@
 diff --git a/dist/maplibre-gl-dev.mjs b/dist/maplibre-gl-dev.mjs
-index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb4e566ac2 100644
+index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..980b33017799ebb738490f86f44662500b4d8b17 100644
 --- a/dist/maplibre-gl-dev.mjs
 +++ b/dist/maplibre-gl-dev.mjs
 @@ -7559,7 +7559,7 @@ var Placement = class {
@@ -11,13 +11,15 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  			}
  			seenCrossTileIDs[crossTileID] = true;
  			const hasText = numHorizontalGlyphVertices > 0 || numVerticalGlyphVertices > 0;
-@@ -8282,22 +8282,23 @@ const shaders = {
+@@ -8281,23 +8281,24 @@ const shaders = {
+ 	debug: prepare("uniform highp vec4 u_color;uniform sampler2D u_overlay;in vec2 v_uv;void main() {vec4 overlay_color=texture(u_overlay,v_uv);fragColor=mix(u_color,overlay_color,overlay_color.a);}", "layout(location=0) in vec2 a_pos;out vec2 v_uv;uniform float u_overlay_scale;void main() {v_uv=a_pos/8192.0;gl_Position=projectTileWithElevation(a_pos*u_overlay_scale,get_elevation(a_pos));}"),
  	depth: prepare(clipping_mask_fragment_glsl_g_default, "layout(location=0) in vec2 a_pos;void main() {\n#ifdef GLOBE\ngl_Position=projectTileFor3D(a_pos,0.0);\n#else\ngl_Position=u_projection_matrix*vec4(a_pos,0.0,1.0);\n#endif\n}"),
  	fill: prepare("#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nfragColor=color*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);}"),
- 	fillOutline: prepare("in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=outline_color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
+-	fillOutline: prepare("in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=outline_color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
 -	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
 -	fillPattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);fragColor=mix(color1,color2,u_fade)*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileZoomRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileZoomRatio,a_pos);}"),
-+	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/(u_pattern_ground > 0.0 ? u_pattern_ground*display_size_b : fromScale*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_b;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileRatio,a_pos);}v_pos_b=v_pos_a;}v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
++	fillOutline: prepare("in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=outline_color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec4 u_world;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world.zw+u_world.xy;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
++	fillOutlinePattern: prepare("uniform vec2 u_texsize;uniform sampler2D u_image;uniform float u_fade;in vec2 v_pos_a;in vec2 v_pos_b;in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);float dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=mix(color1,color2,u_fade)*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec4 u_world;uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/(u_pattern_ground > 0.0 ? u_pattern_ground*display_size_b : fromScale*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_b;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileRatio,a_pos);}v_pos_b=v_pos_a;}v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world.zw+u_world.xy;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
 +	fillPattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform float u_pattern_nearest;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);if (u_pattern_nearest > 0.0) {vec2 near_size=pattern_br_b-pattern_tl_b;float near_step=length(dFdx(v_pos_b*near_size));float near_k=u_pattern_nearest*smoothstep(0.7,0.95,near_step)*(1.0-smoothstep(1.05,1.3,near_step));imagecoord_b=mix(imagecoord_b,(floor(imagecoord_b*near_size)+0.5)/near_size,near_k);}vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);fragColor=mix(color1,color2,u_fade)*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform vec3 u_scale;uniform float u_pattern_ground;uniform highp vec4 u_pattern_block;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos_a;out vec2 v_pos_b;\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define mediump float pattern_rotate\n#pragma maplibre: define highp float pattern_origin_x\n#pragma maplibre: define highp float pattern_origin_y\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize mediump float pattern_rotate\n#pragma maplibre: initialize highp float pattern_origin_x\n#pragma maplibre: initialize highp float pattern_origin_y\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileZoomRatio,a_pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileZoomRatio,a_pos);if (pattern_origin_x >= 0.0) {highp vec2 origin_b=u_pattern_block.xy-vec2(pattern_origin_x,pattern_origin_y);highp vec2 origin_c=origin_b+4096.0*u_pattern_block.z;highp vec2 origin_p=(origin_b-floor(origin_c+0.5)+u_pattern_block.z*a_pos)*u_pattern_block.w;float origin_r=radians(pattern_rotate);float origin_cos=cos(origin_r);float origin_sin=sin(origin_r);origin_p=vec2(origin_cos*origin_p.x+origin_sin*origin_p.y,-origin_sin*origin_p.x+origin_cos*origin_p.y);v_pos_a=origin_p/(u_pattern_ground > 0.0 ? u_pattern_ground*display_size_b : fromScale*display_size_a);v_pos_b=u_pattern_ground > 0.0 ? v_pos_a : origin_p/(toScale*display_size_b);} else if (u_pattern_ground > 0.0) {vec2 ground_size=u_pattern_ground*display_size_b;if (pattern_rotate != 0.0) {float ground_r=radians(pattern_rotate);float ground_c=cos(ground_r);float ground_s=sin(ground_r);vec2 ground_p=tileZoomRatio*a_pos;v_pos_a=vec2(ground_c*ground_p.x+ground_s*ground_p.y,-ground_s*ground_p.x+ground_c*ground_p.y)/ground_size;} else {v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,ground_size,tileZoomRatio,a_pos);}v_pos_b=v_pos_a;}}"),
  	fillExtrusion: prepare("in vec4 v_color;void main() {fragColor=v_color;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec3 u_lightcolor;uniform lowp vec3 u_lightpos;uniform lowp vec3 u_lightpos_globe;uniform lowp float u_lightintensity;uniform float u_vertical_gradient;uniform lowp float u_opacity;uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;layout(location=1) in vec4 a_normal_ed;\n#ifdef TERRAIN3D\nlayout(location=2) in vec2 a_centroid;\n#endif\nout vec4 v_color;\n#pragma maplibre: define highp float base\n#pragma maplibre: define highp float height\n#pragma maplibre: define highp vec4 color\nvoid main() {\n#pragma maplibre: initialize highp float base\n#pragma maplibre: initialize highp float height\n#pragma maplibre: initialize highp vec4 color\nvec3 normal=a_normal_ed.xyz;\n#ifdef TERRAIN3D\nfloat height_terrain3d_offset=get_elevation(a_centroid);float base_terrain3d_offset=height_terrain3d_offset-(base > 0.0 ? 0.0 : 10.0);\n#else\nfloat height_terrain3d_offset=0.0;float base_terrain3d_offset=0.0;\n#endif\nbase=max(0.0,base)+base_terrain3d_offset;height=max(0.0,height)+height_terrain3d_offset;float t=mod(normal.x,2.0);float elevation=t > 0.0 ? height : base;vec2 posInTile=a_pos+u_fill_translate;\n#ifdef GLOBE\nvec3 spherePos=projectToSphere(posInTile,a_pos);gl_Position=interpolateProjectionFor3D(posInTile,spherePos,elevation);\n#else\ngl_Position=u_projection_matrix*vec4(posInTile,elevation,1.0);\n#endif\nfloat colorvalue=color.r*0.2126+color.g*0.7152+color.b*0.0722;v_color=vec4(0.0,0.0,0.0,1.0);vec4 ambientlight=vec4(0.03,0.03,0.03,1.0);color+=ambientlight;vec3 normalForLighting=normal/16384.0;float directional=clamp(dot(normalForLighting,u_lightpos),0.0,1.0);\n#ifdef GLOBE\nmat3 rotMatrix=globeGetRotationMatrix(spherePos);normalForLighting=rotMatrix*normalForLighting;directional=mix(directional,clamp(dot(normalForLighting,u_lightpos_globe),0.0,1.0),u_projection_transition);\n#endif\ndirectional=mix((1.0-u_lightintensity),max((1.0-colorvalue+u_lightintensity),1.0),directional);if (normal.y !=0.0) {directional*=((1.0-u_vertical_gradient)+(u_vertical_gradient*clamp((t+base)*pow(height/150.0,0.5),mix(0.7,0.98,1.0-u_lightintensity),1.0)));}v_color.r+=clamp(color.r*directional*u_lightcolor.r,mix(0.0,0.3,1.0-u_lightcolor.r),1.0);v_color.g+=clamp(color.g*directional*u_lightcolor.g,mix(0.0,0.3,1.0-u_lightcolor.g),1.0);v_color.b+=clamp(color.b*directional*u_lightcolor.b,mix(0.0,0.3,1.0-u_lightcolor.b),1.0);v_color*=u_opacity;}"),
  	fillExtrusionPattern: prepare("uniform vec2 u_texsize;uniform float u_fade;uniform sampler2D u_image;in vec2 v_pos_a;in vec2 v_pos_b;in vec4 v_lighting;\n#pragma maplibre: define lowp float base\n#pragma maplibre: define lowp float height\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float base\n#pragma maplibre: initialize lowp float height\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;vec2 imagecoord=mod(v_pos_a,1.0);vec2 pos=mix(pattern_tl_a/u_texsize,pattern_br_a/u_texsize,imagecoord);vec4 color1=texture(u_image,pos);vec2 imagecoord_b=mod(v_pos_b,1.0);vec2 pos2=mix(pattern_tl_b/u_texsize,pattern_br_b/u_texsize,imagecoord_b);vec4 color2=texture(u_image,pos2);vec4 mixedColor=mix(color1,color2,u_fade);fragColor=mixedColor*v_lighting;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_pixel_coord_upper;uniform vec2 u_pixel_coord_lower;uniform float u_height_factor;uniform vec3 u_scale;uniform float u_vertical_gradient;uniform lowp float u_opacity;uniform vec2 u_fill_translate;uniform vec3 u_lightcolor;uniform lowp vec3 u_lightpos;uniform lowp vec3 u_lightpos_globe;uniform lowp float u_lightintensity;layout(location=0) in vec2 a_pos;layout(location=1) in vec4 a_normal_ed;\n#ifdef TERRAIN3D\nlayout(location=2) in vec2 a_centroid;\n#endif\n#ifdef GLOBE\nout vec3 v_sphere_pos;\n#endif\nout vec2 v_pos_a;out vec2 v_pos_b;out vec4 v_lighting;\n#pragma maplibre: define lowp float base\n#pragma maplibre: define lowp float height\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float base\n#pragma maplibre: initialize lowp float height\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec3 normal=a_normal_ed.xyz;float edgedistance=a_normal_ed.w;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;\n#ifdef TERRAIN3D\nfloat height_terrain3d_offset=get_elevation(a_centroid);float base_terrain3d_offset=height_terrain3d_offset-(base > 0.0 ? 0.0 : 10.0);\n#else\nfloat height_terrain3d_offset=0.0;float base_terrain3d_offset=0.0;\n#endif\nbase=max(0.0,base)+base_terrain3d_offset;height=max(0.0,height)+height_terrain3d_offset;float t=mod(normal.x,2.0);float elevation=t > 0.0 ? height : base;vec2 posInTile=a_pos+u_fill_translate;\n#ifdef GLOBE\nvec3 spherePos=projectToSphere(posInTile,a_pos);vec3 elevatedPos=spherePos*(1.0+elevation/GLOBE_RADIUS);v_sphere_pos=elevatedPos;gl_Position=interpolateProjectionFor3D(posInTile,spherePos,elevation);\n#else\ngl_Position=u_projection_matrix*vec4(posInTile,elevation,1.0);\n#endif\nvec2 pos=normal.x==1.0 && normal.y==0.0 && normal.z==16384.0\n? a_pos\n: vec2(edgedistance,elevation*u_height_factor);v_pos_a=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,fromScale*display_size_a,tileRatio,pos);v_pos_b=get_pattern_pos(u_pixel_coord_upper,u_pixel_coord_lower,toScale*display_size_b,tileRatio,pos);v_lighting=vec4(0.0,0.0,0.0,1.0);float directional=clamp(dot(normal/16383.0,u_lightpos),0.0,1.0);directional=mix((1.0-u_lightintensity),max((0.5+u_lightintensity),1.0),directional);if (normal.y !=0.0) {directional*=((1.0-u_vertical_gradient)+(u_vertical_gradient*clamp((t+base)*pow(height/150.0,0.5),mix(0.7,0.98,1.0-u_lightintensity),1.0)));}v_lighting.rgb+=clamp(directional*u_lightcolor,mix(vec3(0.0),vec3(0.3),1.0-u_lightcolor),vec3(1.0));v_lighting*=u_opacity;}"),
@@ -72,7 +74,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  //#endregion
  //#region src/webgl/cull_face_mode.ts
  const FRONT = 1028;
-@@ -14546,6 +14567,9 @@ const fillPatternUniforms = (context, locations) => ({
+@@ -14546,29 +14567,58 @@ const fillPatternUniforms = (context, locations) => ({
  	"u_pixel_coord_lower": new Uniform2f(context, locations.u_pixel_coord_lower),
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
@@ -82,7 +84,16 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  	"u_fill_translate": new Uniform2f(context, locations.u_fill_translate)
  });
  const fillOutlineUniforms = (context, locations) => ({
-@@ -14560,15 +14584,41 @@ const fillOutlinePatternUniforms = (context, locations) => ({
+-	"u_world": new Uniform2f(context, locations.u_world),
++	"u_world": new Uniform4f(context, locations.u_world),
+ 	"u_fill_translate": new Uniform2f(context, locations.u_fill_translate)
+ });
+ const fillOutlinePatternUniforms = (context, locations) => ({
+-	"u_world": new Uniform2f(context, locations.u_world),
++	"u_world": new Uniform4f(context, locations.u_world),
+ 	"u_image": new Uniform1i(context, locations.u_image),
+ 	"u_texsize": new Uniform2f(context, locations.u_texsize),
+ 	"u_pixel_coord_upper": new Uniform2f(context, locations.u_pixel_coord_upper),
  	"u_pixel_coord_lower": new Uniform2f(context, locations.u_pixel_coord_lower),
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
@@ -209,7 +220,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  	layerOpacity: layerOpacityUniforms,
  	raster: rasterUniforms,
  	symbolIcon: symbolIconUniforms,
-@@ -16044,6 +16131,20 @@ function createQuadTriangles(quadCount) {
+@@ -16044,6 +16131,21 @@ function createQuadTriangles(quadCount) {
  const identityMat4 = identity(/* @__PURE__ */ new Float32Array(16));
  function drawSymbols(painter, tileManager, layer, coords, variableOffsets, renderOptions) {
  	if (painter.renderPass !== "translucent") return;
@@ -220,6 +231,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
 +	if (layerOpacity < 1 && !renderOptions.symbolLayerOpacityPass) {
 +		if (!coords.some((coord) => tileManager.getTile(coord).getBucket(layer))) return;
 +		const results = prepareDrawLayerOpacity(painter, layer, coords, !!painter.style.map.terrain);
++		if (!results) return;
 +		drawSymbols(painter, tileManager, layer, coords, variableOffsets, {
 +			...renderOptions,
 +			symbolLayerOpacityPass: true
@@ -230,187 +242,337 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  	const { isRenderingToTexture } = renderOptions;
  	const stencilMode = StencilMode.disabled;
  	const colorMode = painter.colorModeForRenderPass();
-@@ -16546,7 +16647,54 @@ function prepareDrawLayerOpacity(painter, layer, coords, terrain) {
- 		compositeViewport
- 	};
- }
-+/**
-+* [strassenraumkarte patch] Multisampled twin of the layer scratch FBO, used when the canvas itself
-+* is multisampled. Drawing goes to the twin; `resolveLayerOpacity` copies it into the texture.
+@@ -16518,74 +16620,282 @@ function getColorRampTexture(context, layer) {
+ //#endregion
+ //#region src/webgl/draw/draw_layer_opacity.ts
+ /**
++* [strassenraumkarte patch] Offscreen images for layers that are composited as a whole. `samples` 0: not
++* multisampled. The drawing goes to `framebuffer`; `resolve` copies a multisampled one into `texture`.
 +*/
- function bindLayerOpacity(painter, width, height) {
-+	const gl = painter.context.gl;
-+	bindLayerOpacityTexture(painter, width, height);
-+	painter.canvasSamples ??= gl.getContextAttributes()?.antialias ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES)) : 0;
-+	if (!painter.canvasSamples) return;
-+	const fbo = painter.layerOpacityFbo;
-+	let twin = fbo.multisampled;
-+	if (!twin) {
-+		twin = fbo.multisampled = { framebuffer: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer() };
-+		const destroy = fbo.destroy.bind(fbo);
-+		fbo.destroy = () => {
-+			gl.deleteFramebuffer(twin.framebuffer);
-+			gl.deleteRenderbuffer(twin.color);
-+			gl.deleteRenderbuffer(twin.depth);
-+			destroy();
-+		};
++var ScratchImages = class {
++	constructor(painter) {
++		this.painter = painter;
++		this.free = [];
 +	}
-+	painter.context.bindFramebuffer.set(twin.framebuffer);
-+	if (twin.width !== width || twin.height !== height) {
-+		painter.context.bindRenderbuffer.set(twin.color);
-+		gl.renderbufferStorageMultisample(gl.RENDERBUFFER, painter.canvasSamples, gl.RGBA8, width, height);
-+		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, twin.color);
-+		painter.context.bindRenderbuffer.set(twin.depth);
-+		gl.renderbufferStorageMultisample(gl.RENDERBUFFER, painter.canvasSamples, gl.DEPTH24_STENCIL8, width, height);
-+		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, twin.depth);
-+		painter.context.bindRenderbuffer.set(null);
-+		twin.width = width;
-+		twin.height = height;
++	acquire(width, height, samples, stencil) {
++		const found = this.free.findLastIndex((i) => i.width === width && i.height === height && i.samples === samples && i.stencil === stencil);
++		const image = found < 0 ? this.create(width, height, samples, stencil) : this.free.splice(found, 1)[0];
++		image.resolved = false;
++		return image;
 +	}
-+	twin.resolved = false;
-+}
-+function resolveLayerOpacity(painter) {
-+	const fbo = painter.layerOpacityFbo;
-+	const twin = fbo.multisampled;
-+	if (!twin || twin.resolved) return;
-+	const gl = painter.context.gl;
-+	const { width, height } = fbo;
-+	gl.bindFramebuffer(gl.READ_FRAMEBUFFER, twin.framebuffer);
-+	gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo.framebuffer);
-+	gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-+	painter.context.bindFramebuffer.dirty = true;
-+	twin.resolved = true;
-+}
-+function bindLayerOpacityTexture(painter, width, height) {
- 	const gl = painter.context.gl;
- 	if (!painter.layerOpacityFbo) {
- 		const fbo = painter.context.createFramebuffer(width, height, true, true);
-@@ -16577,14 +16725,122 @@ function bindLayerOpacity(painter, width, height) {
- 	fbo.height = height;
- 	painter.context.bindFramebuffer.set(fbo.framebuffer);
- }
--function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer) {
-+/**
-+* [strassenraumkarte patch] Colour-only scratch FBO for the horizontal blur pass.
-+*/
-+function bindLayerBlur(painter, width, height) {
-+	const gl = painter.context.gl;
-+	let fbo = painter.layerBlurFbo;
-+	if (fbo && (fbo.width !== width || fbo.height !== height)) {
-+		fbo.destroy();
-+		fbo = null;
++	release(image) {
++		this.free.push(image);
++		// At most about two and a half screens of multisampled images.
++		let budget = this.painter.width * this.painter.height * 90;
++		for (let i = this.free.length - 1; i >= 0; i--) {
++			budget -= this.free[i].bytes;
++			if (budget < 0) this.delete(this.free.splice(i, 1)[0]);
++		}
 +	}
-+	if (!fbo) {
-+		fbo = painter.context.createFramebuffer(width, height, false, false);
++	create(width, height, samples, stencil) {
++		const { context } = this.painter;
++		const { gl } = context;
 +		const texture = gl.createTexture();
++		context.activeTexture.set(gl.TEXTURE0);
 +		gl.bindTexture(gl.TEXTURE_2D, texture);
 +		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 +		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 +		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 +		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 +		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-+		fbo.colorAttachment.set(texture);
-+		painter.layerBlurFbo = fbo;
++		const textureFramebuffer = gl.createFramebuffer();
++		context.bindFramebuffer.set(textureFramebuffer);
++		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
++		const renderbuffers = [];
++		const attach = (attachment, format) => {
++			const buffer = gl.createRenderbuffer();
++			context.bindRenderbuffer.set(buffer);
++			gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, width, height);
++			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
++			context.bindRenderbuffer.set(null);
++			renderbuffers.push(buffer);
++		};
++		let framebuffer = textureFramebuffer;
++		if (samples) {
++			framebuffer = gl.createFramebuffer();
++			context.bindFramebuffer.set(framebuffer);
++			attach(gl.COLOR_ATTACHMENT0, gl.RGBA8);
++		}
++		if (stencil) attach(gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8);
++		return { width, height, samples, stencil, texture, textureFramebuffer, framebuffer, renderbuffers, bytes: width * height * 4 * (1 + samples + (stencil ? Math.max(1, samples) : 0)) };
 +	}
-+	painter.context.bindFramebuffer.set(fbo.framebuffer);
++	resolve(image) {
++		if (!image.samples || image.resolved) return;
++		const { context } = this.painter;
++		const { gl } = context;
++		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, image.framebuffer);
++		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, image.textureFramebuffer);
++		gl.blitFramebuffer(0, 0, image.width, image.height, 0, 0, image.width, image.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
++		gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_STENCIL_ATTACHMENT]);
++		context.bindFramebuffer.dirty = true;
++		image.resolved = true;
++	}
++	delete(image) {
++		const { gl } = this.painter.context;
++		gl.deleteTexture(image.texture);
++		gl.deleteFramebuffer(image.textureFramebuffer);
++		if (image.framebuffer !== image.textureFramebuffer) gl.deleteFramebuffer(image.framebuffer);
++		for (const buffer of image.renderbuffers) gl.deleteRenderbuffer(buffer);
++	}
++	destroy() {
++		for (const image of this.free.splice(0)) this.delete(image);
++	}
++};
++/**
++* [strassenraumkarte patch] The part of the screen (0 to 1, from the lower left) that `layers` paint, `margin` device
++* px wider. Null: nothing. Symbols, unusual projections and group members with own effects count as the whole screen.
++*/
++function contentBounds(painter, layers, coords, margin) {
++	const { transform, width, height } = painter;
++	const out = [Infinity, Infinity, -Infinity, -Infinity];
++	const all = [0, 0, 1, 1];
++	for (const layer of layers) {
++		if (layer.source !== layers[0].source || layers.length > 1 && hasLayerEffect(layer)) return all;
++		const tileManager = painter.style.tileManagers[layer.source];
++		// Miter joins and square caps reach beyond half the line width.
++		const spread = layer.type === "line" ? 2 : 1;
++		for (const coord of coords) {
++			const bucket = tileManager.getTile(coord)?.getBucket(layer);
++			if (!bucket) continue;
++			if (!bucket.bounds || painter.style.map.terrain || painter.style.projection?.transitionState > 0) return all;
++			const [x0, y0, x1, y1] = bucket.bounds.map((v) => clamp(v, 0, EXTENT));
++			const m = transform.getProjectionData({ overscaledTileID: coord, applyGlobeMatrix: true, applyTerrainMatrix: true }).mainMatrix;
++			const radius = layer.queryRadius(bucket) * painter.pixelRatio * spread;
++			for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
++				const w = m[3] * x + m[7] * y + m[15];
++				if (w <= 0) return all;
++				// Lines get wider towards the viewer when the map is tilted.
++				const reach = radius * Math.max(1, transform.cameraToCenterDistance / w) + margin + 2;
++				const px = ((m[0] * x + m[4] * y + m[12]) / w + 1) / 2;
++				const py = ((m[1] * x + m[5] * y + m[13]) / w + 1) / 2;
++				out[0] = Math.min(out[0], px - reach / width);
++				out[1] = Math.min(out[1], py - reach / height);
++				out[2] = Math.max(out[2], px + reach / width);
++				out[3] = Math.max(out[3], py + reach / height);
++			}
++		}
++	}
++	const clipped = out.map((v) => clamp(v, 0, 1));
++	return clipped[0] < clipped[2] && clipped[1] < clipped[3] ? clipped : null;
 +}
 +/**
-+* [strassenraumkarte patch] Composite the layer scratch FBO with the QGIS blur of
-+* `blur` CSS px (see layerBlurKernel): horizontal pass
-+* into `layerBlurFbo`, vertical pass onto the composite target with opacity + blend mode.
-+* `mode` combines the blurred alpha `b` with the unblurred layer `S` in the last pass:
-+* (b is taken relative to the alpha of S, so per-feature opacity does not shade the interior)
-+*   inner-edge: S·(1 − b)   — strongest at the shape edge, gone ~radius inside (inner shadow/glow)
-+*   inside: the blurred image where S has colour (shapeburst)
-+*/
+ * Partial line-layer-opacity
+-* render the whole layer to a scratch FBO, then composite with `layerOpacity`.
++* render the whole layer to a scratch image, then composite with `layerOpacity`.
+ * Applies opacity uniformly to the layer instead of accumulating alpha across overlapping segments.
++* [strassenraumkarte patch] `blur` (CSS px) and `shift` (device px) say how far the result reaches beyond the content;
++* `fine`: keep the display's resolution although the image gets blurred. Null: nothing to draw.
+ */
+-function prepareDrawLayerOpacity(painter, layer, coords, terrain) {
++function prepareDrawLayerOpacity(painter, layer, coords, terrain, { layers = [layer], blur = 0, shift = 0, fine = false } = {}) {
+ 	const context = painter.context;
+ 	const compositeTarget = context.bindFramebuffer.get();
+-	const compositeViewport = context.viewport.get();
+-	const [, , width, height] = compositeViewport;
+-	bindLayerOpacity(painter, width, height);
+-	context.viewport.set([
+-		0,
+-		0,
+-		width,
+-		height
+-	]);
++	const compositeViewport = [...context.viewport.get()];
++	const margin = shift + (blur > 0 ? layerBlurKernel(blur, painter.pixelRatio).reach : 0);
++	const bounds = contentBounds(painter, layers, coords, margin);
++	if (!bounds) return null;
++	const [vx, vy, vw, vh] = compositeViewport;
++	// One px per CSS px if the image gets blurred, and for all images while the map moves.
++	const coarse = blur > 0 && !fine || painter.options.moving && !terrain;
++	const scale = coarse ? Math.min(1, painter.width / painter.pixelRatio / vw) : 1;
++	const full = [Math.round(vw * scale), Math.round(vh * scale)];
++	// Few different sizes, so that the pool can reuse images.
++	const span = (from, to, size) => {
++		const step = 4 * Math.ceil(size / 16);
++		const start = Math.floor(from * size / 4) * 4;
++		const length = Math.min(size, Math.ceil((Math.ceil(to * size) - start) / step) * step);
++		return [Math.min(start, size - length), length];
++	};
++	const [x, width] = span(bounds[0], bounds[2], full[0]);
++	const [y, height] = span(bounds[1], bounds[3], full[1]);
++	painter.canvasSamples ??= context.gl.getContextAttributes()?.antialias ? Math.min(4, context.gl.getParameter(context.gl.MAX_SAMPLES)) : 0;
++	const image = painter.scratchImages.acquire(width, height, layers.every((l) => l.type === "symbol") ? 0 : painter.canvasSamples, true);
++	context.bindFramebuffer.set(image.framebuffer);
++	context.viewport.set([0, 0, width, height]);
+ 	context.clear({
+ 		color: Color.transparent,
+ 		depth: 1,
+ 		stencil: 0
+ 	});
++	context.viewport.set([-x, -y, ...full]);
+ 	painter.currentStencilSource = void 0;
+ 	painter.renderTileClippingMasks(layer, coords, terrain);
+ 	return {
++		image,
++		scale,
++		pixelRatio: painter.pixelRatio * full[0] / painter.width,
+ 		compositeTarget,
+-		compositeViewport
++		compositeViewport,
++		compositeRect: [vx + Math.round(x / scale), vy + Math.round(y / scale), Math.round(width / scale), Math.round(height / scale)]
+ 	};
+ }
+-function bindLayerOpacity(painter, width, height) {
+-	const gl = painter.context.gl;
+-	if (!painter.layerOpacityFbo) {
+-		const fbo = painter.context.createFramebuffer(width, height, true, true);
+-		const texture = gl.createTexture();
+-		gl.bindTexture(gl.TEXTURE_2D, texture);
+-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+-		fbo.colorAttachment.set(texture);
+-		fbo.depthAttachment.set(painter.context.createRenderbuffer(gl.DEPTH_STENCIL, width, height));
+-		painter.layerOpacityFbo = fbo;
+-		painter.context.bindFramebuffer.set(painter.layerOpacityFbo.framebuffer);
+-		return;
+-	}
+-	if (painter.layerOpacityFbo.width === width && painter.layerOpacityFbo.height === height) {
+-		painter.context.bindFramebuffer.set(painter.layerOpacityFbo.framebuffer);
+-		return;
++/** [strassenraumkarte patch] Back to the target of the composite, and the image back to the pool. */
++function finishLayerOpacity(painter, { image, compositeTarget, compositeViewport }) {
++	painter.context.bindFramebuffer.set(compositeTarget);
++	painter.context.viewport.set(compositeViewport);
++	painter.currentStencilSource = void 0;
++	painter.scratchImages.release(image);
++}
++/** [strassenraumkarte patch] QGIS blur of `radius` CSS px; `reach`: how far it spreads in px of the image. */
 +function layerBlurKernel(radius, pixelRatio) {
 +	// QgsImageOperation::gaussianBlur: sigma = radius / 3, 16 taps up to 3 sigma.
-+	if (radius > 16.5) return { tapSpacing: radius * pixelRatio / 16, decay: 0 };
++	if (radius > 16.5) return { tapSpacing: radius * pixelRatio / 16, decay: 0, reach: radius * pixelRatio };
 +	// QgsImageOperation::stackBlur: share of the new pixel per radius, in sixteenths.
 +	const table = [16, 14, 10, 8, 6, 5, 5, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2];
 +	const low = Math.floor(radius);
 +	const share = (table[low] + (table[low + 1] - table[low]) * (radius - low)) / 16;
-+	return { tapSpacing: 1, decay: Math.max(1e-4, Math.pow(1 - share, 1 / pixelRatio)) };
++	const decay = Math.max(1e-4, Math.pow(1 - share, 1 / pixelRatio));
++	return { tapSpacing: 1, decay, reach: Math.min(97, Math.log(0.003) / Math.log(decay) + 2) };
 +}
++/**
++* [strassenraumkarte patch] Composite the scratch image with the QGIS blur of `blur` CSS px: a horizontal pass, then a
++* vertical one onto the composite target with opacity + blend mode. Coarser images are blurred completely first and
++* then enlarged. `mode` combines the blurred alpha `b` with the unblurred layer `S` in the last pass:
++* (b is taken relative to the alpha of S, so per-feature opacity does not shade the interior)
++*   inner-edge: S·(1 − b)   — strongest at the shape edge, gone ~radius inside (inner shadow/glow)
++*   inside: the blurred image where S has colour (shapeburst)
++*/
 +function drawLayerBlur(painter, opacity, blur, target, layer, colorMode, mode, offset = [0, 0], tint = [0, 0, 0, 0]) {
 +	const context = painter.context;
 +	const gl = context.gl;
-+	const { width, height } = painter.layerOpacityFbo;
-+	resolveLayerOpacity(painter);
-+	const { tapSpacing, decay } = layerBlurKernel(blur, painter.pixelRatio);
-+	const draw = (stepX, stepY, passOpacity, passColorMode, passMode, passOffset = [0, 0]) => painter.useProgram("layerBlur").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, passColorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, 0, [stepX, stepY], passMode, passOffset, tint, decay), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
-+	bindLayerBlur(painter, width, height);
-+	context.viewport.set([
-+		0,
-+		0,
-+		width,
-+		height
-+	]);
-+	context.clear({ color: Color.transparent });
-+	context.activeTexture.set(gl.TEXTURE0);
-+	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
-+	draw(tapSpacing / width, 0, 1, ColorMode.unblended, 0);
++	const { image, pixelRatio } = target;
++	const { width, height } = image;
++	const pool = painter.scratchImages;
++	pool.resolve(image);
++	const { tapSpacing, decay } = layerBlurKernel(blur, pixelRatio);
++	const shift = [offset[0] * pixelRatio / width, offset[1] * pixelRatio / height];
++	const pass = (from, step, passOpacity, passColorMode, passMode, passShift) => {
++		context.activeTexture.set(gl.TEXTURE1);
++		gl.bindTexture(gl.TEXTURE_2D, image.texture);
++		context.activeTexture.set(gl.TEXTURE0);
++		gl.bindTexture(gl.TEXTURE_2D, from.texture);
++		painter.useProgram("layerBlur").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, passColorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, 0, step, passMode, passShift, tint, decay), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
++	};
++	const into = (scratch) => {
++		context.bindFramebuffer.set(scratch.framebuffer);
++		context.viewport.set([0, 0, width, height]);
++		context.clear({ color: Color.transparent });
++		return scratch;
++	};
++	const horizontal = into(pool.acquire(width, height, 0, false));
++	pass(image, [tapSpacing / width, 0], 1, ColorMode.unblended, 0, [0, 0]);
++	const last = [horizontal, [0, tapSpacing / height]];
++	if (target.scale === 1) {
++		context.bindFramebuffer.set(target.compositeTarget);
++		context.viewport.set(target.compositeRect);
++		pass(...last, opacity, colorMode, layerBlurModes[mode] || 0, shift);
++	} else {
++		const blurred = into(pool.acquire(width, height, 0, false));
++		pass(...last, 1, ColorMode.unblended, layerBlurModes[mode] || 0, shift);
++		compositeImage(painter, blurred, opacity, target, layer, colorMode);
++		pool.release(blurred);
+ 	}
+-	const fbo = painter.layerOpacityFbo;
+-	gl.bindTexture(gl.TEXTURE_2D, fbo.colorAttachment.get());
+-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+-	painter.context.bindRenderbuffer.set(fbo.depthAttachment.get());
+-	gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, width, height);
+-	painter.context.bindRenderbuffer.set(null);
+-	fbo.width = width;
+-	fbo.height = height;
+-	painter.context.bindFramebuffer.set(fbo.framebuffer);
++	pool.release(horizontal);
+ }
+-function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer) {
++function compositeImage(painter, image, opacity, target, layer, colorMode) {
+ 	const context = painter.context;
+ 	const gl = context.gl;
+-	context.bindFramebuffer.set(prepareDrawLayerOpacityResult.compositeTarget);
+-	context.viewport.set(prepareDrawLayerOpacityResult.compositeViewport);
 +	context.bindFramebuffer.set(target.compositeTarget);
-+	context.viewport.set(target.compositeViewport);
-+	context.activeTexture.set(gl.TEXTURE1);
-+	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
-+	context.activeTexture.set(gl.TEXTURE0);
-+	gl.bindTexture(gl.TEXTURE_2D, painter.layerBlurFbo.colorAttachment.get());
-+	draw(0, tapSpacing / height, opacity, colorMode, layerBlurModes[mode] || 0, offset);
-+	painter.currentStencilSource = void 0;
++	context.viewport.set(target.compositeRect);
+ 	context.activeTexture.set(gl.TEXTURE0);
+-	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
+-	painter.useProgram("layerOpacity").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, painter.colorModeForRenderPass(), CullFaceMode.disabled, layerOpacityUniformValues(opacity, 0), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
+-	painter.currentStencilSource = void 0;
++	gl.bindTexture(gl.TEXTURE_2D, image.texture);
++	painter.useProgram("layerOpacity").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, colorMode, CullFaceMode.disabled, layerOpacityUniformValues(opacity, 0), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
 +}
 +/**
-+* [strassenraumkarte patch] `fill-shadow-*`: drop shadow cast by the layer in the scratch FBO.
-+* Blurred alpha, tinted, shifted by `translate` (CSS px, map-anchored) and multiplied onto
-+* the composite target. The FBO is left untouched for the following drawLayerOpacity.
++* [strassenraumkarte patch] `fill-shadow-*`: drop shadow cast by the layer. Its blurred alpha, tinted, shifted by
++* `translate` (CSS px, map-anchored) and multiplied onto the composite target.
 +*/
-+function drawLayerShadow(painter, target, layer, color, opacity, blur, translate) {
-+	const { width, height } = painter.layerOpacityFbo;
++function drawLayerShadow(painter, layer, coords, renderOptions, terrain) {
++	const blur = layer.paint.get("fill-shadow-blur");
++	const translate = layer.paint.get("fill-shadow-translate");
++	const target = prepareDrawLayerOpacity(painter, layer, coords, terrain, { blur, shift: Math.hypot(...translate) * painter.pixelRatio });
++	if (!target) return;
++	drawFillAndOutline(painter, painter.style.tileManagers[layer.source], layer, coords, renderOptions);
 +	const angle = -painter.transform.bearingInRadians;
 +	const sinA = Math.sin(angle);
 +	const cosA = Math.cos(angle);
-+	const dx = (translate[0] * cosA - translate[1] * sinA) * painter.pixelRatio;
-+	const dy = (translate[0] * sinA + translate[1] * cosA) * painter.pixelRatio;
++	const { r, g, b, a } = layer.paint.get("fill-shadow-color");
 +	const colorMode = painter._showOverdrawInspector || painter.layerGroup ? painter.colorModeForRenderPass() : ColorMode.layerBlend.multiply;
-+	drawLayerBlur(painter, opacity, blur, target, layer, colorMode, "shadow", [dx / width, -dy / height], [
-+		color.r,
-+		color.g,
-+		color.b,
-+		color.a
-+	]);
++	drawLayerBlur(painter, layer.paint.get("fill-shadow-opacity"), blur, target, layer, colorMode, "shadow", [translate[0] * cosA - translate[1] * sinA, -(translate[0] * sinA + translate[1] * cosA)], [r, g, b, a]);
++	finishLayerOpacity(painter, target);
++	painter.renderTileClippingMasks(layer, coords, terrain);
 +}
 +/**
 +* [strassenraumkarte patch] Is the layer drawn through an offscreen image? Opaque areas above it
 +* must not be drawn before it (see opaquePassCutoff).
 +*/
 +function isComposited(layer, zoom) {
-+	if (layer.isHidden(zoom)) return false;
-+	if (layer.metadata?.["layer-group"]) return true;
++	return !layer.isHidden(zoom) && (!!layer.metadata?.["layer-group"] || hasLayerEffect(layer));
++}
++function hasLayerEffect(layer) {
 +	const paint = layer.type === "fill" || layer.type === "line" || layer.type === "symbol" ? layer.paint : null;
 +	if (!paint) return false;
 +	const has = (name) => name in paint._values;
 +	const value = (name, none) => has(`${layer.type}-${name}`) ? paint.get(`${layer.type}-${name}`) : none;
 +	return value("layer-opacity", 1) < 1 || value("layer-blend", "normal") !== "normal" || value("layer-blur", 0) > 0 || value("shadow-opacity", 0) > 0;
 +}
-+function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer, blend, blur, blurMode) {
- 	const context = painter.context;
- 	const gl = context.gl;
++function drawLayerOpacity(painter, opacity, target, layer, blend, blur, blurMode) {
 +	const colorMode = !painter._showOverdrawInspector && !painter.layerGroup && ColorMode.layerBlend[blend] || painter.colorModeForRenderPass();
-+	if (blur > 0) {
-+		drawLayerBlur(painter, opacity, blur, prepareDrawLayerOpacityResult, layer, colorMode, blurMode);
-+		return;
++	if (blur > 0) drawLayerBlur(painter, opacity, blur, target, layer, colorMode, blurMode);
++	else {
++		painter.scratchImages.resolve(target.image);
++		compositeImage(painter, target.image, opacity, target, layer, colorMode);
 +	}
-+	resolveLayerOpacity(painter);
- 	context.bindFramebuffer.set(prepareDrawLayerOpacityResult.compositeTarget);
- 	context.viewport.set(prepareDrawLayerOpacityResult.compositeViewport);
- 	context.activeTexture.set(gl.TEXTURE0);
- 	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
--	painter.useProgram("layerOpacity").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, painter.colorModeForRenderPass(), CullFaceMode.disabled, layerOpacityUniformValues(opacity, 0), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
-+	painter.useProgram("layerOpacity").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, colorMode, CullFaceMode.disabled, layerOpacityUniformValues(opacity, 0), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
- 	painter.currentStencilSource = void 0;
++	finishLayerOpacity(painter, target);
  }
  //#endregion
-@@ -16642,12 +16898,17 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
+ //#region src/webgl/draw/draw_line.ts
+@@ -16642,12 +16952,18 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
  	const opacity = layer.paint.get("line-opacity");
  	const width = layer.paint.get("line-width");
  	const layerOpacity = layer.paint.get("line-layer-opacity");
@@ -420,17 +582,19 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  	if (opacity.constantOr(1) === 0 || width.constantOr(1) === 0 || layerOpacity === 0) return;
  	const useTerrain = !!painter.style.map.terrain;
 -	if (layerOpacity < 1) {
+-		const results = prepareDrawLayerOpacity(painter, layer, coords, useTerrain);
 +	if (layerOpacity < 1 || layerBlend !== "normal" || layerBlur > 0) {
 +		// [strassenraumkarte patch] The offscreen pass costs full-screen draws — skip it when no visible tile has features for this layer.
 +		if (!coords.some((coord) => tileManager.getTile(coord).getBucket(layer))) return;
- 		const results = prepareDrawLayerOpacity(painter, layer, coords, useTerrain);
++		const results = prepareDrawLayerOpacity(painter, layer, coords, useTerrain, { blur: layerBlur, fine: layerBlurMode !== "normal" });
++		if (!results) return;
  		drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain);
 -		drawLayerOpacity(painter, layerOpacity, results, layer);
 +		drawLayerOpacity(painter, layerOpacity, results, layer, layerBlend, layerBlur, layerBlurMode);
  		return;
  	}
  	drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain);
-@@ -16755,16 +17016,23 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
+@@ -16755,16 +17071,29 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
  	const color = layer.paint.get("fill-color");
  	const opacity = layer.paint.get("fill-opacity");
  	const layerOpacity = layer.paint.get("fill-layer-opacity");
@@ -442,12 +606,19 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
 -	if (layerOpacity < 1) {
 +	if (layerOpacity < 1 || layerBlend !== "normal" || layerBlur > 0 || shadowOpacity > 0) {
  		if (painter.renderPass !== "translucent") return;
+-		const results = prepareDrawLayerOpacity(painter, layer, coords, !!painter.style.map.terrain);
 +		// [strassenraumkarte patch] The offscreen pass costs full-screen draws — skip it when no visible tile has features for this layer.
 +		if (!coords.some((coord) => tileManager.getTile(coord).getBucket(layer))) return;
- 		const results = prepareDrawLayerOpacity(painter, layer, coords, !!painter.style.map.terrain);
++		const terrain = !!painter.style.map.terrain;
++		if (shadowOpacity > 0) drawLayerShadow(painter, layer, coords, renderOptions, terrain);
++		if (layerOpacity === 1 && layerBlend === "normal" && !(layerBlur > 0)) {
++			drawFillAndOutline(painter, tileManager, layer, coords, renderOptions);
++			return;
++		}
++		const results = prepareDrawLayerOpacity(painter, layer, coords, terrain, { blur: layerBlur, fine: layerBlurMode !== "normal" });
++		if (!results) return;
  		drawFillAndOutline(painter, tileManager, layer, coords, renderOptions);
 -		drawLayerOpacity(painter, layerOpacity, results, layer);
-+		if (shadowOpacity > 0) drawLayerShadow(painter, results, layer, layer.paint.get("fill-shadow-color"), shadowOpacity, layer.paint.get("fill-shadow-blur"), layer.paint.get("fill-shadow-translate"));
 +		drawLayerOpacity(painter, layerOpacity, results, layer, layerBlend, layerBlur, layerBlurMode);
  		return;
  	}
@@ -457,7 +628,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  	if (fillEligibleForOpaque && painter.renderPass === "opaque") {
  		const { isRenderingToTexture } = renderOptions;
  		const colorMode = painter.colorModeForRenderPass();
-@@ -16835,12 +17103,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
+@@ -16835,12 +17164,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
  		if (!isOutline) {
  			indexBuffer = bucket.indexBuffer;
  			segments = bucket.segments;
@@ -466,22 +637,24 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  		} else {
  			indexBuffer = bucket.indexBuffer2;
  			segments = bucket.segments2;
- 			const drawingBufferSize = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+-			const drawingBufferSize = [gl.drawingBufferWidth, gl.drawingBufferHeight];
 -			uniformValues = programName === "fillOutlinePattern" && image ? fillOutlinePatternUniformValues(painter, crossfade, tile, drawingBufferSize, translateForUniforms) : fillOutlineUniformValues(drawingBufferSize, translateForUniforms);
++			const drawingBufferSize = painter.context.viewport.get();
 +			uniformValues = programName === "fillOutlinePattern" && image ? fillOutlinePatternUniformValues(painter, crossfade, tile, drawingBufferSize, translateForUniforms, layer) : fillOutlineUniformValues(drawingBufferSize, translateForUniforms);
  		}
  		const stencil = painter.stencilModeForClipping(coord);
  		program.draw(painter.context, drawMode, depthMode, stencil, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, indexBuffer, segments, layer.paint, painter.transform.zoom, programConfiguration);
-@@ -17624,6 +17892,8 @@ var Painter = class Painter {
+@@ -17624,7 +17953,8 @@ var Painter = class Painter {
  		this.drawFunctions = webglDrawFunctions;
  		this.context = new Context(gl);
  		this.transform = transform;
-+		this.layerGroupFbo = null;
+-		this.layerOpacityFbo = null;
++		this.scratchImages = new ScratchImages(this);
 +		this.layerGroup = null;
- 		this.layerOpacityFbo = null;
  		this._tileTextures = {};
  		this._rttObjectRecyclePool = [];
-@@ -17924,7 +18194,7 @@ var Painter = class Painter {
+ 		this._rttSharedFbo = null;
+@@ -17924,7 +18254,7 @@ var Painter = class Painter {
  		this.opaquePassCutoff = Infinity;
  		for (let i = 0; i < layerIds.length; i++) {
  			const layerId = layerIds[i];
@@ -490,7 +663,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  				this.opaquePassCutoff = i;
  				break;
  			}
-@@ -17982,9 +18252,11 @@ var Painter = class Painter {
+@@ -17982,9 +18312,11 @@ var Painter = class Painter {
  				if (renderOptions.isRenderingGlobe && !this.style.map.terrain) this._renderTilesDepthBuffer();
  			}
  			const coords = (layer.type === "symbol" ? coordsDescendingSymbol : coordsDescending)[layer.source];
@@ -502,7 +675,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
  		if (renderOptions.isRenderingGlobe) this.drawFunctions.atmosphere(this, this.style.sky, this.style.light);
  		if (this.options.showTileBoundaries) {
  			const selectedSource = selectDebugSource(this.style, this.transform.zoom);
-@@ -18019,6 +18291,30 @@ var Painter = class Painter {
+@@ -18019,6 +18351,27 @@ var Painter = class Painter {
  		this.terrainFacilitator.coordsDirty = false;
  		this.drawFunctions.terrainCoords(this, this.style.map.terrain);
  	}
@@ -512,43 +685,37 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..dba58ec0ca5768040c5f61e856feb3bb
 +		const open = this.layerGroup;
 +		if (open && open.id !== next?.id) {
 +			this.layerGroup = null;
-+			this.withLayerGroupFbo(() => drawLayerOpacity(this, open.opacity ?? 1, open.target, open.layer, open.blend ?? "normal", (open.blur ?? 0) * Math.pow(2, this.transform.zoom - 20), "normal"));
++			drawLayerOpacity(this, open.opacity ?? 1, open.target, open.layer, open.blend ?? "normal", open.radius, "normal");
 +		}
 +		if (!next || this.layerGroup || layer.isHidden(this.transform.zoom)) return;
 +		const tileManager = tileManagers[layer.source];
 +		if (!coords?.some((coord) => tileManager.getTile(coord).getBucket(layer))) return;
-+		const target = this.withLayerGroupFbo(() => prepareDrawLayerOpacity(this, layer, coords, false));
-+		this.layerGroup = { ...next, layer, target };
-+	}
-+	withLayerGroupFbo(draw) {
-+		const own = this.layerOpacityFbo;
-+		this.layerOpacityFbo = this.layerGroupFbo;
-+		try {
-+			return draw();
-+		} finally {
-+			this.layerGroupFbo = this.layerOpacityFbo;
-+			this.layerOpacityFbo = own;
++		const layers = [];
++		for (let i = this.currentLayer; i < this.style._order.length; i++) {
++			const member = this.style._layers[this.style._order[i]];
++			if (member.metadata?.["layer-group"]?.id !== next.id) break;
++			if (!member.isHidden(this.transform.zoom)) layers.push(member);
 +		}
++		const radius = (next.blur ?? 0) * Math.pow(2, this.transform.zoom - 20);
++		const target = prepareDrawLayerOpacity(this, layer, coords, false, { layers, blur: radius });
++		this.layerGroup = target ? { ...next, radius, layer, target } : null;
 +	}
  	renderLayer(painter, tileManager, layer, coords, renderOptions) {
  		if (layer.isHidden(this.transform.zoom)) return;
  		if (layer.type !== "background" && layer.type !== "custom" && !(coords || []).length) return;
-@@ -18188,7 +18484,13 @@ var Painter = class Painter {
+@@ -18187,8 +18540,8 @@ var Painter = class Painter {
+ 			gl.deleteFramebuffer(this._rttSharedFbo.fbo.framebuffer);
  			this._rttSharedFbo = null;
  		}
- 		this.layerOpacityFbo?.destroy();
-+		this.layerGroupFbo?.destroy();
-+		this.layerGroupFbo = null;
-+		this.layerGroupFbo = null;
+-		this.layerOpacityFbo?.destroy();
+-		this.layerOpacityFbo = null;
++		this.scratchImages.destroy();
 +		this.layerGroup = null;
- 		this.layerOpacityFbo = null;
-+		this.layerBlurFbo?.destroy();
-+		this.layerBlurFbo = null;
  		if (this.tileExtentBuffer) this.tileExtentBuffer.destroy();
  		if (this.debugBuffer) this.debugBuffer.destroy();
  		if (this.rasterBoundsBuffer) this.rasterBoundsBuffer.destroy();
 diff --git a/dist/maplibre-gl-shared-dev.mjs b/dist/maplibre-gl-shared-dev.mjs
-index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b049feec7 100644
+index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475f22cfdb5 100644
 --- a/dist/maplibre-gl-shared-dev.mjs
 +++ b/dist/maplibre-gl-shared-dev.mjs
 @@ -4564,6 +4564,129 @@ const latest = {
@@ -749,7 +916,29 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b
  		"icon-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -18682,6 +18859,18 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
+@@ -18579,6 +18756,7 @@ function fillSegmentsLines(segmentsLines, vertexArray, lineIndexArray, flattened
+ const EARCUT_MAX_RINGS$1 = 500;
+ var FillBucket = class {
+ 	constructor(options) {
++		this.bounds = [Infinity, Infinity, -Infinity, -Infinity];
+ 		this.zoom = options.zoom;
+ 		this.overscaling = options.overscaling;
+ 		this.layers = options.layers;
+@@ -18659,6 +18837,13 @@ var FillBucket = class {
+ 		this.segments2.destroy();
+ 	}
+ 	addFeature(feature, geometry, index, canonical, imagePositions, subdivisionGranularity) {
++		// [strassenraumkarte patch] extent of the geometry, see ScratchImages
++		for (const ring of geometry) for (const p of ring) {
++			this.bounds[0] = Math.min(this.bounds[0], p.x);
++			this.bounds[1] = Math.min(this.bounds[1], p.y);
++			this.bounds[2] = Math.max(this.bounds[2], p.x);
++			this.bounds[3] = Math.max(this.bounds[3], p.y);
++		}
+ 		for (const polygon of classifyRings$1(geometry, EARCUT_MAX_RINGS$1)) {
+ 			const subdivided = subdividePolygon(polygon, canonical, subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z));
+ 			const vertexArray = this.layoutVertexArray;
+@@ -18682,6 +18867,18 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
  	"fill-antialias": new DataConstantProperty(latest["paint_fill"]["fill-antialias"], "fill-antialias"),
  	"fill-opacity": new DataDrivenProperty(latest["paint_fill"]["fill-opacity"], "fill-opacity"),
  	"fill-layer-opacity": new DataConstantProperty(latest["paint_fill"]["fill-layer-opacity"], "fill-layer-opacity"),
@@ -768,7 +957,29 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b
  	"fill-color": new DataDrivenProperty(latest["paint_fill"]["fill-color"], "fill-color"),
  	"fill-outline-color": new DataDrivenProperty(latest["paint_fill"]["fill-outline-color"], "fill-outline-color"),
  	"fill-translate": new DataConstantProperty(latest["paint_fill"]["fill-translate"], "fill-translate"),
-@@ -21613,6 +21802,10 @@ let paint$2;
+@@ -21284,6 +21481,7 @@ const MAX_LINE_DISTANCE = Math.pow(2, LINE_DISTANCE_BUFFER_BITS - 1) / LINE_DIST
+ */
+ var LineBucket = class {
+ 	constructor(options) {
++		this.bounds = [Infinity, Infinity, -Infinity, -Infinity];
+ 		this.zoom = options.zoom;
+ 		this.overscaling = options.overscaling;
+ 		this.layers = options.layers;
+@@ -21378,6 +21576,13 @@ var LineBucket = class {
+ 		};
+ 	}
+ 	addFeature(feature, geometry, index, canonical, imagePositions, dashPositions, subdivisionGranularity) {
++		// [strassenraumkarte patch] extent of the geometry, see ScratchImages
++		for (const ring of geometry) for (const p of ring) {
++			this.bounds[0] = Math.min(this.bounds[0], p.x);
++			this.bounds[1] = Math.min(this.bounds[1], p.y);
++			this.bounds[2] = Math.max(this.bounds[2], p.x);
++			this.bounds[3] = Math.max(this.bounds[3], p.y);
++		}
+ 		const layout = this.layers[0].layout;
+ 		const join = layout.get("line-join").evaluate(feature, {});
+ 		const cap = layout.get("line-cap").evaluate(feature, {});
+@@ -21613,6 +21818,10 @@ let paint$2;
  const getPaint$2 = () => paint$2 = paint$2 || new Properties({
  	"line-opacity": new DataDrivenProperty(latest["paint_line"]["line-opacity"], "line-opacity"),
  	"line-layer-opacity": new DataConstantProperty(latest["paint_line"]["line-layer-opacity"], "line-layer-opacity"),
@@ -779,7 +990,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b
  	"line-color": new DataDrivenProperty(latest["paint_line"]["line-color"], "line-color"),
  	"line-translate": new DataConstantProperty(latest["paint_line"]["line-translate"], "line-translate"),
  	"line-translate-anchor": new DataConstantProperty(latest["paint_line"]["line-translate-anchor"], "line-translate-anchor"),
-@@ -24484,6 +24677,7 @@ const getLayout = () => layout = layout || new Properties({
+@@ -24484,6 +24693,7 @@ const getLayout = () => layout = layout || new Properties({
  });
  let paint$1;
  const getPaint$1 = () => paint$1 = paint$1 || new Properties({
@@ -787,7 +998,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b
  	"icon-opacity": new DataDrivenProperty(latest["paint_symbol"]["icon-opacity"], "icon-opacity"),
  	"icon-color": new DataDrivenProperty(latest["paint_symbol"]["icon-color"], "icon-color"),
  	"icon-halo-color": new DataDrivenProperty(latest["paint_symbol"]["icon-halo-color"], "icon-halo-color"),
-@@ -30473,6 +30667,7 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
+@@ -30473,6 +30683,7 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
  		fixedContentWidth = contentWidth - stretchContentWidth;
  		fixedContentHeight = contentHeight - stretchContentHeight;
  	}
@@ -795,7 +1006,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..3e48e3a5f5829a3ac311e34ef23cb71b
  	const iconLeft = icon.x1;
  	const iconTop = icon.y1;
  	const iconWidth = icon.x2 - iconLeft;
-@@ -30525,8 +30720,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
+@@ -30525,8 +30736,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
  			sectionIndex: 0,
  			pixelOffsetTL,
  			pixelOffsetBR,

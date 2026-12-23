@@ -62,7 +62,7 @@ When bumping `maplibre-gl`, the patch has to be re-applied by hand against the n
 - **QGIS scale → MapLibre zoom is `log2(591657528 / scale) − 1`.** QGIS tiles are 256 px,
   MapLibre zooms count 512 px tiles. Use `scaleToZoom()` from `src/style/metres.ts`; without the
   −1 every scale-gated layer shows up one zoom level late.
-- **`*-layer-*` properties cost a full-screen pass per layer.** Merge features into one layer
+- **`*-layer-*` properties cost an extra image per layer, up to the size of the screen.** Merge features into one layer
   with `case` expressions instead of one layer per class.
 
 ## Patches
@@ -81,6 +81,7 @@ by hand.
 | `metadata: {"layer-group": {id, opacity, blend, blur}}` | Consecutive layers with the same `id` become one image. A car hides its own shadow first, then both turn transparent | `apply-layer-group.py`, `apply-group-blur.py` |
 | – | Order: nothing opaque is drawn ahead of these images, else they would cover areas above them | `apply-composite-order.py` |
 | – | Multisampled images, so area edges are exact without the extra outline | `apply-msaa-and-qgis-blur.py` |
+| – | Speed: these images are only as large as their content. Blurred ones, and all while the map moves, have one pixel per CSS px on Retina displays | `apply-scratch-images.py` |
 
 ### Shadow, glow, blur
 
