@@ -64,6 +64,7 @@ tiles. Do not set `source.maxzoom` to 20: MapLibre would request tiles that do n
 | `layers.ts` | Label tables, zoom range |
 | `scripts/export.ts`, `build-tiles.ts`, `build-sprite.ts` | The three steps of `pipeline` |
 | `scripts/isolate.ts` | One QGIS layer next to its MapLibre counterpart |
+| `scripts/measure-movement.ts` | Frames per second while the map moves, time of a full frame (needs dev) |
 | `patches/` | MapLibre patches, applied by `bun install` ([docs](../docs/maplibre-patches.md)) |
 | `locations.ts`, `src/compare/` | Compare viewpoints and page |
 
