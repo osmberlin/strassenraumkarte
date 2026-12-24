@@ -1,5 +1,5 @@
 diff --git a/dist/maplibre-gl-dev.mjs b/dist/maplibre-gl-dev.mjs
-index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c201667218f7a3 100644
+index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..d6573f31e83d8c8df37345a957ef4b9232c346a1 100644
 --- a/dist/maplibre-gl-dev.mjs
 +++ b/dist/maplibre-gl-dev.mjs
 @@ -7559,7 +7559,7 @@ var Placement = class {
@@ -11,7 +11,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  			}
  			seenCrossTileIDs[crossTileID] = true;
  			const hasText = numHorizontalGlyphVertices > 0 || numVerticalGlyphVertices > 0;
-@@ -8281,23 +8281,24 @@ const shaders = {
+@@ -8281,23 +8281,25 @@ const shaders = {
  	debug: prepare("uniform highp vec4 u_color;uniform sampler2D u_overlay;in vec2 v_uv;void main() {vec4 overlay_color=texture(u_overlay,v_uv);fragColor=mix(u_color,overlay_color,overlay_color.a);}", "layout(location=0) in vec2 a_pos;out vec2 v_uv;uniform float u_overlay_scale;void main() {v_uv=a_pos/8192.0;gl_Position=projectTileWithElevation(a_pos*u_overlay_scale,get_elevation(a_pos));}"),
  	depth: prepare(clipping_mask_fragment_glsl_g_default, "layout(location=0) in vec2 a_pos;void main() {\n#ifdef GLOBE\ngl_Position=projectTileFor3D(a_pos,0.0);\n#else\ngl_Position=u_projection_matrix*vec4(a_pos,0.0,1.0);\n#endif\n}"),
  	fill: prepare("#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nfragColor=color*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);}"),
@@ -30,7 +30,8 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
 -	linePattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform lowp float u_device_pixel_ratio;uniform vec2 u_texsize;uniform float u_fade;uniform mediump vec3 u_scale;uniform sampler2D u_image;in vec2 v_normal;flat in vec2 v_width2;in float v_linesofar;in float v_gamma_scale;flat in float v_width;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;vec2 pattern_size_a=vec2(display_size_a.x*fromScale/tileZoomRatio,display_size_a.y);vec2 pattern_size_b=vec2(display_size_b.x*toScale/tileZoomRatio,display_size_b.y);float aspect_a=display_size_a.y/v_width;float aspect_b=display_size_b.y/v_width;float dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);float x_a=mod(v_linesofar/pattern_size_a.x*aspect_a,1.0);float x_b=mod(v_linesofar/pattern_size_b.x*aspect_b,1.0);float y=0.5*v_normal.y+0.5;vec2 texel_size=1.0/u_texsize;vec2 pos_a=mix(pattern_tl_a*texel_size-texel_size,pattern_br_a*texel_size+texel_size,vec2(x_a,y));vec2 pos_b=mix(pattern_tl_b*texel_size-texel_size,pattern_br_b*texel_size+texel_size,vec2(x_b,y));vec4 color=mix(texture(u_image,pos_a),texture(u_image,pos_b),u_fade);fragColor=color*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform vec2 u_units_to_pixels;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;out vec2 v_normal;flat out vec2 v_width2;out float v_linesofar;out float v_gamma_scale;flat out float v_width;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=1.0/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;float a_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*LINE_DISTANCE_SCALE;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_linesofar=a_linesofar;v_width2=vec2(outset,inset);v_width=floorwidth;}"),
 -	lineSDF: prepare("uniform lowp float u_device_pixel_ratio;uniform lowp float u_lineatlas_width;uniform sampler2D u_image;uniform float u_mix;in vec2 v_normal;flat in vec2 v_width2;in vec2 v_tex_a;in vec2 v_tex_b;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);float sdfdist_a=texture(u_image,v_tex_a).a;float sdfdist_b=texture(u_image,v_tex_b).a;float sdfdist=mix(sdfdist_a,sdfdist_b,u_mix);float sdfgamma=(u_lineatlas_width/256.0/u_device_pixel_ratio)/min(dasharray_from.w,dasharray_to.w);alpha*=smoothstep(0.5-sdfgamma/floorwidth,0.5+sdfgamma/floorwidth,sdfdist);fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;uniform vec2 u_units_to_pixels;uniform float u_tileratio;uniform float u_crossfade_from;uniform float u_crossfade_to;uniform float u_lineatlas_height;out vec2 v_normal;flat out vec2 v_width2;out vec2 v_tex_a;out vec2 v_tex_b;out float v_gamma_scale;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=1.0/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;float a_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*LINE_DISTANCE_SCALE;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nfloat u_patternscale_a_x=u_tileratio/dasharray_from.w/u_crossfade_from;float u_patternscale_a_y=-dasharray_from.z/2.0/u_lineatlas_height;float u_patternscale_b_x=u_tileratio/dasharray_to.w/u_crossfade_to;float u_patternscale_b_y=-dasharray_to.z/2.0/u_lineatlas_height;v_tex_a=vec2(a_linesofar*u_patternscale_a_x/floorwidth,normal.y*u_patternscale_a_y+(float(dasharray_from.y)+0.5)/u_lineatlas_height);v_tex_b=vec2(a_linesofar*u_patternscale_b_x/floorwidth,normal.y*u_patternscale_b_y+(float(dasharray_to.y)+0.5)/u_lineatlas_height);v_width2=vec2(outset,inset);}"),
 -	lineGradientSDF: prepare("uniform lowp float u_device_pixel_ratio;uniform sampler2D u_image;uniform sampler2D u_image_dash;uniform float u_mix;uniform lowp float u_lineatlas_width;in vec2 v_normal;flat in vec2 v_width2;in vec2 v_tex_a;in vec2 v_tex_b;in float v_gamma_scale;in highp vec2 v_uv;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);vec4 color=texture(u_image,v_uv);float sdfdist_a=texture(u_image_dash,v_tex_a).a;float sdfdist_b=texture(u_image_dash,v_tex_b).a;float sdfdist=mix(sdfdist_a,sdfdist_b,u_mix);float sdfgamma=(u_lineatlas_width/256.0)/min(dasharray_from.w,dasharray_to.w);float dash_alpha=smoothstep(0.5-sdfgamma/floorwidth,0.5+sdfgamma/floorwidth,sdfdist);fragColor=color*(alpha*dash_alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;layout(location=2) in float a_uv_x;layout(location=3) in float a_split_index;uniform vec2 u_translation;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;uniform vec2 u_units_to_pixels;uniform float u_image_height;uniform float u_tileratio;uniform float u_crossfade_from;uniform float u_crossfade_to;uniform float u_lineatlas_height;out vec2 v_normal;flat out vec2 v_width2;out float v_gamma_scale;out highp vec2 v_uv;out vec2 v_tex_a;out vec2 v_tex_b;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=1.0/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;float a_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*LINE_DISTANCE_SCALE;float texel_height=1.0/u_image_height;float half_texel_height=0.5*texel_height;v_uv=vec2(a_uv_x,a_split_index*texel_height-half_texel_height);vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nfloat u_patternscale_a_x=u_tileratio/dasharray_from.w/u_crossfade_from;float u_patternscale_a_y=-dasharray_from.z/2.0/u_lineatlas_height;float u_patternscale_b_x=u_tileratio/dasharray_to.w/u_crossfade_to;float u_patternscale_b_y=-dasharray_to.z/2.0/u_lineatlas_height;v_tex_a=vec2(a_linesofar*u_patternscale_a_x/floorwidth,normal.y*u_patternscale_a_y+(float(dasharray_from.y)+0.5)/u_lineatlas_height);v_tex_b=vec2(a_linesofar*u_patternscale_b_x/floorwidth,normal.y*u_patternscale_b_y+(float(dasharray_to.y)+0.5)/u_lineatlas_height);v_width2=vec2(outset,inset);}"),
-+	line: prepare("uniform lowp float u_device_pixel_ratio;uniform lowp float u_cross_fade;flat in vec2 v_width2;in vec2 v_normal;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}if (u_cross_fade != 0.0) {alpha*=clamp(0.5+0.5*u_cross_fade*v_normal.y,0.0,1.0);}fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform mediump float u_ratio;uniform vec2 u_units_to_pixels;uniform lowp float u_device_pixel_ratio;out vec2 v_normal;flat out vec2 v_width2;out float v_gamma_scale;out highp float v_linesofar;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;v_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*2.0;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_width2=vec2(outset,inset);}"),
++	line: prepare("uniform lowp float u_device_pixel_ratio;flat in vec2 v_width2;in vec2 v_normal;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform mediump float u_ratio;uniform vec2 u_units_to_pixels;uniform lowp float u_device_pixel_ratio;out vec2 v_normal;flat out vec2 v_width2;out float v_gamma_scale;out highp float v_linesofar;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;v_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*2.0;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_width2=vec2(outset,inset);}"),
++	lineCrossFade: prepare("uniform lowp float u_device_pixel_ratio;uniform lowp float u_cross_fade;flat in vec2 v_width2;in vec2 v_normal;in highp vec2 v_from_line;flat in highp float v_line_offset;flat in float v_sector;uniform highp float u_fade_depth;uniform highp float u_fade_pass;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nhighp float from_line=v_sector==0.0 && v_normal.x==0.0 ? abs(v_normal.y*v_width2.s+v_line_offset) : length(v_from_line);vec2 cross_n=v_sector==0.0 ? v_normal : vec2(0.0,(v_sector*from_line-v_line_offset)/v_width2.s);float dist=length(cross_n)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(cross_n.x)<0.001 ? cross_n.y : length(cross_n))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}alpha*=clamp(0.5+0.5*u_cross_fade*cross_n.y,0.0,1.0);if (alpha<=0.0) {discard;}gl_FragDepth=u_fade_depth+(2.0*min(floor(from_line*4.0),380.0)+u_fade_pass)/16777216.0;fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform mediump float u_ratio;uniform vec2 u_units_to_pixels;uniform lowp float u_device_pixel_ratio;out vec2 v_normal;out highp vec2 v_from_line;flat out highp float v_line_offset;flat out float v_sector;flat out vec2 v_width2;out float v_gamma_scale;out highp float v_linesofar;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;v_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*2.0;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_width2=vec2(outset,inset);v_from_line=(outset+offset*normal.y)*a_extrude*scale;v_line_offset=offset;v_sector=normal.x>0.5 && a_direction==0.0 ? normal.y : 0.0;}"),
 +	lineGradient: prepare("uniform lowp float u_device_pixel_ratio;uniform sampler2D u_image;flat in vec2 v_width2;in vec2 v_normal;in float v_gamma_scale;in highp vec2 v_uv;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}vec4 color=texture(u_image,v_uv);fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;layout(location=2) in float a_uv_x;layout(location=3) in float a_split_index;uniform vec2 u_translation;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;uniform vec2 u_units_to_pixels;uniform float u_image_height;out vec2 v_normal;flat out vec2 v_width2;out float v_gamma_scale;out highp vec2 v_uv;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;highp float texel_height=1.0/u_image_height;highp float half_texel_height=0.5*texel_height;v_uv=vec2(a_uv_x,a_split_index*texel_height-half_texel_height);vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_width2=vec2(outset,inset);}"),
 +	linePattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform lowp float u_device_pixel_ratio;uniform vec2 u_texsize;uniform float u_fade;uniform mediump vec3 u_scale;uniform sampler2D u_image;in vec2 v_normal;flat in vec2 v_width2;in float v_linesofar;in float v_gamma_scale;flat in float v_width;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nvec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;vec2 pattern_size_a=vec2(display_size_a.x*fromScale/tileZoomRatio,display_size_a.y);vec2 pattern_size_b=vec2(display_size_b.x*toScale/tileZoomRatio,display_size_b.y);float aspect_a=display_size_a.y/v_width;float aspect_b=display_size_b.y/v_width;float dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}float x_a=mod(v_linesofar/pattern_size_a.x*aspect_a,1.0);float x_b=mod(v_linesofar/pattern_size_b.x*aspect_b,1.0);float y=0.5*v_normal.y+0.5;vec2 texel_size=1.0/u_texsize;vec2 pos_a=mix(pattern_tl_a*texel_size-texel_size,pattern_br_a*texel_size+texel_size,vec2(x_a,y));vec2 pos_b=mix(pattern_tl_b*texel_size-texel_size,pattern_br_b*texel_size+texel_size,vec2(x_b,y));vec4 color=mix(texture(u_image,pos_a),texture(u_image,pos_b),u_fade);fragColor=color*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform vec2 u_units_to_pixels;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;out vec2 v_normal;flat out vec2 v_width2;out float v_linesofar;out float v_gamma_scale;flat out float v_width;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;float a_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*LINE_DISTANCE_SCALE;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_linesofar=a_linesofar;v_width2=vec2(outset,inset);v_width=floorwidth;}"),
 +	lineSDF: prepare("uniform lowp float u_device_pixel_ratio;uniform lowp float u_lineatlas_width;uniform sampler2D u_image;uniform float u_mix;in vec2 v_normal;flat in vec2 v_width2;in vec2 v_tex_a;in vec2 v_tex_b;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nfloat dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}float sdfdist_a=texture(u_image,v_tex_a).a;float sdfdist_b=texture(u_image,v_tex_b).a;float sdfdist=mix(sdfdist_a,sdfdist_b,u_mix);float sdfgamma=(u_lineatlas_width/256.0/u_device_pixel_ratio)/min(dasharray_from.w,dasharray_to.w);alpha*=smoothstep(0.5-sdfgamma/floorwidth,0.5+sdfgamma/floorwidth,sdfdist);fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in vec2 a_pos_normal;layout(location=1) in vec4 a_data;uniform vec2 u_translation;uniform mediump float u_ratio;uniform lowp float u_device_pixel_ratio;uniform vec2 u_units_to_pixels;uniform float u_tileratio;uniform float u_crossfade_from;uniform float u_crossfade_to;uniform float u_lineatlas_height;out vec2 v_normal;flat out vec2 v_width2;out vec2 v_tex_a;out vec2 v_tex_b;out float v_gamma_scale;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=a_data.xy-128.0;float a_direction=mod(a_data.z,4.0)-1.0;float a_linesofar=(floor(a_data.z/4.0)+a_data.w*64.0)*LINE_DISTANCE_SCALE;vec2 pos=floor(a_pos_normal*0.5);mediump vec2 normal=a_pos_normal-2.0*pos;normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump float u=0.5*a_direction;mediump float t=1.0-abs(u);mediump vec2 offset2=offset*a_extrude*scale*normal.y*mat2(t,-u,u,t);float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nfloat u_patternscale_a_x=u_tileratio/dasharray_from.w/u_crossfade_from;float u_patternscale_a_y=-dasharray_from.z/2.0/u_lineatlas_height;float u_patternscale_b_x=u_tileratio/dasharray_to.w/u_crossfade_to;float u_patternscale_b_y=-dasharray_to.z/2.0/u_lineatlas_height;v_tex_a=vec2(a_linesofar*u_patternscale_a_x/floorwidth,normal.y*u_patternscale_a_y+(float(dasharray_from.y)+0.5)/u_lineatlas_height);v_tex_b=vec2(a_linesofar*u_patternscale_b_x/floorwidth,normal.y*u_patternscale_b_y+(float(dasharray_to.y)+0.5)/u_lineatlas_height);v_width2=vec2(outset,inset);}"),
@@ -47,7 +48,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	terrain: prepare("uniform sampler2D u_texture;uniform vec4 u_fog_color;uniform vec4 u_horizon_color;uniform float u_fog_ground_blend;uniform float u_fog_ground_blend_opacity;uniform float u_horizon_fog_blend;uniform bool u_is_globe_mode;in vec2 v_texture_pos;in float v_fog_depth;const float gamma=2.2;vec4 gammaToLinear(vec4 color) {return pow(color,vec4(gamma));}vec4 linearToGamma(vec4 color) {return pow(color,vec4(1.0/gamma));}void main() {vec4 surface_color=texture(u_texture,vec2(v_texture_pos.x,1.0-v_texture_pos.y));if (!u_is_globe_mode && u_fog_ground_blend_opacity > 0.0 && v_fog_depth > u_fog_ground_blend) {vec4 surface_color_linear=gammaToLinear(surface_color);float blend_color=smoothstep(0.0,1.0,max((v_fog_depth-u_horizon_fog_blend)/(1.0-u_horizon_fog_blend),0.0));vec4 fog_horizon_color_linear=mix(gammaToLinear(u_fog_color),gammaToLinear(u_horizon_color),blend_color);float factor_fog=max(v_fog_depth-u_fog_ground_blend,0.0)/(1.0-u_fog_ground_blend);fragColor=linearToGamma(mix(surface_color_linear,fog_horizon_color_linear,pow(factor_fog,2.0)*u_fog_ground_blend_opacity));} else {fragColor=surface_color;}}", "layout(location=0) in vec3 a_pos3d;uniform mat4 u_fog_matrix;uniform float u_ele_delta;out vec2 v_texture_pos;out float v_fog_depth;void main() {float ele=get_elevation(a_pos3d.xy);float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;v_texture_pos=a_pos3d.xy/8192.0;gl_Position=projectTileFor3D(a_pos3d.xy,ele-ele_delta);vec4 pos=u_fog_matrix*vec4(a_pos3d.xy,ele,1.0);v_fog_depth=pos.z/pos.w*0.5+0.5;}"),
  	terrainDepth: prepare("in float v_depth;const highp vec4 bitSh=vec4(256.*256.*256.,256.*256.,256.,1.);const highp vec4 bitMsk=vec4(0.,vec3(1./256.0));highp vec4 pack(highp float value) {highp vec4 comp=fract(value*bitSh);comp-=comp.xxyz*bitMsk;return comp;}void main() {fragColor=pack(v_depth);}", "layout(location=0) in vec3 a_pos3d;uniform float u_ele_delta;out float v_depth;void main() {float ele=get_elevation(a_pos3d.xy);float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;gl_Position=projectTileFor3D(a_pos3d.xy,ele-ele_delta);v_depth=gl_Position.z/gl_Position.w;}"),
  	terrainCoords: prepare("precision mediump float;uniform sampler2D u_texture;uniform float u_terrain_coords_id;in vec2 v_texture_pos;void main() {vec4 rgba=texture(u_texture,v_texture_pos);fragColor=vec4(rgba.r,rgba.g,rgba.b,u_terrain_coords_id);}", "layout(location=0) in vec3 a_pos3d;uniform float u_ele_delta;out vec2 v_texture_pos;void main() {float ele=get_elevation(a_pos3d.xy);float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;v_texture_pos=a_pos3d.xy/8192.0;gl_Position=projectTileFor3D(a_pos3d.xy,ele-ele_delta);}"),
-@@ -10320,6 +10321,26 @@ ColorMode.alphaBlended = new ColorMode([ONE, ONE_MINUS_SRC_ALPHA], Color.transpa
+@@ -10320,6 +10322,26 @@ ColorMode.alphaBlended = new ColorMode([ONE, ONE_MINUS_SRC_ALPHA], Color.transpa
  	true,
  	true
  ]);
@@ -74,7 +75,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  //#endregion
  //#region src/webgl/cull_face_mode.ts
  const FRONT = 1028;
-@@ -14546,29 +14567,58 @@ const fillPatternUniforms = (context, locations) => ({
+@@ -14546,29 +14568,58 @@ const fillPatternUniforms = (context, locations) => ({
  	"u_pixel_coord_lower": new Uniform2f(context, locations.u_pixel_coord_lower),
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
@@ -137,24 +138,20 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  //#endregion
  //#region src/webgl/program/circle_program.ts
  const circleUniforms = (context, locations) => ({
-@@ -14760,6 +14810,7 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
+@@ -14759,6 +14810,12 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
+ };
  //#endregion
  //#region src/webgl/program/line_program.ts
- const lineUniforms = (context, locations) => ({
++const lineCrossFadeUniforms = (context, locations) => ({
 +	"u_cross_fade": new Uniform1f(context, locations.u_cross_fade),
++	"u_fade_depth": new Uniform1f(context, locations.u_fade_depth),
++	"u_fade_pass": new Uniform1f(context, locations.u_fade_pass),
++	...lineUniforms(context, locations)
++});
+ const lineUniforms = (context, locations) => ({
  	"u_translation": new Uniform2f(context, locations.u_translation),
  	"u_ratio": new Uniform1f(context, locations.u_ratio),
- 	"u_device_pixel_ratio": new Uniform1f(context, locations.u_device_pixel_ratio),
-@@ -14814,6 +14865,8 @@ const lineGradientSDFUniforms = (context, locations) => ({
- const lineUniformValues = (painter, tile, layer, ratioScale) => {
- 	const transform = painter.transform;
- 	return {
-+		// [strassenraumkarte patch] opacity ramp across the line
-+		"u_cross_fade": layer.paint.get("line-cross-fade"),
- 		"u_translation": calculateTranslation(painter, tile, layer),
- 		"u_ratio": ratioScale / pixelsToTileUnits(tile, 1, transform.zoom),
- 		"u_device_pixel_ratio": painter.pixelRatio,
-@@ -14888,6 +14941,37 @@ const layerOpacityUniformValues = (opacity, textureUnit) => ({
+@@ -14888,6 +14945,37 @@ const layerOpacityUniformValues = (opacity, textureUnit) => ({
  	"u_image": textureUnit,
  	"u_opacity": opacity
  });
@@ -192,7 +189,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  //#endregion
  //#region src/webgl/program/raster_program.ts
  const rasterUniforms = (context, locations) => ({
-@@ -14970,7 +15054,8 @@ const symbolIconUniforms = (context, locations) => ({
+@@ -14970,7 +15058,8 @@ const symbolIconUniforms = (context, locations) => ({
  	"u_texture": new Uniform1i(context, locations.u_texture),
  	"u_translation": new Uniform2f(context, locations.u_translation),
  	"u_pitched_scale": new Uniform1f(context, locations.u_pitched_scale),
@@ -202,7 +199,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  });
  const symbolSDFUniforms = (context, locations) => ({
  	"u_is_size_zoom_constant": new Uniform1i(context, locations.u_is_size_zoom_constant),
-@@ -15047,7 +15132,8 @@ const symbolIconUniformValues = (functionType, size, rotateInShader, pitchWithMa
+@@ -15047,7 +15136,8 @@ const symbolIconUniformValues = (functionType, size, rotateInShader, pitchWithMa
  		"u_texture": 0,
  		"u_translation": translation,
  		"u_pitched_scale": pitchedScale,
@@ -212,7 +209,12 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	};
  };
  const symbolSDFUniformValues = (functionType, size, rotateInShader, pitchWithMap, isAlongLine, isVariableAnchor, painter, labelPlaneMatrix, glCoordMatrix, translation, isText, texSize, isHalo, pitchedScale, isOffset) => {
-@@ -15163,6 +15249,7 @@ const programUniforms = {
+@@ -15159,10 +15249,12 @@ const programUniforms = {
+ 	hillshadePrepare: hillshadePrepareUniforms,
+ 	colorRelief: colorReliefUniforms,
+ 	line: lineUniforms,
++	lineCrossFade: lineCrossFadeUniforms,
+ 	lineGradient: lineGradientUniforms,
  	linePattern: linePatternUniforms,
  	lineSDF: lineSDFUniforms,
  	lineGradientSDF: lineGradientSDFUniforms,
@@ -220,7 +222,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	layerOpacity: layerOpacityUniforms,
  	raster: rasterUniforms,
  	symbolIcon: symbolIconUniforms,
-@@ -16044,6 +16131,21 @@ function createQuadTriangles(quadCount) {
+@@ -16044,6 +16136,21 @@ function createQuadTriangles(quadCount) {
  const identityMat4 = identity(/* @__PURE__ */ new Float32Array(16));
  function drawSymbols(painter, tileManager, layer, coords, variableOffsets, renderOptions) {
  	if (painter.renderPass !== "translucent") return;
@@ -242,7 +244,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	const { isRenderingToTexture } = renderOptions;
  	const stencilMode = StencilMode.disabled;
  	const colorMode = painter.colorModeForRenderPass();
-@@ -16518,74 +16620,282 @@ function getColorRampTexture(context, layer) {
+@@ -16518,74 +16625,282 @@ function getColorRampTexture(context, layer) {
  //#endregion
  //#region src/webgl/draw/draw_layer_opacity.ts
  /**
@@ -572,7 +574,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  }
  //#endregion
  //#region src/webgl/draw/draw_line.ts
-@@ -16642,12 +16952,18 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
+@@ -16642,20 +16957,32 @@ function drawLine(painter, tileManager, layer, coords, renderOptions) {
  	const opacity = layer.paint.get("line-opacity");
  	const width = layer.paint.get("line-width");
  	const layerOpacity = layer.paint.get("line-layer-opacity");
@@ -594,7 +596,45 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		return;
  	}
  	drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain);
-@@ -16755,16 +17071,30 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
+ }
+-function drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain) {
++function drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain, fadePass) {
++	// [strassenraumkarte patch] A fading line: first the distances, then the colour of the nearest piece.
++	const crossFade = layer.hasCrossFade();
++	if (crossFade && fadePass === undefined) {
++		for (const pass of [1, 0]) drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTerrain, pass);
++		return;
++	}
+ 	const { isRenderingToTexture } = renderOptions;
+-	const depthMode = painter.getDepthModeForSublayer(0, DepthMode.ReadOnly);
+-	const colorMode = painter.colorModeForRenderPass();
++	const depthMode = crossFade ? new DepthMode(painter.context.gl.LESS, DepthMode.ReadWrite, [0, 1]) : painter.getDepthModeForSublayer(0, DepthMode.ReadOnly);
++	const colorMode = fadePass ? ColorMode.disabled : painter.colorModeForRenderPass();
+ 	const dasharrayProperty = layer.paint.get("line-dasharray");
+ 	const dasharray = dasharrayProperty.constantOr(1);
+ 	const patternProperty = layer.paint.get("line-pattern");
+@@ -16667,7 +16994,7 @@ function drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTe
+ 	else if (dasharray && gradient) programId = "lineGradientSDF";
+ 	else if (dasharray) programId = "lineSDF";
+ 	else if (gradient) programId = "lineGradient";
+-	else programId = "line";
++	else programId = crossFade ? "lineCrossFade" : "line";
+ 	const context = painter.context;
+ 	const gl = context.gl;
+ 	const transform = painter.transform;
+@@ -16715,6 +17042,11 @@ function drawLineTiles(painter, tileManager, layer, coords, renderOptions, useTe
+ 			uniformValues = lineGradientUniformValues(painter, tile, layer, pixelRatio, bucket.lineClipsArray.length);
+ 			bindGradientTextures(painter, tileManager, context, gl, layer, bucket, coord);
+ 		} else uniformValues = lineUniformValues(painter, tile, layer, pixelRatio);
++		if (crossFade) Object.assign(uniformValues, {
++			"u_cross_fade": layer.paint.get("line-cross-fade"),
++			"u_fade_depth": 1 - ((1 + painter.currentLayer) * painter.numSublayers + 3) * painter.depthEpsilon,
++			"u_fade_pass": fadePass
++		});
+ 		const stencil = painter.stencilModeForClipping(coord);
+ 		program.draw(context, gl.TRIANGLES, depthMode, stencil, colorMode, CullFaceMode.disabled, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, bucket.indexBuffer, bucket.segments, layer.paint, painter.transform.zoom, programConfiguration, bucket.layoutVertexBuffer2);
+ 		firstTile = false;
+@@ -16755,16 +17087,30 @@ function drawFill(painter, tileManager, layer, coords, renderOptions) {
  	const color = layer.paint.get("fill-color");
  	const opacity = layer.paint.get("fill-opacity");
  	const layerOpacity = layer.paint.get("fill-layer-opacity");
@@ -629,7 +669,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	if (fillEligibleForOpaque && painter.renderPass === "opaque") {
  		const { isRenderingToTexture } = renderOptions;
  		const colorMode = painter.colorModeForRenderPass();
-@@ -16835,12 +17165,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
+@@ -16835,12 +17181,12 @@ function drawFillTiles(painter, tileManager, layer, coords, depthMode, colorMode
  		if (!isOutline) {
  			indexBuffer = bucket.indexBuffer;
  			segments = bucket.segments;
@@ -645,7 +685,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		}
  		const stencil = painter.stencilModeForClipping(coord);
  		program.draw(painter.context, drawMode, depthMode, stencil, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, indexBuffer, segments, layer.paint, painter.transform.zoom, programConfiguration);
-@@ -17619,12 +17949,264 @@ const webglDrawFunctions = {
+@@ -17619,12 +17965,264 @@ const webglDrawFunctions = {
  * @internal
  * Initialize a new painter object.
  */
@@ -911,7 +951,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		this._tileTextures = {};
  		this._rttObjectRecyclePool = [];
  		this._rttSharedFbo = null;
-@@ -17714,8 +18296,8 @@ var Painter = class Painter {
+@@ -17714,8 +18312,8 @@ var Painter = class Painter {
  		const matrix = create$1();
  		ortho(matrix, 0, this.width, this.height, 0, 0, 1);
  		scale(matrix, matrix, [
@@ -922,7 +962,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  			0
  		]);
  		const projectionData = {
-@@ -17898,6 +18480,7 @@ var Painter = class Painter {
+@@ -17898,6 +18496,7 @@ var Painter = class Painter {
  		return this.currentLayer < this.opaquePassCutoff;
  	}
  	render(style, options) {
@@ -930,7 +970,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		this.style = style;
  		this.options = options;
  		this.lineAtlas = style.lineAtlas;
-@@ -17924,7 +18507,7 @@ var Painter = class Painter {
+@@ -17924,7 +18523,7 @@ var Painter = class Painter {
  		this.opaquePassCutoff = Infinity;
  		for (let i = 0; i < layerIds.length; i++) {
  			const layerId = layerIds[i];
@@ -939,7 +979,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  				this.opaquePassCutoff = i;
  				break;
  			}
-@@ -17982,15 +18565,18 @@ var Painter = class Painter {
+@@ -17982,15 +18581,18 @@ var Painter = class Painter {
  				if (renderOptions.isRenderingGlobe && !this.style.map.terrain) this._renderTilesDepthBuffer();
  			}
  			const coords = (layer.type === "symbol" ? coordsDescendingSymbol : coordsDescending)[layer.source];
@@ -958,7 +998,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		this.context.setDefault();
  	}
  	/**
-@@ -18019,6 +18605,27 @@ var Painter = class Painter {
+@@ -18019,6 +18621,27 @@ var Painter = class Painter {
  		this.terrainFacilitator.coordsDirty = false;
  		this.drawFunctions.terrainCoords(this, this.style.map.terrain);
  	}
@@ -986,7 +1026,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  	renderLayer(painter, tileManager, layer, coords, renderOptions) {
  		if (layer.isHidden(this.transform.zoom)) return;
  		if (layer.type !== "background" && layer.type !== "custom" && !(coords || []).length) return;
-@@ -18187,8 +18794,9 @@ var Painter = class Painter {
+@@ -18187,8 +18810,9 @@ var Painter = class Painter {
  			gl.deleteFramebuffer(this._rttSharedFbo.fbo.framebuffer);
  			this._rttSharedFbo = null;
  		}
@@ -998,7 +1038,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		if (this.tileExtentBuffer) this.tileExtentBuffer.destroy();
  		if (this.debugBuffer) this.debugBuffer.destroy();
  		if (this.rasterBoundsBuffer) this.rasterBoundsBuffer.destroy();
-@@ -22662,6 +23270,7 @@ var Map$1 = class extends Evented {
+@@ -22662,6 +23286,7 @@ var Map$1 = class extends Evented {
  		this._zoomLevelsToOverscale = resolvedOptions.zoomLevelsToOverscale;
  		this.cancelPendingTileRequestsWhileZooming = resolvedOptions.cancelPendingTileRequestsWhileZooming === true;
  		this.setAnisotropicFilterPitch(resolvedOptions.anisotropicFilterPitch);
@@ -1006,7 +1046,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		if (resolvedOptions.reduceMotion !== void 0) browser.prefersReducedMotion = resolvedOptions.reduceMotion;
  		this._imageQueueHandle = ImageRequest.addThrottleControl(() => this.isMoving());
  		this._requestManager = new RequestManager(resolvedOptions.transformRequest);
-@@ -25526,6 +26135,7 @@ var Map$1 = class extends Evented {
+@@ -25526,6 +26151,7 @@ var Map$1 = class extends Evented {
  		this.painter.setBaseState();
  		this._renderTaskQueue.run(paintStartTimeStamp);
  		if (this._removed) return;
@@ -1014,7 +1054,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  		let crossFading = false;
  		if (this.style && this._styleDirty) {
  			this._styleDirty = false;
-@@ -25567,6 +26177,8 @@ var Map$1 = class extends Evented {
+@@ -25567,6 +26193,8 @@ var Map$1 = class extends Evented {
  			rotating: this.isRotating(),
  			zooming: this.isZooming(),
  			moving: this.isMoving(),
@@ -1024,7 +1064,7 @@ index 978bcadd8e5ff1cef5c65e1973313ada4f3d584b..397329e7a74a8bcabe20507992c20166
  			showPadding: this.showPadding,
  			anisotropicFilterPitch: this.getAnisotropicFilterPitch()
 diff --git a/dist/maplibre-gl-shared-dev.mjs b/dist/maplibre-gl-shared-dev.mjs
-index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475f22cfdb5 100644
+index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..8c0523d0bb56da2ad2af8008db235638108f510d 100644
 --- a/dist/maplibre-gl-shared-dev.mjs
 +++ b/dist/maplibre-gl-shared-dev.mjs
 @@ -4564,6 +4564,129 @@ const latest = {
@@ -1225,7 +1265,15 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  		"icon-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -18579,6 +18756,7 @@ function fillSegmentsLines(segmentsLines, vertexArray, lineIndexArray, flattened
+@@ -11477,6 +11654,7 @@ function stringify$1(obj) {
+ function getKey(layer) {
+ 	let key = "";
+ 	for (const k of refProperties) key += `/${stringify$1(layer[k])}`;
++	if (layer.type === "line" && layer.paint?.["line-cross-fade"]) key += "/cross-fade";
+ 	return key;
+ }
+ /**
+@@ -18579,6 +18757,7 @@ function fillSegmentsLines(segmentsLines, vertexArray, lineIndexArray, flattened
  const EARCUT_MAX_RINGS$1 = 500;
  var FillBucket = class {
  	constructor(options) {
@@ -1233,7 +1281,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  		this.zoom = options.zoom;
  		this.overscaling = options.overscaling;
  		this.layers = options.layers;
-@@ -18659,6 +18837,13 @@ var FillBucket = class {
+@@ -18659,6 +18838,13 @@ var FillBucket = class {
  		this.segments2.destroy();
  	}
  	addFeature(feature, geometry, index, canonical, imagePositions, subdivisionGranularity) {
@@ -1247,7 +1295,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  		for (const polygon of classifyRings$1(geometry, EARCUT_MAX_RINGS$1)) {
  			const subdivided = subdividePolygon(polygon, canonical, subdivisionGranularity.fill.getGranularityForZoomLevel(canonical.z));
  			const vertexArray = this.layoutVertexArray;
-@@ -18682,6 +18867,18 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
+@@ -18682,6 +18868,18 @@ const getPaint$4 = () => paint$4 = paint$4 || new Properties({
  	"fill-antialias": new DataConstantProperty(latest["paint_fill"]["fill-antialias"], "fill-antialias"),
  	"fill-opacity": new DataDrivenProperty(latest["paint_fill"]["fill-opacity"], "fill-opacity"),
  	"fill-layer-opacity": new DataConstantProperty(latest["paint_fill"]["fill-layer-opacity"], "fill-layer-opacity"),
@@ -1266,7 +1314,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  	"fill-color": new DataDrivenProperty(latest["paint_fill"]["fill-color"], "fill-color"),
  	"fill-outline-color": new DataDrivenProperty(latest["paint_fill"]["fill-outline-color"], "fill-outline-color"),
  	"fill-translate": new DataConstantProperty(latest["paint_fill"]["fill-translate"], "fill-translate"),
-@@ -21284,6 +21481,7 @@ const MAX_LINE_DISTANCE = Math.pow(2, LINE_DISTANCE_BUFFER_BITS - 1) / LINE_DIST
+@@ -21284,6 +21482,7 @@ const MAX_LINE_DISTANCE = Math.pow(2, LINE_DISTANCE_BUFFER_BITS - 1) / LINE_DIST
  */
  var LineBucket = class {
  	constructor(options) {
@@ -1274,7 +1322,15 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  		this.zoom = options.zoom;
  		this.overscaling = options.overscaling;
  		this.layers = options.layers;
-@@ -21378,6 +21576,13 @@ var LineBucket = class {
+@@ -21300,6 +21499,7 @@ var LineBucket = class {
+ 		this.programConfigurations = new ProgramConfigurationSet(options.layers, options.zoom);
+ 		this.segments = new SegmentVector();
+ 		this.maxLineLength = 0;
++		this.crossFade = this.layers[0].hasCrossFade();
+ 		this.stateDependentLayerIds = this.layers.filter((l) => l.isStateDependent()).map((l) => l.id);
+ 	}
+ 	populate(features, options, canonical) {
+@@ -21378,6 +21578,13 @@ var LineBucket = class {
  		};
  	}
  	addFeature(feature, geometry, index, canonical, imagePositions, dashPositions, subdivisionGranularity) {
@@ -1288,7 +1344,55 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  		const layout = this.layers[0].layout;
  		const join = layout.get("line-join").evaluate(feature, {});
  		const cap = layout.get("line-cap").evaluate(feature, {});
-@@ -21613,6 +21818,10 @@ let paint$2;
+@@ -21411,7 +21618,7 @@ var LineBucket = class {
+ 		if (len - first < (isPolygon ? 3 : 2)) return;
+ 		if (join === "bevel") miterLimit = 1.05;
+ 		const sharpCornerOffset = this.overscaling <= 16 ? SHARP_CORNER_OFFSET * EXTENT$1 / (512 * this.overscaling) : 0;
+-		const segment = this.segments.prepareSegment(len * 10, this.layoutVertexArray, this.indexArray);
++		const segment = this.segments.prepareSegment(len * (this.crossFade ? 24 : 10), this.layoutVertexArray, this.indexArray);
+ 		let currentVertex;
+ 		let prevVertex;
+ 		let nextVertex;
+@@ -21438,6 +21645,14 @@ var LineBucket = class {
+ 			const approxAngle = 2 * Math.sqrt(2 - 2 * cosHalfAngle);
+ 			const isSharpCorner = cosHalfAngle < COS_HALF_SHARP_CORNER && prevVertex && nextVertex;
+ 			const lineTurnsLeft = prevNormal.x * nextNormal.y - prevNormal.y * nextNormal.x > 0;
++			if (this.crossFade && prevVertex && nextVertex) {
++				this.updateDistance(prevVertex, currentVertex);
++				if (i > first) this.addCurrentVertex(currentVertex, prevNormal, 0, 0, segment);
++				this.addSector(currentVertex, prevNormal, nextNormal, lineTurnsLeft, segment);
++				this.e1 = this.e2 = -1;
++				this.addCurrentVertex(currentVertex, nextNormal, 0, 0, segment);
++				continue;
++			}
+ 			if (isSharpCorner && i > first) {
+ 				const prevSegmentLength = currentVertex.dist(prevVertex);
+ 				if (prevSegmentLength > 2 * sharpCornerOffset) {
+@@ -21515,6 +21730,23 @@ var LineBucket = class {
+ 			}
+ 		}
+ 	}
++	// [strassenraumkarte patch] Outer side of a corner for `line-cross-fade`: triangles around the point of the corner.
++	addSector(p, from, to, up, segment) {
++		const angle = Math.atan2(from.x * to.y - from.y * to.x, from.x * to.x + from.y * to.y);
++		const steps = Math.ceil(Math.abs(angle) * 180 / Math.PI / 12);
++		if (!steps) return;
++		const centre = segment.vertexLength;
++		const side = up ? -1 : 1;
++		this.e1 = this.e2 = -1;
++		this.addHalfVertex(p, 0, 0, true, up, 0, segment);
++		for (let i = 0; i <= steps; i++) {
++			const cos = Math.cos(angle * i / steps) * side, sin = Math.sin(angle * i / steps) * side;
++			this.addHalfVertex(p, from.x * cos - from.y * sin, from.x * sin + from.y * cos, true, up, 0, segment);
++			if (!i) continue;
++			this.indexArray.emplaceBack(centre, centre + i, centre + i + 1);
++			segment.primitiveLength++;
++		}
++	}
+ 	/**
+ 	* Add two vertices to the buffers.
+ 	*
+@@ -21613,6 +21845,10 @@ let paint$2;
  const getPaint$2 = () => paint$2 = paint$2 || new Properties({
  	"line-opacity": new DataDrivenProperty(latest["paint_line"]["line-opacity"], "line-opacity"),
  	"line-layer-opacity": new DataConstantProperty(latest["paint_line"]["line-layer-opacity"], "line-layer-opacity"),
@@ -1299,7 +1403,22 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  	"line-color": new DataDrivenProperty(latest["paint_line"]["line-color"], "line-color"),
  	"line-translate": new DataConstantProperty(latest["paint_line"]["line-translate"], "line-translate"),
  	"line-translate-anchor": new DataConstantProperty(latest["paint_line"]["line-translate-anchor"], "line-translate-anchor"),
-@@ -24484,6 +24693,7 @@ const getLayout = () => layout = layout || new Properties({
+@@ -21660,6 +21896,14 @@ var LineStyleLayer = class extends StyleLayer {
+ 			lineFloorwidthProperty.useIntegerZoom = true;
+ 		}
+ 	}
++	// [strassenraumkarte patch] Its corners need a geometry of their own, see `LineBucket.addSector`.
++	hasCrossFade() {
++		const value = (name) => this._transitionablePaint._values[name].value.value;
++		return !!value("line-cross-fade") && !["line-dasharray", "line-pattern", "line-gradient"].some(value);
++	}
++	_handleOverridablePaintPropertyUpdate(name, oldValue, newValue) {
++		return name === "line-cross-fade" && !oldValue.value !== !newValue.value;
++	}
+ 	_handleSpecialPaintPropertyUpdate(name) {
+ 		if (name === "line-gradient") {
+ 			const expression = this.gradientExpression();
+@@ -24484,6 +24728,7 @@ const getLayout = () => layout = layout || new Properties({
  });
  let paint$1;
  const getPaint$1 = () => paint$1 = paint$1 || new Properties({
@@ -1307,7 +1426,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  	"icon-opacity": new DataDrivenProperty(latest["paint_symbol"]["icon-opacity"], "icon-opacity"),
  	"icon-color": new DataDrivenProperty(latest["paint_symbol"]["icon-color"], "icon-color"),
  	"icon-halo-color": new DataDrivenProperty(latest["paint_symbol"]["icon-halo-color"], "icon-halo-color"),
-@@ -30473,6 +30683,7 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
+@@ -30473,6 +30718,7 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
  		fixedContentWidth = contentWidth - stretchContentWidth;
  		fixedContentHeight = contentHeight - stretchContentHeight;
  	}
@@ -1315,7 +1434,7 @@ index ffc0e9591a62f8dfce92b6091ad8454a631a3e3e..1b8918ce2cf6117a9f4f3348c193a475
  	const iconLeft = icon.x1;
  	const iconTop = icon.y1;
  	const iconWidth = icon.x2 - iconLeft;
-@@ -30525,8 +30736,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
+@@ -30525,8 +30771,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit) {
  			sectionIndex: 0,
  			pixelOffsetTL,
  			pixelOffsetBR,

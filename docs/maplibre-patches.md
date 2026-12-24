@@ -105,7 +105,7 @@ by hand.
 | Property | What it does | Script |
 |---|---|---|
 | – | A line covers exactly the share of each pixel that it should, also below 1 px | `apply-exact-line-coverage.py` |
-| `line-cross-fade` | Opacity falls from one side of the line to the other (QGIS "Lineburst", kerb shade) | `apply-line-cross-fade.py` |
+| `line-cross-fade` | Opacity falls from one side of the line to the other (QGIS "Lineburst", kerb shade). Where parts of the line overlap in a corner, only the nearest one is drawn, through the depth buffer. Sharp corners of lines with an offset still stick out | `apply-line-cross-fade.py`, `apply-line-cross-fade-corners.py` |
 | – | Icons do not show their neighbours in the sprite at their edges | `apply-symbol-centroid.py` |
 | `content` box in the sprite JSON | Upright icons start on a whole pixel while the map rests | `apply-icon-snap.py` |
 | – | The map stops redrawing when a symbol layer is outside its zoom range | `apply-placement-rest.py` |
