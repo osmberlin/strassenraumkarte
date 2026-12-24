@@ -473,3 +473,17 @@ body,
     border-bottom: 1px solid var(--panel-border);
   }
 }
+
+.map-loading {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  padding: 0.375rem 0.75rem;
+  transform: translate(-50%, -50%);
+  border-radius: 0.5rem;
+  background: rgb(24 24 27 / 0.8);
+  color: #fff;
+  font-size: 0.875rem;
+}

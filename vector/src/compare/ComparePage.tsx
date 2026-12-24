@@ -32,7 +32,8 @@ import { Credit } from '../components/Credit'
 import { exposeMainMapForDebugging } from '../lib/expose-main-map'
 import { CANVAS, mapLib, pmtilesSourceUrl } from '../maplibre-setup'
 import { emptyBaseStyle } from '../style/build-style'
-import { SOURCE_ID, spriteSources } from '../style/source'
+import { loadImagesOnDemand } from '../lib/images-on-demand'
+import { SOURCE_ID } from '../style/source'
 import { qgisLayerSpecs } from '../style/qgis'
 
 const RASTER_SOURCE = 'qgis-raster'
@@ -40,10 +41,7 @@ const RUST_RASTER_SOURCE = 'rust-raster'
 /** 256 px tiles: one level more than the camera zoom of the 512 px vector tiles. */
 const RASTER_MAX_ZOOM = Number(import.meta.env.VITE_RASTER_MAX_ZOOM ?? MAP_MAX_ZOOM + 1)
 const vectorLayers = qgisLayerSpecs() as LayerSpecification[]
-const baseStyle = emptyBaseStyle({
-  name: 'compare',
-  sprite: spriteSources(window.location.origin),
-})
+const baseStyle = emptyBaseStyle({ name: 'compare' })
 
 type Props = {
   locationId: string
@@ -197,6 +195,7 @@ export function ComparePage({
   const onVectorLoad = useCallback(
     (e: MapLibreEvent) => {
       registerMap(e.target)
+      loadImagesOnDemand(e.target)
       setVectorReady(true)
       exposeMainMapForDebugging(e.target)
       // Layers are added in the next frame; `idle` before that does not count.

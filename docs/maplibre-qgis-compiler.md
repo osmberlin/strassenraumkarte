@@ -9,7 +9,7 @@ strassenraumkarte.qgz
        ├─ src/qgis/compile.ts   → MapLibre layers (runs in the browser)
        └─ scripts/export.ts     → tiles: only the columns and geometries the style needs
             ├─ scripts/build-tiles.ts   → public/tiles/*.pmtiles
-            ├─ scripts/build-sprite.ts  → marker images in the sizes that occur
+            ├─ scripts/build-sprite.ts  → icons and patterns, one sheet per zoom, loaded when a tile needs them
             └─ src/qgis/generated/data-facts.json → which rules have data
 ```
 

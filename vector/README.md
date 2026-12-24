@@ -40,12 +40,14 @@ bun run check         # type-check + validate-style + unit tests
 
 ```bash
 scripts/render-preview-tiles.sh   # raster tiles: QGIS and the Rust styles, about 10 minutes
-bun run preview:build             # → dist/, about 240 MB; stops if a local path is in it
+bun run preview:build             # → dist/, about 210 MB; stops if a local path is in it
 netlify deploy --prod --no-build --dir dist --site strassenraumkarte-preview
 ```
 
 The site belongs to the Netlify team `tordans`. The URL stays the same after each deploy. A push does
 not update it: run the commands above after a change that people should see.
+Check it as a visitor with a slow line would see it (Chrome: Network → 3G): something must appear
+within seconds. The first version waited for 19 MB of icons and stayed empty.
 
 ## Zoom
 

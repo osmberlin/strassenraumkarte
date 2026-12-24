@@ -2,32 +2,34 @@
  * Sprites for the compiled QGIS style, one image per tile zoom ("LOD") at the size it is
  * drawn, so nothing is minified by the GPU:
  *
- *   public/sprites/strassenraumkarte          fill patterns (`src/qgis/compile.ts` patterns)
- *   public/sprites/strassenraumkarte-symbols  marker icons (`out/icons.json` from the export)
+ *   public/sprites/patterns-<zoom>[@2x]  fill patterns (`src/qgis/compile.ts` patterns)
+ *   public/sprites/symbols-<zoom>        marker icons (`out/icons.json` from the export)
  *
- * Ids end in `/<zoom>`. Run after `bun run export`: `bun run sprite`.
+ * Ids end in `/<zoom>`; the app loads a sheet when a tile needs it (`src/lib/images-on-demand.ts`). Run after `bun run export`: `bun run sprite`.
  */
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import sharp, { type OverlayOptions } from 'sharp'
+import sharp, { type OverlayOptions, type WebpOptions } from 'sharp'
 
 import { alphaOf } from '../src/qgis/colour'
 import { compileQgisStyle, ICON_LODS, ICON_RADIUS_PX, MERCATOR_SCALE, PATTERN_LODS, pxPerMapUnit, scaleAtZoom, type PatternRecipe } from '../src/qgis/compile'
 import { aspectOf, iconSvg, opSvg, readStyleFile } from '../src/qgis/icon-svg'
 import { resolveMarker, type Op } from '../src/qgis/markers'
+import { sheetOf, SYMBOL_PREFIX, type SheetEntry } from '../src/style/sheets'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 const OUT = path.join(ROOT, 'public', 'sprites')
 /** Icons are stored at twice their size at the lower end of the tile zoom. */
 const ICON_OVERSAMPLE = 2
-const MAX_PATTERN_PX = 1024
+/** Width of a sheet. */
+const ROW_PX = 2048
 const MAX_ICON_RADIUS_PX = 256
 
 sharp.concurrency(2)
 
 /** `content`: the image starts on a whole pixel (see `apply-icon-snap.py`). */
-type Image = { id: string; png: Buffer; width: number; height: number; pixelRatio: number; content?: number[] }
+type Image = { id: string; png: Buffer; width: number; height: number; pixelRatio: number; content?: SheetEntry['content'] }
 type Icon = { radius: number; ops?: Op[]; lods?: Record<string, Op[]>; zooms: [number, number]; shadow?: { blurMU: number; colour: string }; width?: number }
 
 /** Runs `f` over `items`, four at a time. */
@@ -241,37 +243,46 @@ async function patternImages(id: string, p: PatternRecipe, ratio: number): Promi
 
 // ---------------------------------------------------------------- sheets
 
-async function writeSheet(images: Image[], name: string, rowWidth: number, palette: boolean) {
-  const sorted = [...images].sort((a, b) => b.height - a.height || b.width - a.width || (a.id < b.id ? -1 : 1))
-  let [x, y, rowH, width] = [0, 0, 0, 0]
-  const json: Record<string, object> = {}
-  const at: OverlayOptions[] = []
-  for (const i of sorted) {
-    if (x > 0 && x + i.width > rowWidth) [x, y, rowH] = [0, y + rowH, 0]
-    json[i.id] = { x, y, width: i.width, height: i.height, pixelRatio: i.pixelRatio, ...(i.content ? { content: i.content } : {}) }
-    at.push({ input: i.png, left: x, top: y })
-    rowH = Math.max(rowH, i.height)
-    x += i.width
-    width = Math.max(width, x)
+/** One sheet per zoom. Images with the same pixels share their place. */
+async function writeSheets(images: Image[], ending: string, webp: WebpOptions) {
+  const sheets = new Map<string, Image[]>()
+  for (const i of images) sheets.set(sheetOf(i.id), [...(sheets.get(sheetOf(i.id)) ?? []), i])
+  for (const [sheet, members] of sheets) {
+    const sorted = [...members].sort((a, b) => b.height - a.height || b.width - a.width || (a.id < b.id ? -1 : 1))
+    let [x, y, rowH, width] = [0, 0, 0, 0]
+    const json: Record<string, SheetEntry> = {}
+    const places = new Map<string, { x: number; y: number }>()
+    const at: OverlayOptions[] = []
+    for (const i of sorted) {
+      const key = `${i.width}×${i.height} ${Bun.hash(i.png)}`
+      let place = places.get(key)
+      if (!place) {
+        if (x > 0 && x + i.width > ROW_PX) [x, y, rowH] = [0, y + rowH, 0]
+        place = { x, y }
+        places.set(key, place)
+        at.push({ input: i.png, left: x, top: y })
+        rowH = Math.max(rowH, i.height)
+        x += i.width
+        width = Math.max(width, x)
+      }
+      json[i.id] = { ...place, width: i.width, height: i.height, pixelRatio: i.pixelRatio, ...(i.content ? { content: i.content } : {}) }
+    }
+    const height = y + rowH
+    const raw = await sharp({ create: { width, height, channels: 4, background: '#0000' }, limitInputPixels: false }).composite(at).raw().toBuffer()
+    const file = path.join(OUT, `${sheet}${ending}`)
+    const { size } = await sharp(raw, { raw: { width, height, channels: 4 }, limitInputPixels: false }).webp(webp).toFile(`${file}.webp`)
+    await writeFile(`${file}.json`, JSON.stringify(json))
+    console.log(`[sprite] ${sheet}${ending}: ${width}×${height}, ${members.length} images, ${(size / 1024).toFixed(0)} KiB`)
   }
-  const height = y + rowH
-  const raw = await sharp({ create: { width, height, channels: 4, background: '#0000' }, limitInputPixels: false }).composite(at).raw().toBuffer()
-  const png = path.join(OUT, `${name}.png`)
-  await sharp(raw, { raw: { width, height, channels: 4 }, limitInputPixels: false })
-    .png(palette ? { palette: true, colours: 256, quality: 100, dither: 1, compressionLevel: 9 } : { compressionLevel: 9, adaptiveFiltering: true })
-    .toFile(png)
-  await writeFile(path.join(OUT, `${name}.json`), JSON.stringify(json))
-  console.log(`[sprite] ${name}: ${width}×${height}, ${images.length} images, ${((await stat(png)).size / 1024).toFixed(0)} KiB`)
 }
 
 await mkdir(OUT, { recursive: true })
 const patterns = [...compileQgisStyle().patterns]
 for (const ratio of [1, 2]) {
   const images = (await pool(patterns, ([id, p]) => patternImages(id, p, ratio))).flat()
-  await writeSheet(images, `strassenraumkarte${ratio === 2 ? '@2x' : ''}`, 2048, ratio === 2)
+  await writeSheets(images, ratio === 2 ? '@2x' : '', { nearLossless: true, quality: 40 })
 }
 if (process.argv.includes('--patterns')) process.exit(0)
 const icons = Object.entries((await Bun.file(path.join(ROOT, 'out', 'icons.json')).json()) as Record<string, Icon>)
-await writeSheet((await pool(icons, ([id, i]) => iconImages(id, i))).flat(), 'strassenraumkarte-symbols', 4096, false)
-// The icons already carry 2× pixels.
-for (const ext of ['png', 'json']) await copyFile(path.join(OUT, `strassenraumkarte-symbols.${ext}`), path.join(OUT, `strassenraumkarte-symbols@2x.${ext}`))
+const iconSheets = (await pool(icons, ([id, i]) => iconImages(id, i))).flat()
+await writeSheets(iconSheets.map((i) => ({ ...i, id: SYMBOL_PREFIX + i.id })), '', { quality: 90, alphaQuality: 100, smartSubsample: true })

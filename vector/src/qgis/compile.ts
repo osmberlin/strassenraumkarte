@@ -10,6 +10,7 @@ import type { FilterSpecification, LayerSpecification } from '@maplibre/maplibre
 
 import { metresInterpolate, metreOffsetTranslate } from '../style/effects'
 import { osmLayerFilter } from '../style/order'
+import { SYMBOL_PREFIX } from '../style/sheets'
 import { DEFAULT_LAT, mmToPixels, scaleToZoom } from '../style/metres'
 import { SOURCE_ID } from '../../layers'
 import { alphaOf } from './colour'
@@ -769,7 +770,7 @@ function iconSize(z: number): Expr {
 
 function iconLayer(base: object, opacity: number, shadow?: QgisEffect, order?: { asc: boolean }): LayerSpecification {
   const suffix = shadow ? '~' : ''
-  const at = (z: number) => e('concat', 'symbols:', e('get', 'i'), `${suffix}/${z}`)
+  const at = (z: number) => e('concat', SYMBOL_PREFIX, e('get', 'i'), `${suffix}/${z}`)
   return {
     ...base, type: 'symbol',
     layout: {

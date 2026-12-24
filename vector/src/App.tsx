@@ -35,7 +35,8 @@ import {
 import { CANVAS, mapLib, pmtilesSourceUrl } from './maplibre-setup'
 import { emptyBaseStyle } from './style/build-style'
 import { basicLayerSpecs, debugLegendEntries } from './style/basic'
-import { SOURCE_ID, spriteSources } from './style/source'
+import { loadImagesOnDemand } from './lib/images-on-demand'
+import { SOURCE_ID } from './style/source'
 import {
   legendEntries,
   layerMatchesLegend,
@@ -47,10 +48,7 @@ const MAP_ID = 'mainMap'
 const qgisLayers = qgisLayerSpecs() as LayerSpecification[]
 const debugLayers = basicLayerSpecs() as LayerSpecification[]
 const qgisLegend = legendEntries()
-const BASE_STYLE = emptyBaseStyle({
-  name: 'Straßenraumkarte vector',
-  sprite: spriteSources(window.location.origin),
-})
+const BASE_STYLE = emptyBaseStyle({ name: 'Straßenraumkarte vector' })
 
 /** Cartographic QGIS port vs blue/purple/red tile-contents debug style. */
 export type StyleMode = 'qgis' | 'debug'
@@ -142,22 +140,26 @@ function MapCanvas({
   layers: LayerSpecification[]
 }) {
   const [layersReady, setLayersReady] = useState(false)
+  const [drawn, setDrawn] = useState(false)
 
   const handleLoad = useCallback(
     (event: MapLibreEvent) => {
       const mapInst = event.target
+      loadImagesOnDemand(mapInst)
       exposeMainMapForDebugging(mapInst)
       setLayersReady(true)
       onZoom(mapInst.getZoom())
-      onStatus(styleMode === 'debug' ? 'Map loaded (debug tile style)' : 'Map loaded')
+      onStatus('Loading tiles…')
       onError(null)
     },
-    [onError, onStatus, onZoom, styleMode],
+    [onError, onStatus, onZoom],
   )
 
   const handleIdle = useCallback(
     (event: MapLibreEvent) => {
       const mapInst = event.target
+      // `idle` before the layers are there does not count.
+      if (mapInst.getSource(SOURCE_ID) && mapInst.getStyle().layers.length > 1) setDrawn(true)
       onZoom(mapInst.getZoom())
       const tag = styleMode === 'debug' ? 'debug · ' : ''
       onStatus(
@@ -221,6 +223,7 @@ function MapCanvas({
       onMoveEnd={writeMapParam}
       onError={handleError}
     >
+      {!drawn && <p className="map-loading">Loading the map…</p>}
       <NavigationControl position="top-right" />
       <ScaleControl position="bottom-right" unit="metric" />
 
