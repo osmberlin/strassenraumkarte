@@ -130,6 +130,15 @@ properties, nobody writes them by hand.
 | – | Icons do not show their neighbours in the sprite at their edges | `apply-symbol-centroid.py` |
 | `content` box in the sprite JSON | Upright icons start on a whole pixel while the map rests | `apply-icon-snap.py` |
 
+### Prototypes, not used by our map
+
+Made to find out how far the styles of Stamen can go in MapLibre.
+
+| Property | What it does | Script |
+|---|---|---|
+| `{fill,line}-layer-blur-mode: rough`, `-layer-roughness`, `-layer-edge-shade` | Blur, mix with noise, cut: wobbly outline and dark edge, as painted with watercolour | `apply-layer-rough-edge.py` |
+| `text-offset-side` | `reading` = names along lines stand all on the same side; `line` = side depends on the direction of the line (released) | `apply-text-offset-side.py` |
+
 ### Movement
 
 | Map option | What it does | Script |

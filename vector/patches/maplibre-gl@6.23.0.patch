@@ -1,8 +1,32 @@
 diff --git a/dist/maplibre-gl-dev.mjs b/dist/maplibre-gl-dev.mjs
-index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3d1b82f28 100644
+index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..943d12a63c81218de5de59275e31e426ecce01e0 100644
 --- a/dist/maplibre-gl-dev.mjs
 +++ b/dist/maplibre-gl-dev.mjs
-@@ -5337,6 +5337,54 @@ var v8_default = {
+@@ -4855,6 +4855,23 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-constant"
+ 		},
++		"text-offset-side": {
++			"type": "enum",
++			"default": "line",
++			"values": {
++				"line": {
++
++				},
++				"reading": {
++
++				}
++			},
++			"expression": {
++				"interpolated": false,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"text-keep-upright": {
+ 			"type": "boolean",
+ 			"default": true,
+@@ -5337,6 +5354,54 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
@@ -57,7 +81,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -5349,6 +5397,80 @@ var v8_default = {
+@@ -5349,6 +5414,103 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -127,7 +151,8 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -135,10 +160,32 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +			},
 +			"property-type": "data-constant"
 +		},
++		"fill-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"fill-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -5667,6 +5789,48 @@ var v8_default = {
+@@ -5667,6 +5829,71 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -176,7 +223,8 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -184,10 +232,32 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +			},
 +			"property-type": "data-constant"
 +		},
++		"line-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"line-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"line-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -6081,6 +6245,17 @@ var v8_default = {
+@@ -6081,6 +6308,17 @@ var v8_default = {
  		}
  	},
  	paint_symbol: {
@@ -205,7 +275,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		"icon-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -20390,7 +20565,18 @@ let paint$4;
+@@ -20390,7 +20628,20 @@ let paint$4;
  const getPaint$4 = () => paint$4 = paint$4 || new Properties({
  	"fill-antialias": new DataConstantProperty(latest["paint_fill"]["fill-antialias"], "fill-antialias"),
  	"fill-opacity": new DataDrivenProperty(latest["paint_fill"]["fill-opacity"], "fill-opacity"),
@@ -221,20 +291,24 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +	"fill-shadow-translate": new DataConstantProperty(latest["paint_fill"]["fill-shadow-translate"], "fill-shadow-translate"),
 +	"fill-layer-blur": new DataConstantProperty(latest["paint_fill"]["fill-layer-blur"], "fill-layer-blur"),
 +	"fill-layer-blur-mode": new DataConstantProperty(latest["paint_fill"]["fill-layer-blur-mode"], "fill-layer-blur-mode"),
++	"fill-layer-roughness": new DataConstantProperty(latest["paint_fill"]["fill-layer-roughness"], "fill-layer-roughness"),
++	"fill-layer-edge-shade": new DataConstantProperty(latest["paint_fill"]["fill-layer-edge-shade"], "fill-layer-edge-shade"),
  	"fill-layer-blend": new DataConstantProperty(latest["paint_fill"]["fill-layer-blend"], "fill-layer-blend"),
  	"fill-color": new DataDrivenProperty(latest["paint_fill"]["fill-color"], "fill-color"),
  	"fill-outline-color": new DataDrivenProperty(latest["paint_fill"]["fill-outline-color"], "fill-outline-color"),
-@@ -22988,6 +23174,9 @@ let paint$1;
+@@ -22988,6 +23239,11 @@ let paint$1;
  const getPaint$1 = () => paint$1 = paint$1 || new Properties({
  	"line-opacity": new DataDrivenProperty(latest["paint_line"]["line-opacity"], "line-opacity"),
  	"line-layer-opacity": new DataConstantProperty(latest["paint_line"]["line-layer-opacity"], "line-layer-opacity"),
 +	"line-cross-fade": new DataConstantProperty(latest["paint_line"]["line-cross-fade"], "line-cross-fade"),
 +	"line-layer-blur": new DataConstantProperty(latest["paint_line"]["line-layer-blur"], "line-layer-blur"),
 +	"line-layer-blur-mode": new DataConstantProperty(latest["paint_line"]["line-layer-blur-mode"], "line-layer-blur-mode"),
++	"line-layer-roughness": new DataConstantProperty(latest["paint_line"]["line-layer-roughness"], "line-layer-roughness"),
++	"line-layer-edge-shade": new DataConstantProperty(latest["paint_line"]["line-layer-edge-shade"], "line-layer-edge-shade"),
  	"line-layer-blend": new DataConstantProperty(latest["paint_line"]["line-layer-blend"], "line-layer-blend"),
  	"line-color": new DataDrivenProperty(latest["paint_line"]["line-color"], "line-color"),
  	"line-translate": new DataConstantProperty(latest["paint_line"]["line-translate"], "line-translate"),
-@@ -23026,6 +23215,8 @@ var LineFloorwidthProperty = class extends DataDrivenProperty {
+@@ -23026,6 +23282,8 @@ var LineFloorwidthProperty = class extends DataDrivenProperty {
  };
  let lineFloorwidthProperty;
  const isLineStyleLayer = (layer) => layer.type === "line";
@@ -243,7 +317,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  var LineStyleLayer = class extends StyleLayer {
  	constructor(layer, globalState) {
  		super(layer, line_style_layer_properties_g_default, globalState);
-@@ -23035,6 +23226,14 @@ var LineStyleLayer = class extends StyleLayer {
+@@ -23035,6 +23293,14 @@ var LineStyleLayer = class extends StyleLayer {
  			lineFloorwidthProperty.useIntegerZoom = true;
  		}
  	}
@@ -258,7 +332,15 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	_handleSpecialPaintPropertyUpdate(name) {
  		if (name === "line-gradient") {
  			const expression = this.gradientExpression();
-@@ -23136,6 +23335,7 @@ const getLayout = () => layout$5 = layout$5 || new Properties({
+@@ -23124,6 +23390,7 @@ const getLayout = () => layout$5 = layout$5 || new Properties({
+ 	"text-writing-mode": new DataConstantProperty(latest["layout_symbol"]["text-writing-mode"], "text-writing-mode"),
+ 	"text-rotate": new DataDrivenProperty(latest["layout_symbol"]["text-rotate"], "text-rotate"),
+ 	"text-padding": new DataConstantProperty(latest["layout_symbol"]["text-padding"], "text-padding"),
++	"text-offset-side": new DataConstantProperty(latest["layout_symbol"]["text-offset-side"], "text-offset-side"),
+ 	"text-keep-upright": new DataConstantProperty(latest["layout_symbol"]["text-keep-upright"], "text-keep-upright"),
+ 	"text-transform": new DataDrivenProperty(latest["layout_symbol"]["text-transform"], "text-transform"),
+ 	"text-offset": new DataDrivenProperty(latest["layout_symbol"]["text-offset"], "text-offset"),
+@@ -23136,6 +23403,7 @@ const getLayout = () => layout$5 = layout$5 || new Properties({
  });
  let paint;
  const getPaint = () => paint = paint || new Properties({
@@ -266,7 +348,74 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	"icon-opacity": new DataDrivenProperty(latest["paint_symbol"]["icon-opacity"], "icon-opacity"),
  	"icon-color": new DataDrivenProperty(latest["paint_symbol"]["icon-color"], "icon-color"),
  	"icon-halo-color": new DataDrivenProperty(latest["paint_symbol"]["icon-halo-color"], "icon-halo-color"),
-@@ -39762,22 +39962,24 @@ const shaders = {
+@@ -37540,6 +37808,13 @@ function getPerspectiveRatio(cameraToCenterDistance, signedDistanceFromCamera) {
+ function isVisible(p, clippingBuffer) {
+ 	return p.x >= -clippingBuffer[0] && p.x <= clippingBuffer[0] && p.y >= -clippingBuffer[1] && p.y <= clippingBuffer[1];
+ }
++/** [strassenraumkarte patch] Does `text-offset` turn around with the text? Only if the text does. */
++const offsetFollowsText = (bucket) => {
++	const layout = bucket.layers[0].layout;
++	return layout.get("text-offset-side") === "reading" && layout.get("text-keep-upright");
++};
++/** [strassenraumkarte patch] The same line, without the points that were calculated for the other side. */
++const forOtherSide = (context) => ({ ...context, projectionCache: { ...context.projectionCache, offsets: {} } });
+ function updateLineLabels(bucket, painter, projectedCamera, isText, pitchedLabelPlaneMatrix, pitchedLabelPlaneMatrixInverse, pitchWithMap, keepUpright, rotateToLine, unwrappedTileID, translation, getElevation) {
+ 	const sizeData = isText ? bucket.textSizeData : bucket.iconSizeData;
+ 	const partiallyEvaluatedSize = evaluateSizeForZoom(sizeData, projectedCamera.zoom);
+@@ -37598,7 +37873,8 @@ function updateLineLabels(bucket, painter, projectedCamera, isText, pitchedLabel
+ 		});
+ 		useVertical = placeUnflipped.useVertical;
+ 		if (placeUnflipped.notEnoughRoom || useVertical || placeUnflipped.needsFlipping && placeGlyphsAlongLine({
+-			projectionContext,
++			projectionContext: isText && offsetFollowsText(bucket) ? forOtherSide(projectionContext) : projectionContext,
++			offsetSide: isText && offsetFollowsText(bucket) ? -1 : 1,
+ 			pitchedLabelPlaneMatrixInverse,
+ 			symbol,
+ 			fontSize: pitchScaledFontSize,
+@@ -37640,7 +37916,7 @@ function placeGlyphsAlongLine(args) {
+ 	const { projectionContext, pitchedLabelPlaneMatrixInverse, symbol, fontSize, flip, keepUpright, glyphOffsetArray, dynamicLayoutVertexArray, aspectRatio, rotateToLine } = args;
+ 	const fontScale = fontSize / 24;
+ 	const lineOffsetX = symbol.lineOffsetX * fontScale;
+-	const lineOffsetY = symbol.lineOffsetY * fontScale;
++	const lineOffsetY = symbol.lineOffsetY * fontScale * (args.offsetSide ?? 1);
+ 	let placedGlyphs;
+ 	if (symbol.numGlyphs > 1) {
+ 		const glyphEndIndex = symbol.glyphStartIndex + symbol.numGlyphs;
+@@ -38015,7 +38291,7 @@ var CollisionIndex = class {
+ 			occluded
+ 		};
+ 	}
+-	placeCollisionCircles(overlapMode, symbol, lineVertexArray, glyphOffsetArray, fontSize, unwrappedTileID, pitchedLabelPlaneMatrix, showCollisionCircles, pitchWithMap, collisionGroupPredicate, circlePixelDiameter, textPixelPadding, translation, getElevation) {
++	placeCollisionCircles(overlapMode, symbol, lineVertexArray, glyphOffsetArray, fontSize, unwrappedTileID, pitchedLabelPlaneMatrix, showCollisionCircles, pitchWithMap, collisionGroupPredicate, circlePixelDiameter, textPixelPadding, translation, getElevation, offsetFollowsText = false) {
+ 		const placedCollisionCircles = [];
+ 		const tileUnitAnchorPoint = new Point(symbol.anchorX, symbol.anchorY);
+ 		const perspectiveRatio = this.getPerspectiveRatio(tileUnitAnchorPoint.x, tileUnitAnchorPoint.y, unwrappedTileID, getElevation?.(tileUnitAnchorPoint.x, tileUnitAnchorPoint.y));
+@@ -38041,7 +38317,14 @@ var CollisionIndex = class {
+ 			height: this.projectedCamera.height,
+ 			translation
+ 		};
+-		const firstAndLastGlyph = placeFirstAndLastGlyph(labelPlaneFontScale, glyphOffsetArray, lineOffsetX, lineOffsetY, false, symbol, false, projectionContext);
++		let firstAndLastGlyph = placeFirstAndLastGlyph(labelPlaneFontScale, glyphOffsetArray, lineOffsetX, lineOffsetY, false, symbol, false, projectionContext);
++		if (offsetFollowsText && firstAndLastGlyph) {
++			let ends = [firstAndLastGlyph.first.point, firstAndLastGlyph.last.point];
++			if (pitchWithMap) ends = this.projectPathToScreenSpace(ends, projectionContext).map((p) => p.point);
++			// The y axis of `requiresOrientationChange` points up.
++			const [from, to] = ends.map((p) => new Point(p.x, -p.y));
++			if (requiresOrientationChange(symbol.writingMode, from, to, 1)?.needsFlipping) firstAndLastGlyph = placeFirstAndLastGlyph(labelPlaneFontScale, glyphOffsetArray, lineOffsetX, -lineOffsetY, false, symbol, false, forOtherSide(projectionContext));
++		}
+ 		let collisionDetected = false;
+ 		let inGrid = false;
+ 		let entirelyOffscreen = true;
+@@ -38701,7 +38984,7 @@ var Placement = class {
+ 			const fontSize = evaluateSizeForFeature(context.bucket.textSizeData, context.partiallyEvaluatedTextSize, placedSymbol);
+ 			const textPixelPadding = context.layout.get("text-padding");
+ 			const circlePixelDiameter = symbolInstance.collisionCircleDiameter;
+-			placedGlyphCircles = this.collisionIndex.placeCollisionCircles(context.textOverlapMode, placedSymbol, context.bucket.lineVertexArray, context.bucket.glyphOffsetArray, fontSize, context.unwrappedTileID, context.pitchedLabelPlaneMatrix, context.showCollisionBoxes, context.pitchWithMap, context.collisionGroup.predicate, circlePixelDiameter, textPixelPadding, context.translationText, context.getElevation);
++			placedGlyphCircles = this.collisionIndex.placeCollisionCircles(context.textOverlapMode, placedSymbol, context.bucket.lineVertexArray, context.bucket.glyphOffsetArray, fontSize, context.unwrappedTileID, context.pitchedLabelPlaneMatrix, context.showCollisionBoxes, context.pitchWithMap, context.collisionGroup.predicate, circlePixelDiameter, textPixelPadding, context.translationText, context.getElevation, offsetFollowsText(context.bucket));
+ 			if (placedGlyphCircles.circles.length && placedGlyphCircles.collisionDetected && !context.showCollisionBoxes) warnOnce("Collisions detected, but collision boxes are not shown");
+ 			placeText = context.textAlwaysOverlap || placedGlyphCircles.circles.length > 0 && !placedGlyphCircles.collisionDetected;
+ 			offscreen &&= placedGlyphCircles.offscreen;
+@@ -39762,22 +40045,24 @@ const shaders = {
  	depth: prepare(clipping_mask_fragment_glsl_g_default, "layout(location=0) in vec2 a_pos;invariant gl_Position;void main() {\n#ifdef GLOBE\ngl_Position=projectTileFor3D(a_pos,0.0);\n#else\ngl_Position=u_projection_matrix*vec4(a_pos,0.0,1.0);\n#endif\n}"),
  	fill: prepare("#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nfragColor=color*opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);}"),
  	fillOutline: prepare("in vec2 v_pos;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nfloat dist=length(v_pos-gl_FragCoord.xy);float alpha=1.0-smoothstep(0.0,1.0,dist);fragColor=outline_color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_fill_translate;layout(location=0) in vec2 a_pos;out vec2 v_pos;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 outline_color\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize highp vec4 outline_color\n#pragma maplibre: initialize lowp float opacity\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}gl_Position=projectTile(a_pos+u_fill_translate,a_pos);v_pos=(gl_Position.xy/gl_Position.w+1.0)/2.0*u_world_size;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n}"),
@@ -290,7 +439,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +	linePattern: prepare("#ifdef GL_ES\nprecision highp float;\n#endif\nuniform vec2 u_texsize;uniform float u_fade;uniform mediump vec3 u_scale;uniform sampler2D u_image;in vec2 v_normal;in vec2 v_width2;in float v_linesofar;in float v_gamma_scale;in float v_width;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\nclipAntimeridian();vec2 pattern_tl_a=pattern_from.xy;vec2 pattern_br_a=pattern_from.zw;vec2 pattern_tl_b=pattern_to.xy;vec2 pattern_br_b=pattern_to.zw;float tileZoomRatio=u_scale.x;float fromScale=u_scale.y;float toScale=u_scale.z;vec2 display_size_a=(pattern_br_a-pattern_tl_a)/pixel_ratio_from;vec2 display_size_b=(pattern_br_b-pattern_tl_b)/pixel_ratio_to;vec2 pattern_size_a=vec2(display_size_a.x*fromScale/tileZoomRatio,display_size_a.y);vec2 pattern_size_b=vec2(display_size_b.x*toScale/tileZoomRatio,display_size_b.y);float aspect_a=display_size_a.y/v_width;float aspect_b=display_size_b.y/v_width;float dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}float x_a=mod(v_linesofar/pattern_size_a.x*aspect_a,1.0);float x_b=mod(v_linesofar/pattern_size_b.x*aspect_b,1.0);float y=0.5*v_normal.y+0.5;vec2 texel_size=1.0/u_texsize;vec2 pos_a=mix(pattern_tl_a*texel_size-texel_size,pattern_br_a*texel_size+texel_size,vec2(x_a,y));vec2 pos_b=mix(pattern_tl_b*texel_size-texel_size,pattern_br_b*texel_size+texel_size,vec2(x_b,y));vec4 color=mix(texture(u_image,pos_a),texture(u_image,pos_b),u_fade);fragColor=color*alpha*opacity;\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in ivec2 a_pos_normal;layout(location=1) in uvec4 a_data;layout(location=2) in vec2 a_offset_normal;uniform vec2 u_translation;uniform mediump float u_ratio;out vec2 v_normal;out vec2 v_width2;out float v_linesofar;out float v_gamma_scale;out float v_width;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define lowp vec4 pattern_from\n#pragma maplibre: define lowp vec4 pattern_to\n#pragma maplibre: define lowp float pixel_ratio_from\n#pragma maplibre: define lowp float pixel_ratio_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 pattern_from\n#pragma maplibre: initialize mediump vec4 pattern_to\n#pragma maplibre: initialize lowp float pixel_ratio_from\n#pragma maplibre: initialize lowp float pixel_ratio_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=vec2(ivec2(a_data.xy)-128);float a_linesofar=float((a_data.z >> 2u)+a_data.w*64u)*LINE_DISTANCE_SCALE;vec2 pos=vec2(a_pos_normal >> 1);mediump vec2 normal=vec2(a_pos_normal & 1);normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump vec2 offset2=offset*a_offset_normal*scale*normal.y;float adjustedThickness=projectLineThickness(pos.y);vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nv_linesofar=a_linesofar;v_width2=vec2(outset,inset);v_width=floorwidth;}"),
 +	lineSDF: prepare("uniform lowp float u_lineatlas_width;uniform sampler2D u_image;uniform float u_mix;in vec2 v_normal;in vec2 v_width2;in vec2 v_tex_a;in vec2 v_tex_b;in float v_gamma_scale;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nclipAntimeridian();float dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}float sdfdist_a=texture(u_image,v_tex_a).a;float sdfdist_b=texture(u_image,v_tex_b).a;float sdfdist=mix(sdfdist_a,sdfdist_b,u_mix);float sdfgamma=(u_lineatlas_width/256.0/u_device_pixel_ratio)/min(dasharray_from.w,dasharray_to.w);alpha*=smoothstep(0.5-sdfgamma/floorwidth,0.5+sdfgamma/floorwidth,sdfdist);fragColor=color*(alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in ivec2 a_pos_normal;layout(location=1) in uvec4 a_data;layout(location=2) in vec2 a_offset_normal;layout(location=3) in float a_offset_distance;uniform vec2 u_translation;uniform mediump float u_ratio;uniform float u_tileratio;uniform float u_crossfade_from;uniform float u_crossfade_to;uniform float u_lineatlas_height;out vec2 v_normal;out vec2 v_width2;out vec2 v_tex_a;out vec2 v_tex_b;out float v_gamma_scale;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define highp vec4 color\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize highp vec4 color\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=vec2(ivec2(a_data.xy)-128);float a_linesofar=float((a_data.z >> 2u)+a_data.w*64u)*LINE_DISTANCE_SCALE;vec2 pos=vec2(a_pos_normal >> 1);mediump vec2 normal=vec2(a_pos_normal & 1);normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump vec2 offset2=offset*a_offset_normal*scale*normal.y;float adjustedThickness=projectLineThickness(pos.y);float linesofar=a_linesofar-offset/u_ratio*adjustedThickness*a_offset_distance;vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nfloat u_patternscale_a_x=u_tileratio/dasharray_from.w/u_crossfade_from;float u_patternscale_a_y=-dasharray_from.z/2.0/u_lineatlas_height;float u_patternscale_b_x=u_tileratio/dasharray_to.w/u_crossfade_to;float u_patternscale_b_y=-dasharray_to.z/2.0/u_lineatlas_height;v_tex_a=vec2(linesofar*u_patternscale_a_x/floorwidth,normal.y*u_patternscale_a_y+(float(dasharray_from.y)+0.5)/u_lineatlas_height);v_tex_b=vec2(linesofar*u_patternscale_b_x/floorwidth,normal.y*u_patternscale_b_y+(float(dasharray_to.y)+0.5)/u_lineatlas_height);v_width2=vec2(outset,inset);}"),
 +	lineGradientSDF: prepare("uniform sampler2D u_image;uniform sampler2D u_image_dash;uniform float u_mix;uniform lowp float u_lineatlas_width;in vec2 v_normal;in vec2 v_width2;in vec2 v_tex_a;in vec2 v_tex_b;in float v_gamma_scale;in highp vec2 v_uv;\n#ifdef GLOBE\nin float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nclipAntimeridian();float dist=length(v_normal)*v_width2.s;float blur2=(blur+1.0/u_device_pixel_ratio)*v_gamma_scale;float alpha=clamp(min(dist-(v_width2.t-blur2),v_width2.s-dist)/blur2,0.0,1.0);highp float cov_o=v_width2.s*u_device_pixel_ratio;highp float cov_s=(abs(v_normal.x)<0.001 ? v_normal.y : length(v_normal))*cov_o;highp vec2 cov_n=abs(vec2(dFdx(cov_s),dFdy(cov_s)));if (blur==0.0 && v_width2.t==0.0) {cov_n=cov_n.x+cov_n.y>0.0 ? normalize(cov_n) : vec2(1.0,0.0);highp float cov_h=max(cov_o-0.75,0.0);highp float cov_a=0.5*abs(cov_n.x-cov_n.y);highp float cov_b=0.5*(cov_n.x+cov_n.y);highp float cov_k=1.0/max(cov_n.x,cov_n.y);highp vec2 cov_t=abs(cov_s)+vec2(cov_h,-cov_h);highp vec2 cov_m=abs(cov_t);highp vec2 cov_q=max(cov_b-cov_m,0.0);highp vec2 cov_f=mix(0.5+cov_k*cov_m,1.0-cov_k*cov_q*cov_q/(2.0*max(cov_b-cov_a,0.0001)),step(cov_a,cov_m));cov_f=mix(1.0-cov_f,cov_f,step(0.0,cov_t));alpha=clamp(cov_f.x-cov_f.y,0.0,1.0);}vec4 color=texture(u_image,v_uv);float sdfdist_a=texture(u_image_dash,v_tex_a).a;float sdfdist_b=texture(u_image_dash,v_tex_b).a;float sdfdist=mix(sdfdist_a,sdfdist_b,u_mix);float sdfgamma=(u_lineatlas_width/256.0)/min(dasharray_from.w,dasharray_to.w);float dash_alpha=smoothstep(0.5-sdfgamma/floorwidth,0.5+sdfgamma/floorwidth,sdfdist);fragColor=color*(alpha*dash_alpha*opacity);\n#ifdef GLOBE\nif (v_depth > 1.0) {discard;}\n#endif\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "\n#define scale 0.015873016\n#define LINE_DISTANCE_SCALE 2.0\nlayout(location=0) in ivec2 a_pos_normal;layout(location=1) in uvec4 a_data;layout(location=2) in vec2 a_offset_normal;layout(location=3) in float a_uv_x;layout(location=4) in float a_split_index;layout(location=5) in float a_offset_distance;uniform vec2 u_translation;uniform mediump float u_ratio;uniform float u_image_height;uniform float u_tileratio;uniform float u_crossfade_from;uniform float u_crossfade_to;uniform float u_lineatlas_height;out vec2 v_normal;out vec2 v_width2;out float v_gamma_scale;out highp vec2 v_uv;out vec2 v_tex_a;out vec2 v_tex_b;\n#ifdef GLOBE\nout float v_depth;\n#endif\n#pragma maplibre: define lowp float blur\n#pragma maplibre: define lowp float opacity\n#pragma maplibre: define mediump float gapwidth\n#pragma maplibre: define lowp float offset\n#pragma maplibre: define mediump float width\n#pragma maplibre: define lowp float floorwidth\n#pragma maplibre: define mediump vec4 dasharray_from\n#pragma maplibre: define mediump vec4 dasharray_to\nvoid main() {\n#pragma maplibre: initialize lowp float blur\n#pragma maplibre: initialize lowp float opacity\n#pragma maplibre: initialize mediump float gapwidth\n#pragma maplibre: initialize lowp float offset\n#pragma maplibre: initialize mediump float width\n#pragma maplibre: initialize lowp float floorwidth\n#pragma maplibre: initialize mediump vec4 dasharray_from\n#pragma maplibre: initialize mediump vec4 dasharray_to\nif (opacity < 0.01) {gl_Position=vec4(-2.0,-2.0,-2.0,1.0);return;}float ANTIALIASING=(blur==0.0 && gapwidth==0.0 ? 1.5 : 1.0)/u_device_pixel_ratio/2.0;vec2 a_extrude=vec2(ivec2(a_data.xy)-128);float a_linesofar=float((a_data.z >> 2u)+a_data.w*64u)*LINE_DISTANCE_SCALE;float texel_height=1.0/u_image_height;float half_texel_height=0.5*texel_height;v_uv=vec2(a_uv_x,a_split_index*texel_height-half_texel_height);vec2 pos=vec2(a_pos_normal >> 1);mediump vec2 normal=vec2(a_pos_normal & 1);normal.y=normal.y*2.0-1.0;v_normal=normal;gapwidth=gapwidth/2.0;float halfwidth=width/2.0;offset=-1.0*offset;float inset=gapwidth+(gapwidth > 0.0 ? ANTIALIASING : 0.0);float outset=gapwidth+halfwidth*(gapwidth > 0.0 ? 2.0 : 1.0)+(halfwidth==0.0 ? 0.0 : ANTIALIASING);mediump vec2 dist=outset*a_extrude*scale;mediump vec2 offset2=offset*a_offset_normal*scale*normal.y;float adjustedThickness=projectLineThickness(pos.y);float linesofar=a_linesofar-offset/u_ratio*adjustedThickness*a_offset_distance;vec4 projected_no_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation);vec4 projected_with_extrude=projectTile(pos+offset2/u_ratio*adjustedThickness+u_translation+dist/u_ratio*adjustedThickness);gl_Position=projected_with_extrude;\n#ifdef GLOBE\nv_depth=gl_Position.z/gl_Position.w;\n#endif\n#ifdef TERRAIN3D\nv_gamma_scale=1.0;\n#else\nfloat extrude_length_without_perspective=length(dist);float extrude_length_with_perspective=length((projected_with_extrude.xy-projected_no_extrude.xy)/projected_with_extrude.w*u_units_to_pixels);v_gamma_scale=extrude_length_without_perspective/extrude_length_with_perspective;\n#endif\nfloat u_patternscale_a_x=u_tileratio/dasharray_from.w/u_crossfade_from;float u_patternscale_a_y=-dasharray_from.z/2.0/u_lineatlas_height;float u_patternscale_b_x=u_tileratio/dasharray_to.w/u_crossfade_to;float u_patternscale_b_y=-dasharray_to.z/2.0/u_lineatlas_height;v_tex_a=vec2(linesofar*u_patternscale_a_x/floorwidth,normal.y*u_patternscale_a_y+(float(dasharray_from.y)+0.5)/u_lineatlas_height);v_tex_b=vec2(linesofar*u_patternscale_b_x/floorwidth,normal.y*u_patternscale_b_y+(float(dasharray_to.y)+0.5)/u_lineatlas_height);v_width2=vec2(outset,inset);}"),
-+	layerBlur: prepare("uniform sampler2D u_image;uniform sampler2D u_source;uniform float u_opacity;uniform float u_mode;uniform highp vec2 u_step;uniform highp vec2 u_offset;uniform highp vec4 u_bounds;uniform vec4 u_tint;uniform float u_decay;const int TAPS=16;highp vec2 texel;vec4 at(highp vec2 p) {return texture(u_image,clamp(p,u_bounds.xy+0.5,u_bounds.xy+u_bounds.zw-0.5)*texel);}void main() {texel=1.0/vec2(textureSize(u_image,0));highp vec2 p=gl_FragCoord.xy-u_offset;vec4 sum=at(p);float total=1.0;if (u_decay > 0.0) {float w1=u_decay;for (int i=0;i<48;i++) {float w2=w1*u_decay;highp vec2 o=u_step*(float(2*i+1)+w2/(w1+w2));sum+=(at(p+o)+at(p-o))*(w1+w2);total+=2.0*(w1+w2);w1=w2*u_decay;if (w1<0.003) break;}} else for (int i=1;i<=TAPS;i++) {float x=3.0*float(i)/float(TAPS);float w=exp(-0.5*x*x);highp vec2 o=u_step*float(i);sum+=(at(p+o)+at(p-o))*w;total+=2.0*w;}vec4 blurred=sum/total;if (u_mode > 2.5) {blurred=u_tint*blurred.a;} else if (u_mode > 0.5) {vec4 source=texelFetch(u_source,ivec2(gl_FragCoord.xy),0);float b=clamp(blurred.a/max(source.a,0.001),0.0,1.0);blurred=u_mode > 1.5 ? blurred*min(1.0,source.a*64.0) : source*(1.0-b);}fragColor=blurred*u_opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(0.0);\n#endif\n}", "layout(location=0) in vec2 a_pos;void main() {gl_Position=vec4(a_pos.x*2.0-1.0,1.0-a_pos.y*2.0,0.0,1.0);}"),
++	layerBlur: prepare("uniform sampler2D u_image;uniform sampler2D u_source;uniform float u_opacity;uniform float u_mode;uniform highp vec2 u_step;uniform highp vec2 u_offset;uniform highp vec4 u_bounds;uniform vec4 u_tint;uniform float u_decay;uniform vec2 u_rough;uniform highp vec4 u_noise_at;uniform highp vec4 u_noise_axis;uniform float u_noise_mix;highp float lattice(highp ivec2 c,int period) {uvec2 q=uvec2((c%period+period)%period);uint h=q.x*374761393u+q.y*668265263u+uint(period)*1274126177u;h=(h^(h>>13u))*1274126177u;return float((h^(h>>16u))&65535u)/65535.0;}highp float wave(highp vec2 p,int period) {highp vec2 c=floor(p);highp vec2 f=p-c;f=f*f*f*(f*(f*6.0-15.0)+10.0);ivec2 i=ivec2(c);return mix(mix(lattice(i,period),lattice(i+ivec2(1,0),period),f.x),mix(lattice(i+ivec2(0,1),period),lattice(i+ivec2(1,1),period),f.x),f.y);}float noise(highp vec2 p) {return 0.45*wave(p/32.0,32)+0.28*wave(p/16.0,64)+0.17*wave(p/8.0,128)+0.1*wave(p/4.0,256);}const int TAPS=16;highp vec2 texel;vec4 at(highp vec2 p) {return texture(u_image,clamp(p,u_bounds.xy+0.5,u_bounds.xy+u_bounds.zw-0.5)*texel);}void main() {texel=1.0/vec2(textureSize(u_image,0));highp vec2 p=gl_FragCoord.xy-u_offset;vec4 sum=at(p);float total=1.0;if (u_decay > 0.0) {float w1=u_decay;for (int i=0;i<48;i++) {float w2=w1*u_decay;highp vec2 o=u_step*(float(2*i+1)+w2/(w1+w2));sum+=(at(p+o)+at(p-o))*(w1+w2);total+=2.0*(w1+w2);w1=w2*u_decay;if (w1<0.003) break;}} else for (int i=1;i<=TAPS;i++) {float x=3.0*float(i)/float(TAPS);float w=exp(-0.5*x*x);highp vec2 o=u_step*float(i);sum+=(at(p+o)+at(p-o))*w;total+=2.0*w;}vec4 blurred=sum/total;if (u_mode > 3.5) {highp vec2 d=gl_FragCoord.xy-u_noise_axis.zw;d=vec2(d.x*u_noise_axis.x+d.y*u_noise_axis.y,d.x*u_noise_axis.y-d.y*u_noise_axis.x);float n=mix(noise(u_noise_at.xy+d),noise(u_noise_at.zw+2.0*d),u_noise_mix);n=clamp(0.5+(n-0.5)*2.2,0.0,1.0);float level=mix(blurred.a,n,u_rough.x);float cover=clamp((level-0.5)/max(fwidth(level),0.001)+0.5,0.0,1.0);vec4 source=texelFetch(u_source,ivec2(gl_FragCoord.xy),0);vec3 paint=mix(blurred.rgb/max(blurred.a,0.001),source.rgb/max(source.a,0.001),source.a);float rim=(1.0-clamp((level-0.5)/(0.5-0.4*u_rough.x),0.0,1.0))*(1.0-smoothstep(0.85,1.0,blurred.a));paint=pow(paint,vec3(1.0+2.5*u_rough.y*rim*rim));blurred=vec4(paint,1.0)*cover;} else if (u_mode > 2.5) {blurred=u_tint*blurred.a;} else if (u_mode > 0.5) {vec4 source=texelFetch(u_source,ivec2(gl_FragCoord.xy),0);float b=clamp(blurred.a/max(source.a,0.001),0.0,1.0);blurred=u_mode > 1.5 ? blurred*min(1.0,source.a*64.0) : source*(1.0-b);}fragColor=blurred*u_opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(0.0);\n#endif\n}", "layout(location=0) in vec2 a_pos;void main() {gl_Position=vec4(a_pos.x*2.0-1.0,1.0-a_pos.y*2.0,0.0,1.0);}"),
 +	layerComposite: prepare("uniform sampler2D u_image;uniform float u_opacity;\n#ifdef LAYER_SCALED\nuniform highp vec4 u_image_place;uniform highp vec4 u_image_bounds;\n#endif\n\n#ifdef LAYER_BLEND\nuniform sampler2D u_backdrop;uniform highp vec2 u_backdrop_offset;\n#ifdef LAYER_BLEND_NONSEPARABLE\nfloat lum(vec3 c) {return dot(c,vec3(0.3,0.59,0.11));}vec3 clipColor(vec3 c) {float l=lum(c);float n=min(min(c.r,c.g),c.b);float x=max(max(c.r,c.g),c.b);if (n < 0.0) c=l+(c-l)*l/(l-n);if (x > 1.0) c=l+(c-l)*(1.0-l)/(x-l);return c;}vec3 setLum(vec3 c,float l) {return clipColor(c+(l-lum(c)));}float sat(vec3 c) {return max(max(c.r,c.g),c.b)-min(min(c.r,c.g),c.b);}vec3 setSat(vec3 c,float s) {float n=min(min(c.r,c.g),c.b);float x=max(max(c.r,c.g),c.b);return x > n ? (c-n)*s/(x-n) : vec3(0.0);}\n#endif\n#ifdef LAYER_BLEND_SOFT_LIGHT\nvec3 softLight(vec3 cs,vec3 cb) {vec3 d=mix(sqrt(cb),((16.0*cb-12.0)*cb+4.0)*cb,step(cb,vec3(0.25)));vec3 darkened=cb-(1.0-2.0*cs)*cb*(1.0-cb);vec3 lightened=cb+(2.0*cs-1.0)*(d-cb);return mix(darkened,lightened,step(0.5,cs));}\n#endif\n#ifdef LAYER_BLEND_COLOR_DODGE\nvec3 colorDodge(vec3 cs,vec3 cb) {return min(vec3(1.0),cb/max(1.0-cs,1e-3));}\n#endif\n#ifdef LAYER_BLEND_COLOR_BURN\nvec3 colorBurn(vec3 cs,vec3 cb) {return 1.0-min(vec3(1.0),(1.0-cb)/max(cs,1e-3));}\n#endif\nvec4 composite(vec4 src,vec4 dst) {vec3 co=vec3(0.0);float invDstA=1.0-dst.a;float invSrcA=1.0-src.a;\n#ifdef LAYER_BLEND_MULTIPLY\nco=invDstA*src.rgb+invSrcA*dst.rgb+src.rgb*dst.rgb;\n#endif\n#if defined(LAYER_BLEND_OVERLAY) || defined(LAYER_BLEND_HARD_LIGHT)\n#ifdef LAYER_BLEND_OVERLAY\nvec3 cond=step(dst.a,2.0*dst.rgb);\n#else\nvec3 cond=step(src.a,2.0*src.rgb);\n#endif\nvec3 case1=invDstA*src.rgb+invSrcA*dst.rgb+2.0*dst.rgb*src.rgb;vec3 case2=src.rgb+dst.rgb+dst.a*src.rgb+src.a*dst.rgb-vec3(src.a*dst.a)-2.0*dst.rgb*src.rgb;co=mix(case1,case2,cond);\n#endif\n#ifdef LAYER_BLEND_DIFFERENCE\nco=src.rgb+dst.rgb-2.0*min(src.rgb*dst.a,dst.rgb*src.a);\n#endif\n#ifdef LAYER_BLEND_EXCLUSION\nco=src.rgb+dst.rgb-2.0*src.rgb*dst.rgb;\n#endif\n#ifdef LAYER_BLEND_DARKEN\nco=src.rgb+dst.rgb-max(src.rgb*dst.a,dst.rgb*src.a);\n#endif\n#ifdef LAYER_BLEND_LIGHTEN\nco=src.rgb+dst.rgb-min(src.rgb*dst.a,dst.rgb*src.a);\n#endif\n#ifdef LAYER_BLEND_UNPREMULTIPLIED\nvec3 cs=src.rgb/src.a;vec3 cb=dst.a > 0.0 ? dst.rgb/dst.a : vec3(0.0);vec3 blended=vec3(0.0);\n#ifdef LAYER_BLEND_SOFT_LIGHT\nblended=softLight(cs,cb);\n#endif\n#ifdef LAYER_BLEND_COLOR_DODGE\nblended=colorDodge(cs,cb);\n#endif\n#ifdef LAYER_BLEND_COLOR_BURN\nblended=colorBurn(cs,cb);\n#endif\n#ifdef LAYER_BLEND_HUE\nblended=setLum(setSat(cs,sat(cb)),lum(cb));\n#endif\n#ifdef LAYER_BLEND_SATURATION\nblended=setLum(setSat(cb,sat(cs)),lum(cb));\n#endif\n#ifdef LAYER_BLEND_COLOR\nblended=setLum(cs,lum(cb));\n#endif\n#ifdef LAYER_BLEND_LUMINOSITY\nblended=setLum(cb,lum(cs));\n#endif\nco=invDstA*src.rgb+invSrcA*dst.rgb+src.a*dst.a*blended;\n#endif\nreturn vec4(co,src.a+dst.a*invSrcA);}\n#endif\nvoid main() {ivec2 texel=ivec2(gl_FragCoord.xy);\n#ifdef OVERDRAW_INSPECTOR\nfragColor=texelFetch(u_image,texel,0);\n#else\n#ifdef LAYER_SCALED\nhighp vec2 place=clamp((gl_FragCoord.xy-u_image_place.xy)*u_image_place.zw,u_image_bounds.xy+0.5,u_image_bounds.xy+u_image_bounds.zw-0.5);vec4 src=texture(u_image,place/vec2(textureSize(u_image,0)))*u_opacity;\n#else\nvec4 src=texelFetch(u_image,texel,0)*u_opacity;\n#endif\nif (src.a==0.0) {discard;}\n#ifdef LAYER_BLEND\nvec4 dst=texelFetch(u_backdrop,texel-ivec2(u_backdrop_offset),0);fragColor=composite(src,dst);\n#else\nfragColor=src;\n#endif\n#endif\n}", "layout(location=0) in vec2 a_pos;void main() {gl_Position=vec4(a_pos.x*2.0-1.0,1.0-a_pos.y*2.0,0.0,1.0);}"),
  	raster: prepare("uniform float u_fade_t;uniform float u_opacity;uniform sampler2D u_image0;uniform sampler2D u_image1;in vec3 v_pos0;in vec3 v_pos1;uniform float u_brightness_low;uniform float u_brightness_high;uniform float u_saturation_factor;uniform float u_contrast_factor;uniform vec3 u_spin_weights;void main() {vec4 color0=texture(u_image0,v_pos0.xy/v_pos0.z);vec4 color1=texture(u_image1,v_pos1.xy/v_pos1.z);if (color0.a > 0.0) {color0.rgb=color0.rgb/color0.a;}if (color1.a > 0.0) {color1.rgb=color1.rgb/color1.a;}vec4 color=mix(color0,color1,u_fade_t);color.a*=u_opacity;vec3 rgb=color.rgb;rgb=vec3(dot(rgb,u_spin_weights.xyz),dot(rgb,u_spin_weights.zxy),dot(rgb,u_spin_weights.yzx));float average=(color.r+color.g+color.b)/3.0;rgb+=(average-rgb)*u_saturation_factor;rgb=(rgb-0.5)*u_contrast_factor+0.5;vec3 u_high_vec=vec3(u_brightness_low,u_brightness_low,u_brightness_low);vec3 u_low_vec=vec3(u_brightness_high,u_brightness_high,u_brightness_high);fragColor=vec4(mix(u_high_vec,u_low_vec,rgb)*color.a,color.a);\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "uniform vec2 u_tl_parent;uniform float u_scale_parent;uniform float u_buffer_scale;uniform vec3 u_image_warp;uniform vec4 u_coords_top;uniform vec4 u_coords_bottom;layout(location=0) in vec2 a_pos;out vec3 v_pos0;out vec3 v_pos1;void main() {vec2 fractionalPos=a_pos/8192.0;vec2 topLeft=u_coords_top.xy;vec2 topRight=u_coords_top.zw;vec2 bottomLeft=u_coords_bottom.xy;vec2 bottomRight=u_coords_bottom.zw;vec2 bilinearPos=mix(mix(topLeft,topRight,fractionalPos.x),mix(bottomLeft,bottomRight,fractionalPos.x),fractionalPos.y);float denominator=dot(u_image_warp.xy,fractionalPos)+1.0;vec2 acrossTop=topRight-topLeft+u_image_warp.x*topRight;vec2 downLeft=bottomLeft-topLeft+u_image_warp.y*bottomLeft;vec2 projectivePos=(acrossTop*fractionalPos.x+downLeft*fractionalPos.y+topLeft)/denominator;vec2 position=mix(projectivePos,bilinearPos,u_image_warp.z);gl_Position=projectTile(position,position);vec2 texturePos=((fractionalPos-0.5)/u_buffer_scale)+0.5;\n#ifdef GLOBE\nif (a_pos.y <-32767.5) {texturePos.y=0.0;}if (a_pos.y > 32766.5) {texturePos.y=1.0;}\n#endif\nfloat perspectiveRatio=mix(1.0/denominator,1.0,u_image_warp.z);v_pos0=vec3(texturePos*perspectiveRatio,perspectiveRatio);vec2 parentPos=(texturePos*u_scale_parent)+u_tl_parent;v_pos1=vec3(parentPos*perspectiveRatio,perspectiveRatio);}"),
 -	symbolIcon: prepare("uniform sampler2D u_texture;in vec2 v_tex;in float v_total_opacity;void main() {fragColor=texture(u_texture,v_tex)*v_total_opacity;\n#ifdef OVERDRAW_INSPECTOR\nfragColor=vec4(1.0);\n#endif\n}", "layout(location=0) in vec4 a_pos_offset;layout(location=1) in uvec4 a_data;layout(location=2) in vec4 a_pixeloffset;layout(location=3) in vec3 a_projected_pos;layout(location=4) in uint a_fade_opacity;layout(location=5) in float a_height_offset;uniform bool u_is_size_zoom_constant;uniform bool u_is_size_feature_constant;uniform highp float u_size_t;uniform highp float u_size;uniform bool u_rotate_symbol;uniform mat4 u_label_plane_matrix;uniform mat4 u_coord_matrix;uniform bool u_is_text;uniform bool u_pitch_with_map;uniform vec2 u_texsize;uniform bool u_is_along_line;uniform bool u_is_variable_anchor;uniform vec2 u_translation;uniform float u_pitched_scale;uniform bool u_is_offset;uniform bool u_height_anchor_ground;out vec2 v_tex;out float v_total_opacity;\n#pragma maplibre: define lowp float opacity\nvoid main() {\n#pragma maplibre: initialize lowp float opacity\nvec2 a_pos=a_pos_offset.xy;vec2 a_offset=a_pos_offset.zw;vec2 a_tex=vec2(a_data.xy);vec2 a_size=vec2(a_data.zw);float a_size_min=float(a_data.z >> 1u);vec2 a_pxoffset=a_pixeloffset.xy;vec2 a_minFontScale=a_pixeloffset.zw/256.0;float ele=a_height_offset+(u_height_anchor_ground ? get_elevation(a_pos) : 0.0);highp float segment_angle=-a_projected_pos[2];float size;if (!u_is_size_zoom_constant && !u_is_size_feature_constant) {size=mix(a_size_min,a_size[1],u_size_t)/128.0;} else if (u_is_size_zoom_constant && !u_is_size_feature_constant) {size=a_size_min/128.0;} else {size=u_size;}vec2 translated_a_pos=a_pos+u_translation;vec4 projectedPoint=projectTileWithElevation(translated_a_pos,ele);vec2 fade_opacity=unpack_opacity(a_fade_opacity);float fade_change=mix(-u_symbol_fade_change,u_symbol_fade_change,fade_opacity[1]);float visibility=calculate_visibility(projectedPoint);v_total_opacity=opacity*max(0.0,min(visibility,fade_opacity[0]+fade_change));if (v_total_opacity < 0.1){gl_Position=vec4(-2.,-2.,-2.,1.);return;}highp float camera_to_anchor_distance=projectedPoint.w;highp float distance_ratio=u_pitch_with_map ?\ncamera_to_anchor_distance/u_camera_to_center_distance :\nu_camera_to_center_distance/camera_to_anchor_distance;highp float perspective_ratio=clamp(0.5+0.5*distance_ratio,0.0,4.0);if (!u_is_offset) {size*=perspective_ratio;}float fontScale=u_is_text ? size/24.0 : size;highp float symbol_rotation=0.0;if (u_rotate_symbol) {vec4 offsetProjectedPoint=projectTileWithElevation(translated_a_pos+vec2(1,0),ele);vec2 a=projectedPoint.xy/projectedPoint.w;vec2 b=offsetProjectedPoint.xy/offsetProjectedPoint.w;symbol_rotation=atan((b.y-a.y)/u_aspect_ratio,b.x-a.x);}highp float angle_sin=sin(segment_angle+symbol_rotation);highp float angle_cos=cos(segment_angle+symbol_rotation);mat2 rotation_matrix=mat2(angle_cos,-1.0*angle_sin,angle_sin,angle_cos);vec4 projected_pos;if (u_is_along_line || u_is_variable_anchor) {projected_pos=vec4(a_projected_pos.xy,ele,1.0);} else if (u_pitch_with_map) {projected_pos=u_label_plane_matrix*vec4(a_projected_pos.xy+u_translation,ele,1.0);} else {projected_pos=u_label_plane_matrix*projectTileWithElevation(a_projected_pos.xy+u_translation,ele);}float z=float(u_pitch_with_map)*projected_pos.z/projected_pos.w;float projectionScaling=1.0;\n#ifdef GLOBE\nif(u_pitch_with_map) {float anchor_pos_tile_y=(u_coord_matrix*vec4(projected_pos.xy/projected_pos.w,z,1.0)).y;projectionScaling=mix(projectionScaling,1.0/circumferenceRatioAtTileY(anchor_pos_tile_y)*u_pitched_scale,u_projection_transition);}\n#endif\nvec4 finalPos=u_coord_matrix*vec4(projected_pos.xy/projected_pos.w+rotation_matrix*(a_offset/32.0*max(a_minFontScale,fontScale)+a_pxoffset/16.0)*projectionScaling,z,1.0);if(u_pitch_with_map) {finalPos=projectTileWithElevation(finalPos.xy,finalPos.z);}gl_Position=finalPos;v_tex=a_tex/u_texsize;}"),
@@ -302,7 +451,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	terrain: prepare("uniform sampler2D u_texture;in vec2 v_texture_pos;void main() {fragColor=texture(u_texture,vec2(v_texture_pos.x,1.0-v_texture_pos.y));}", "layout(location=0) in vec3 a_pos3d;uniform float u_ele_delta;out vec2 v_texture_pos;invariant gl_Position;void main() {float ele=get_elevation(a_pos3d.xy);float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;v_texture_pos=a_pos3d.xy/8192.0;gl_Position=projectTileFor3D(a_pos3d.xy,ele-ele_delta);}"),
  	terrainDepth: prepare("in float v_depth;const highp vec4 bitSh=vec4(256.*256.*256.,256.*256.,256.,1.);const highp vec4 bitMsk=vec4(0.,vec3(1./256.0));highp vec4 pack(highp float value) {highp vec4 comp=fract(value*bitSh);comp-=comp.xxyz*bitMsk;return comp;}void main() {fragColor=pack(v_depth);}", "layout(location=0) in vec3 a_pos3d;uniform float u_ele_delta;out float v_depth;void main() {float ele=get_elevation(a_pos3d.xy);float ele_delta=a_pos3d.z==1.0 ? u_ele_delta : 0.0;gl_Position=projectTileFor3D(a_pos3d.xy,ele-ele_delta);v_depth=gl_Position.z/gl_Position.w;}"),
  	terrainHeight: prepare("in highp float v_elevation;void main() {fragColor=vec4(v_elevation,0.0,0.0,1.0);}", "layout(location=0) in vec3 a_pos3d;uniform vec4 u_tile_bounds;out highp float v_elevation;void main() {v_elevation=get_elevation(a_pos3d.xy);vec2 position=u_tile_bounds.xy+a_pos3d.xy/8192.0*u_tile_bounds.zw;gl_Position=vec4(position.x*2.0-1.0,1.0-position.y*2.0,0.0,1.0);}"),
-@@ -42157,6 +42359,11 @@ var Framebuffer = class {
+@@ -42157,6 +42442,11 @@ var Framebuffer = class {
  			const renderbuffer = this.depthAttachment.get();
  			if (renderbuffer) gl.deleteRenderbuffer(renderbuffer);
  		}
@@ -314,7 +463,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		gl.deleteFramebuffer(this.framebuffer);
  	}
  };
-@@ -42613,6 +42820,7 @@ function updateTerrainUniformBuffer(buffer, terrain) {
+@@ -42613,6 +42903,7 @@ function updateTerrainUniformBuffer(buffer, terrain) {
  const ZERO = 0;
  const ONE = 1;
  const ONE_MINUS_SRC_COLOR = 769;
@@ -322,7 +471,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  const ONE_MINUS_SRC_ALPHA = 771;
  var ColorMode = class {
  	constructor(blendFunction, blendColor, mask) {
-@@ -42646,6 +42854,13 @@ ColorMode.plusLighter = new ColorMode([ONE, ONE], Color.transparent, [
+@@ -42646,6 +42937,13 @@ ColorMode.plusLighter = new ColorMode([ONE, ONE], Color.transparent, [
  	true,
  	true
  ]);
@@ -336,7 +485,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  ColorMode.screen = new ColorMode([ONE, ONE_MINUS_SRC_COLOR], Color.transparent, [
  	true,
  	true,
-@@ -42839,7 +43054,7 @@ var Context = class {
+@@ -42839,7 +43137,7 @@ var Context = class {
  		if (sampledThisFrame) this.gl.flush();
  		if (!fbo) {
  			fbo = this.createFramebuffer(width, height, true, true);
@@ -345,7 +494,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  			fbo.depthAttachment.set(this.createRenderbuffer(this.gl.DEPTH_STENCIL, width, height));
  		} else if (fbo.width !== width || fbo.height !== height) fbo.resizeOffscreenTarget(width, height);
  		if (colorTexture) fbo.colorAttachment.set(colorTexture.texture);
-@@ -43326,6 +43541,9 @@ const fillPatternUniforms = (context, locations) => ({
+@@ -43326,6 +43624,9 @@ const fillPatternUniforms = (context, locations) => ({
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
  	"u_sdf_pattern": new Uniform1i(context, locations.u_sdf_pattern),
@@ -355,7 +504,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	"u_fill_translate": new Uniform2f(context, locations.u_fill_translate)
  });
  const fillOutlineUniforms = (context, locations) => ({ "u_fill_translate": new Uniform2f(context, locations.u_fill_translate) });
-@@ -43337,16 +43555,40 @@ const fillOutlinePatternUniforms = (context, locations) => ({
+@@ -43337,16 +43638,40 @@ const fillOutlinePatternUniforms = (context, locations) => ({
  	"u_scale": new Uniform3f(context, locations.u_scale),
  	"u_fade": new Uniform1f(context, locations.u_fade),
  	"u_sdf_pattern": new Uniform1i(context, locations.u_sdf_pattern),
@@ -399,7 +548,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  // src/webgl/program/circle_program.ts
  const circleUniforms = (context, locations) => ({
  	"u_scale_with_map": new Uniform1i(context, locations.u_scale_with_map),
-@@ -43531,6 +43773,12 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
+@@ -43531,6 +43856,12 @@ const colorReliefUniformValues = (layer, dem, colorRampSize = 0) => {
  	};
  };
  // src/webgl/program/line_program.ts
@@ -412,7 +561,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  const lineUniforms = (context, locations) => ({
  	"u_translation": new Uniform2f(context, locations.u_translation),
  	"u_ratio": new Uniform1f(context, locations.u_ratio)
-@@ -43635,14 +43883,47 @@ function calculateTileRatio(tile, projectedCamera) {
+@@ -43635,14 +43966,69 @@ function calculateTileRatio(tile, projectedCamera) {
  function calculateTranslation(projectedCamera, tile, layer) {
  	return translatePosition(projectedCamera, tile, layer.paint.get("line-translate"), layer.paint.get("line-translate-anchor"));
  }
@@ -426,15 +575,37 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +	"u_offset": new Uniform2f(context, locations.u_offset),
 +	"u_bounds": new Uniform4f(context, locations.u_bounds),
 +	"u_tint": new Uniform4f(context, locations.u_tint),
-+	"u_decay": new Uniform1f(context, locations.u_decay)
++	"u_decay": new Uniform1f(context, locations.u_decay),
++	"u_rough": new Uniform2f(context, locations.u_rough),
++	"u_noise_at": new Uniform4f(context, locations.u_noise_at),
++	"u_noise_axis": new Uniform4f(context, locations.u_noise_axis),
++	"u_noise_mix": new Uniform1f(context, locations.u_noise_mix)
 +});
 +const layerBlurModes = {
 +	"normal": 0,
 +	"inner-edge": 1,
 +	"inside": 2,
-+	"shadow": 3
++	"shadow": 3,
++	"rough": 4
 +};
-+const layerBlurUniformValues = (opacity, mode, step, offset, bounds, tint, decay) => ({
++/** [strassenraumkarte patch] Fixes the noise of the mode "rough" to the ground: two zoom levels and the share of the upper one. */
++const roughEdgeUniformValues = (layer, camera, height, pixelRatio) => {
++	const level = Math.floor(camera.zoom);
++	const part = camera.zoom - level;
++	const { x, y } = MercatorCoordinate.fromLngLat(camera.center);
++	const at = (zoom) => [x, y].map((v) => v * 512 * 2 ** zoom % 1024);
++	const scale = 1 / (pixelRatio * 2 ** part);
++	const angle = camera.bearingInRadians;
++	return {
++		"u_rough": [layer.paint.get(`${layer.type}-layer-roughness`), layer.paint.get(`${layer.type}-layer-edge-shade`)],
++		"u_noise_at": [...at(level), ...at(level + 1)],
++		"u_noise_axis": [Math.cos(angle) * scale, Math.sin(angle) * scale, camera.centerPoint.x * pixelRatio, height - camera.centerPoint.y * pixelRatio],
++		"u_noise_mix": part
++	};
++};
++const noRoughEdge = { "u_rough": [0, 0], "u_noise_at": [0, 0, 0, 0], "u_noise_axis": [0, 0, 0, 0], "u_noise_mix": 0 };
++const layerBlurUniformValues = (opacity, mode, step, offset, bounds, tint, decay, rough = noRoughEdge) => ({
++	...rough,
 +	"u_image": 0,
 +	"u_source": 1,
 +	"u_opacity": opacity,
@@ -462,7 +633,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	"u_image": textureUnit,
  	"u_backdrop": backdropTextureUnit,
  	"u_backdrop_offset": backdropOffset,
-@@ -43650,6 +43931,7 @@ const layerCompositeUniformValues = (opacity, textureUnit, backdropTextureUnit,
+@@ -43650,6 +44036,7 @@ const layerCompositeUniformValues = (opacity, textureUnit, backdropTextureUnit,
  });
  // src/webgl/program/symbol_program.ts
  const symbolIconUniforms = (context, locations) => ({
@@ -470,7 +641,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	"u_is_size_zoom_constant": new Uniform1i(context, locations.u_is_size_zoom_constant),
  	"u_is_size_feature_constant": new Uniform1i(context, locations.u_is_size_feature_constant),
  	"u_size_t": new Uniform1f(context, locations.u_size_t),
-@@ -43713,8 +43995,9 @@ const symbolTextAndIconUniforms = (context, locations) => ({
+@@ -43713,8 +44100,9 @@ const symbolTextAndIconUniforms = (context, locations) => ({
  	"u_is_offset": new Uniform1i(context, locations.u_is_offset),
  	"u_height_anchor_ground": new Uniform1i(context, locations.u_height_anchor_ground)
  });
@@ -481,7 +652,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		"u_is_size_zoom_constant": +(functionType === "constant" || functionType === "source"),
  		"u_is_size_feature_constant": +(functionType === "constant" || functionType === "camera"),
  		"u_size_t": size ? size.uSizeT : 0,
-@@ -43934,10 +44217,12 @@ const programUniforms = {
+@@ -43934,10 +44322,12 @@ const programUniforms = {
  	hillshadePrepare: hillshadePrepareUniforms,
  	colorRelief: colorReliefUniforms,
  	line: lineUniforms,
@@ -494,7 +665,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	layerComposite: layerCompositeUniforms,
  	raster: rasterUniforms,
  	symbolIcon: symbolIconUniforms,
-@@ -44117,6 +44402,15 @@ function createQuadTriangles(quadCount) {
+@@ -44117,6 +44507,15 @@ function createQuadTriangles(quadCount) {
  const identityMat4 = identity$2(/* @__PURE__ */ new Float32Array(16));
  function drawSymbols(painter, tileManager, layer, coords, frameRenderContext) {
  	if (frameRenderContext.currentPass !== "translucent") return;
@@ -510,7 +681,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	const stencilMode = StencilMode.disabled;
  	const colorMode = frameRenderContext.colorModeForRenderPass();
  	if (layer._unevaluatedLayout.hasValue("text-variable-anchor") || layer._unevaluatedLayout.hasValue("text-variable-anchor-offset")) updateVariableAnchors(coords, layer, tileManager, layer.layout.get("text-rotation-alignment"), layer.layout.get("text-pitch-alignment"), layer.paint.get("text-translate"), layer.paint.get("text-translate-anchor"), frameRenderContext);
-@@ -44231,6 +44525,10 @@ function getSymbolProgramName(isSDF, isText, bucket) {
+@@ -44231,6 +44630,10 @@ function getSymbolProgramName(isSDF, isText, bucket) {
  	else if (isSDF) return "symbolSDF";
  	else return "symbolIcon";
  }
@@ -521,7 +692,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  function drawLayerSymbols(painter, tileManager, layer, coords, isText, translate, translateAnchor, rotationAlignment, pitchAlignment, keepUpright, stencilMode, colorMode, frameRenderContext) {
  	const context = frameRenderContext.context;
  	const gl = context.gl;
-@@ -44303,7 +44601,7 @@ function drawLayerSymbols(painter, tileManager, layer, coords, isText, translate
+@@ -44303,7 +44706,7 @@ function drawLayerSymbols(painter, tileManager, layer, coords, isText, translate
  		if (isSDF) {
  			if (!(isText && bucket.iconsInText)) uniformValues = symbolSDFUniformValues(sizeData.kind, size, rotateInShader, pitchWithMap, alongLine, shaderVariableAnchor, projectedCamera, uLabelPlaneMatrix, glCoordMatrixForShader, translation, isText, texSize, hasHalo, pitchedTextRescaling, isOffset, heightAnchorGround);
  			else uniformValues = symbolTextAndIconUniformValues(sizeData.kind, size, rotateInShader, pitchWithMap, alongLine, shaderVariableAnchor, projectedCamera, uLabelPlaneMatrix, glCoordMatrixForShader, translation, texSize, texSizeIcon, pitchedTextRescaling, isOffset, heightAnchorGround);
@@ -530,7 +701,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		const state = {
  			program,
  			buffers,
-@@ -44563,7 +44861,6 @@ function getColorRampTexture(context, layer) {
+@@ -44563,7 +44966,6 @@ function getColorRampTexture(context, layer) {
  // src/webgl/draw/draw_layer_composite.ts
  /** Blend modes evaluated in the shader. Only these need a copy of the backdrop. */
  const shaderBlendDefines = {
@@ -538,7 +709,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	overlay: ["#define LAYER_BLEND;", "#define LAYER_BLEND_OVERLAY;"],
  	"hard-light": ["#define LAYER_BLEND;", "#define LAYER_BLEND_HARD_LIGHT;"],
  	difference: ["#define LAYER_BLEND;", "#define LAYER_BLEND_DIFFERENCE;"],
-@@ -44624,8 +44921,19 @@ function layerBlendsInShader(layer) {
+@@ -44624,8 +45026,19 @@ function layerBlendsInShader(layer) {
  	if (isRasterStyleLayer(layer)) return isShaderBlend(layer.paint.get("raster-layer-blend"));
  	return false;
  }
@@ -558,7 +729,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	"plus-lighter": ColorMode.plusLighter,
  	screen: ColorMode.screen
  };
-@@ -44696,22 +45004,36 @@ function getCoordsViewportBounds(coords, frameRenderContext) {
+@@ -44696,22 +45109,36 @@ function getCoordsViewportBounds(coords, frameRenderContext) {
  * The bounds only cover tiles with a bucket for the layer, since the tile draw loops skip the others.
  * A raster layer takes the whole viewport, since an image source can draw beyond its tile.
  */
@@ -600,7 +771,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	context.clear({
  		color: Color.transparent,
  		depth: 1,
-@@ -44719,47 +45041,179 @@ function prepareDrawLayerComposite(painter, tileManager, layer, coords, frameRen
+@@ -44719,47 +45146,180 @@ function prepareDrawLayerComposite(painter, tileManager, layer, coords, frameRen
  	});
  	frameRenderContext.invalidateTileClippingMasks();
  	frameRenderContext.renderTileClippingMasks(layer, coords);
@@ -630,8 +801,8 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +		pixelRatio: targetPixelRatio * scale,
 +		targetPixelRatio,
 +		multisampled: samples > 0
-+	};
-+}
+ 	};
+ }
 +/** [strassenraumkarte patch] `bounds` (x, y, width, height) in whole px, `by` px wider on each side, inside `limits`. */
 +function widenBounds([x, y, width, height], by, limits) {
 +	if (width === 0 || height === 0) return [0, 0, 0, 0];
@@ -655,7 +826,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +		framebuffer: gl.createFramebuffer(),
 +		color: gl.createRenderbuffer(),
 +		depthStencil: gl.createRenderbuffer()
- 	};
++	};
 +	context.bindFramebuffer.set(twin.framebuffer);
 +	if (twin.width === width && twin.height === height && twin.samples === samples) return;
 +	Object.assign(twin, { width, height, samples });
@@ -681,7 +852,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +	buffer.pending[offsets$1.u_device_pixel_ratio] = pixelRatio;
 +	setFrameUniformWorldSize(buffer, width, height);
 +	frameRenderContext.targetPixelRatio = pixelRatio;
- }
++}
  /**
  * Composites the layer from the scratch FBO into the target, with the layer's opacity and blend mode.
  * A blend mode evaluated in the shader has already mixed in the backdrop, so its result replaces the target.
@@ -706,26 +877,27 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
 +	const { size, bounds, scale, pixelRatio } = prepareResult;
 +	if (!finishLayerImage(painter, prepareResult, frameRenderContext)) return bindCompositeTarget(prepareResult, frameRenderContext);
 +	const { tapSpacing, decay } = layerBlurKernel(blur, pixelRatio);
-+	const pass = (from, step, passOpacity, passMode, passOffset, colorMode) => {
++	const pass = (from, step, passOpacity, passMode, passOffset, colorMode, rough) => {
 +		context.activeTexture.set(gl.TEXTURE1);
 +		painter.layerCompositeFbo.bindColorTexture();
 +		context.activeTexture.set(gl.TEXTURE0);
 +		from.bindColorTexture();
 +		context.setScissor(bounds);
-+		frameRenderContext.useProgram("layerBlur", null, true).draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, colorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, passMode, step, passOffset, bounds, tint, decay), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, frameRenderContext.projectedCamera.zoom);
++		frameRenderContext.useProgram("layerBlur", null, true).draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, colorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, passMode, step, passOffset, bounds, tint, decay, rough), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, frameRenderContext.projectedCamera.zoom);
 +		context.setScissor(null);
 +	};
 +	bindBlurTarget(painter, 0, size, context);
 +	pass(painter.layerCompositeFbo, [tapSpacing, 0], 1, 0, [0, 0], ColorMode.unblended);
 +	const last = [painter.layerBlurFbos[0], [0, tapSpacing]];
 +	const lastOffset = offset.map((v) => v * pixelRatio);
++	const rough = mode === "rough" ? roughEdgeUniformValues(layer, frameRenderContext.projectedCamera, size[1], pixelRatio) : undefined;
 +	if (scale === 1 && !isShaderBlend(blend)) {
 +		bindCompositeTarget(prepareResult, frameRenderContext);
 +		const colorMode = data.showOverdrawInspector || blend === "normal" ? frameRenderContext.colorModeForRenderPass() : fixedFunctionBlends[blend];
-+		pass(...last, opacity, layerBlurModes[mode], lastOffset, colorMode);
++		pass(...last, opacity, layerBlurModes[mode], lastOffset, colorMode, rough);
 +	} else {
 +		bindBlurTarget(painter, 1, size, context);
-+		pass(...last, 1, layerBlurModes[mode], lastOffset, ColorMode.unblended);
++		pass(...last, 1, layerBlurModes[mode], lastOffset, ColorMode.unblended, rough);
 +		compositeImage(painter, painter.layerBlurFbos[1], opacity, blend, prepareResult, layer, frameRenderContext);
 +	}
 +	frameRenderContext.layerCompositeSampled = true;
@@ -796,7 +968,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	context.setScissor(null);
  	frameRenderContext.layerCompositeSampled = true;
  }
-@@ -44847,17 +45301,27 @@ function drawLine(painter, tileManager, layer, coords, frameRenderContext) {
+@@ -44847,17 +45407,27 @@ function drawLine(painter, tileManager, layer, coords, frameRenderContext) {
  	const layerOpacity = layer.paint.get("line-layer-opacity");
  	if (opacity.constantOr(1) === 0 || width.constantOr(1) === 0 || layerOpacity === 0) return;
  	const layerBlend = layer.paint.get("line-layer-blend");
@@ -830,7 +1002,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	const dasharrayProperty = layer.paint.get("line-dasharray");
  	const dasharray = dasharrayProperty.constantOr(1);
  	const patternProperty = layer.paint.get("line-pattern");
-@@ -44869,7 +45333,7 @@ function drawLineTiles(painter, tileManager, layer, coords, frameRenderContext)
+@@ -44869,7 +45439,7 @@ function drawLineTiles(painter, tileManager, layer, coords, frameRenderContext)
  	else if (dasharray && gradient) programId = "lineGradientSDF";
  	else if (dasharray) programId = "lineSDF";
  	else if (gradient) programId = "lineGradient";
@@ -839,7 +1011,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	const context = frameRenderContext.context;
  	const gl = context.gl;
  	const projectedCamera = frameRenderContext.projectedCamera;
-@@ -44909,23 +45373,49 @@ function drawLineTiles(painter, tileManager, layer, coords, frameRenderContext)
+@@ -44909,23 +45479,49 @@ function drawLineTiles(painter, tileManager, layer, coords, frameRenderContext)
  			uniformValues = lineGradientUniformValues(projectedCamera, tile, layer, pixelRatio, bucket.lineClipsArray.length);
  			bindGradientTextures(tileManager, context, gl, layer, bucket, coord, frameRenderContext);
  		} else uniformValues = lineUniformValues(projectedCamera, tile, layer, pixelRatio);
@@ -892,7 +1064,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		return;
  	}
  	const pattern = layer.paint.get("fill-pattern");
-@@ -44995,11 +45485,11 @@ function drawFillTiles(tileManager, layer, coords, depthMode, colorMode, isOutli
+@@ -44995,11 +45591,11 @@ function drawFillTiles(tileManager, layer, coords, depthMode, colorMode, isOutli
  		if (!isOutline) {
  			indexBuffer = bucket.indexBuffer;
  			segments = bucket.segments;
@@ -906,7 +1078,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		}
  		const stencil = frameRenderContext.stencilModeForClipping(coord);
  		program.draw(context, drawMode, depthMode, stencil, colorMode, CullFaceMode.backCCW, uniformValues, terrainData, projectionData, layer.id, bucket.layoutVertexBuffer, indexBuffer, segments, layer.paint, frameRenderContext.projectedCamera.zoom, programConfiguration);
-@@ -46139,6 +46629,9 @@ var FrameRenderContext = class {
+@@ -46139,6 +46735,9 @@ var FrameRenderContext = class {
  		this.depthRangeFor3D = [0, 1];
  		this.isRenderingToTexture = false;
  		this.layerCompositeSampled = false;
@@ -916,7 +1088,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		this.nextStencilID = 1;
  		this.tileClippingMaskIDs = {};
  		this.projectedCamera = options.projectedCamera;
-@@ -47149,6 +47642,275 @@ function subscribeToSlice(store, select, listener) {
+@@ -47149,6 +47748,275 @@ function subscribeToSlice(store, select, listener) {
  		if (slice !== previous) listener(slice, previous);
  	}) };
  }
@@ -1192,7 +1364,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  // src/render/painter.ts
  /**
  * @internal
-@@ -47164,6 +47926,9 @@ var Painter = class Painter {
+@@ -47164,6 +48032,9 @@ var Painter = class Painter {
  		this.context = new Context(gl);
  		this.programCache = new ProgramCache(this.context);
  		this.layerCompositeFbo = null;
@@ -1202,7 +1374,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		this._tileTextures = {};
  		this._rttObjectRecyclePool = [];
  		this._rttSharedFbo = null;
-@@ -47284,10 +48049,11 @@ var Painter = class Painter {
+@@ -47284,10 +48155,11 @@ var Painter = class Painter {
  			coordsDescending[id] = coordsAscending[id].slice().reverse();
  			coordsDescendingSymbol[id] = tileManager.getVisibleCoordinates(true).reverse();
  		}
@@ -1215,7 +1387,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  				frameRenderContext.opaquePassCutoff = i;
  				break;
  			}
-@@ -47349,9 +48115,11 @@ var Painter = class Painter {
+@@ -47349,9 +48221,11 @@ var Painter = class Painter {
  				if (data.isRenderingGlobe && !frameRenderContext.terrain) this._renderTilesDepthBuffer(frameRenderContext);
  			}
  			const coords = (layer.type === "symbol" ? coordsDescendingSymbol : coordsDescending)[layer.source];
@@ -1227,7 +1399,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		if (fogLayerIndex >= 0 && !fogDrawn) this.drawFunctions.fog(this.skyMesh, fogOpacity, frameRenderContext);
  		if (data.isRenderingGlobe) this.drawFunctions.atmosphere(this.skyMesh, frameRenderContext);
  		if (data.showTileBoundaries) {
-@@ -47360,6 +48128,7 @@ var Painter = class Painter {
+@@ -47360,6 +48234,7 @@ var Painter = class Painter {
  		}
  		if (data.showPadding) this.drawFunctions.debugPadding(frameRenderContext);
  		if (this.renderToTexture && !data.moving) this.clearRTTPool();
@@ -1235,7 +1407,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		this.context.setDefault();
  	}
  	/**
-@@ -47386,6 +48155,41 @@ var Painter = class Painter {
+@@ -47386,6 +48261,41 @@ var Painter = class Painter {
  		this.terrainFacilitator.depthDirty = false;
  		this.drawFunctions.terrainDepth(this, frameRenderContext.terrain, frameRenderContext);
  	}
@@ -1277,7 +1449,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  	renderLayer(painter, tileManager, layer, coords, frameRenderContext) {
  		if (layer.isHidden(frameRenderContext.projectedCamera.zoom)) return;
  		if (layer.type !== "background" && layer.type !== "custom" && !(coords || []).length) return;
-@@ -47505,7 +48309,11 @@ var Painter = class Painter {
+@@ -47505,7 +48415,11 @@ var Painter = class Painter {
  			this._tileTextures = {};
  		}
  		this.destroyRTTResources();
@@ -1289,7 +1461,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		this.layerCompositeFbo = null;
  		if (this.tileExtentBuffer) this.tileExtentBuffer.destroy();
  		if (this.debugBuffer) this.debugBuffer.destroy();
-@@ -54104,6 +54912,7 @@ var Map$1 = class extends Evented {
+@@ -54104,6 +55018,7 @@ var Map$1 = class extends Evented {
  		this._zoomLevelsToOverscale = resolvedOptions.zoomLevelsToOverscale;
  		this.cancelPendingTileRequestsWhileZooming = resolvedOptions.cancelPendingTileRequestsWhileZooming === true;
  		this.setAnisotropicFilterPitch(resolvedOptions.anisotropicFilterPitch);
@@ -1297,7 +1469,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		if (resolvedOptions.reduceMotion !== void 0) browser.prefersReducedMotion = resolvedOptions.reduceMotion;
  		this._requestManager = new RequestManager(resolvedOptions.transformRequest);
  		this._container = this._resolveContainer(resolvedOptions.container);
-@@ -57220,6 +58029,7 @@ var Map$1 = class extends Evented {
+@@ -57220,6 +58135,7 @@ var Map$1 = class extends Evented {
  		this.painter.setBaseState();
  		this._renderTaskQueue.run(paintStartTimeStamp);
  		if (this._removed) return;
@@ -1305,7 +1477,7 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  		let crossFading = false;
  		if (this.style && this._styleDirty) {
  			this._styleDirty = false;
-@@ -57258,6 +58068,8 @@ var Map$1 = class extends Evented {
+@@ -57258,6 +58174,8 @@ var Map$1 = class extends Evented {
  			rotating: this.isRotating(),
  			zooming: this.isZooming(),
  			moving: this.isMoving(),
@@ -1315,10 +1487,34 @@ index 6f8c8340b5cf505e166a7a5e600894eb7dbde45a..6b3b594a38d9ae453895a19e75ead3f3
  			symbolFadeChange: this.style.placement.symbolFadeChange(now()),
  			variableOffsets: this.style.placement.variableOffsets,
 diff --git a/dist/maplibre-gl-worker-dev.mjs b/dist/maplibre-gl-worker-dev.mjs
-index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a136dd5e389 100644
+index f79d7d690631677719310cf8737980581bffebe0..13039a4c453b5c6f3219c08f834caa2069df9bcc 100644
 --- a/dist/maplibre-gl-worker-dev.mjs
 +++ b/dist/maplibre-gl-worker-dev.mjs
-@@ -3106,6 +3106,54 @@ var v8_default = {
+@@ -2624,6 +2624,23 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-constant"
+ 		},
++		"text-offset-side": {
++			"type": "enum",
++			"default": "line",
++			"values": {
++				"line": {
++
++				},
++				"reading": {
++
++				}
++			},
++			"expression": {
++				"interpolated": false,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"text-keep-upright": {
+ 			"type": "boolean",
+ 			"default": true,
+@@ -3106,6 +3123,54 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
@@ -1373,7 +1569,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -3118,6 +3166,80 @@ var v8_default = {
+@@ -3118,6 +3183,103 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -1443,7 +1639,8 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -1451,10 +1648,32 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
 +			},
 +			"property-type": "data-constant"
 +		},
++		"fill-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"fill-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -3436,6 +3558,48 @@ var v8_default = {
+@@ -3436,6 +3598,71 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -1492,7 +1711,8 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -1500,10 +1720,32 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
 +			},
 +			"property-type": "data-constant"
 +		},
++		"line-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"line-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"line-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -3850,6 +4014,17 @@ var v8_default = {
+@@ -3850,6 +4077,17 @@ var v8_default = {
  		}
  	},
  	paint_symbol: {
@@ -1521,7 +1763,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  		"icon-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -10380,6 +10555,7 @@ function stringify$1(obj) {
+@@ -10380,6 +10618,7 @@ function stringify$1(obj) {
  function getKey$1(layer) {
  	let key = "";
  	for (const k of refProperties) key += `/${stringify$1(layer[k])}`;
@@ -1529,7 +1771,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  	return key;
  }
  /**
-@@ -14022,7 +14198,18 @@ let paint$4;
+@@ -14022,7 +14261,20 @@ let paint$4;
  const getPaint$4 = () => paint$4 = paint$4 || new Properties({
  	"fill-antialias": new DataConstantProperty(latest["paint_fill"]["fill-antialias"], "fill-antialias"),
  	"fill-opacity": new DataDrivenProperty(latest["paint_fill"]["fill-opacity"], "fill-opacity"),
@@ -1545,20 +1787,24 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
 +	"fill-shadow-translate": new DataConstantProperty(latest["paint_fill"]["fill-shadow-translate"], "fill-shadow-translate"),
 +	"fill-layer-blur": new DataConstantProperty(latest["paint_fill"]["fill-layer-blur"], "fill-layer-blur"),
 +	"fill-layer-blur-mode": new DataConstantProperty(latest["paint_fill"]["fill-layer-blur-mode"], "fill-layer-blur-mode"),
++	"fill-layer-roughness": new DataConstantProperty(latest["paint_fill"]["fill-layer-roughness"], "fill-layer-roughness"),
++	"fill-layer-edge-shade": new DataConstantProperty(latest["paint_fill"]["fill-layer-edge-shade"], "fill-layer-edge-shade"),
  	"fill-layer-blend": new DataConstantProperty(latest["paint_fill"]["fill-layer-blend"], "fill-layer-blend"),
  	"fill-color": new DataDrivenProperty(latest["paint_fill"]["fill-color"], "fill-color"),
  	"fill-outline-color": new DataDrivenProperty(latest["paint_fill"]["fill-outline-color"], "fill-outline-color"),
-@@ -16619,6 +16806,9 @@ let paint$1;
+@@ -16619,6 +16871,11 @@ let paint$1;
  const getPaint$1 = () => paint$1 = paint$1 || new Properties({
  	"line-opacity": new DataDrivenProperty(latest["paint_line"]["line-opacity"], "line-opacity"),
  	"line-layer-opacity": new DataConstantProperty(latest["paint_line"]["line-layer-opacity"], "line-layer-opacity"),
 +	"line-cross-fade": new DataConstantProperty(latest["paint_line"]["line-cross-fade"], "line-cross-fade"),
 +	"line-layer-blur": new DataConstantProperty(latest["paint_line"]["line-layer-blur"], "line-layer-blur"),
 +	"line-layer-blur-mode": new DataConstantProperty(latest["paint_line"]["line-layer-blur-mode"], "line-layer-blur-mode"),
++	"line-layer-roughness": new DataConstantProperty(latest["paint_line"]["line-layer-roughness"], "line-layer-roughness"),
++	"line-layer-edge-shade": new DataConstantProperty(latest["paint_line"]["line-layer-edge-shade"], "line-layer-edge-shade"),
  	"line-layer-blend": new DataConstantProperty(latest["paint_line"]["line-layer-blend"], "line-layer-blend"),
  	"line-color": new DataDrivenProperty(latest["paint_line"]["line-color"], "line-color"),
  	"line-translate": new DataConstantProperty(latest["paint_line"]["line-translate"], "line-translate"),
-@@ -16656,6 +16846,8 @@ var LineFloorwidthProperty = class extends DataDrivenProperty {
+@@ -16656,6 +16913,8 @@ var LineFloorwidthProperty = class extends DataDrivenProperty {
  	}
  };
  let lineFloorwidthProperty;
@@ -1567,7 +1813,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  var LineStyleLayer = class extends StyleLayer {
  	constructor(layer, globalState) {
  		super(layer, line_style_layer_properties_g_default, globalState);
-@@ -16665,6 +16857,14 @@ var LineStyleLayer = class extends StyleLayer {
+@@ -16665,6 +16924,14 @@ var LineStyleLayer = class extends StyleLayer {
  			lineFloorwidthProperty.useIntegerZoom = true;
  		}
  	}
@@ -1582,7 +1828,15 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  	_handleSpecialPaintPropertyUpdate(name) {
  		if (name === "line-gradient") {
  			const expression = this.gradientExpression();
-@@ -16766,6 +16966,7 @@ const getLayout = () => layout$2 = layout$2 || new Properties({
+@@ -16754,6 +17021,7 @@ const getLayout = () => layout$2 = layout$2 || new Properties({
+ 	"text-writing-mode": new DataConstantProperty(latest["layout_symbol"]["text-writing-mode"], "text-writing-mode"),
+ 	"text-rotate": new DataDrivenProperty(latest["layout_symbol"]["text-rotate"], "text-rotate"),
+ 	"text-padding": new DataConstantProperty(latest["layout_symbol"]["text-padding"], "text-padding"),
++	"text-offset-side": new DataConstantProperty(latest["layout_symbol"]["text-offset-side"], "text-offset-side"),
+ 	"text-keep-upright": new DataConstantProperty(latest["layout_symbol"]["text-keep-upright"], "text-keep-upright"),
+ 	"text-transform": new DataDrivenProperty(latest["layout_symbol"]["text-transform"], "text-transform"),
+ 	"text-offset": new DataDrivenProperty(latest["layout_symbol"]["text-offset"], "text-offset"),
+@@ -16766,6 +17034,7 @@ const getLayout = () => layout$2 = layout$2 || new Properties({
  });
  let paint;
  const getPaint = () => paint = paint || new Properties({
@@ -1590,7 +1844,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  	"icon-opacity": new DataDrivenProperty(latest["paint_symbol"]["icon-opacity"], "icon-opacity"),
  	"icon-color": new DataDrivenProperty(latest["paint_symbol"]["icon-color"], "icon-color"),
  	"icon-halo-color": new DataDrivenProperty(latest["paint_symbol"]["icon-halo-color"], "icon-halo-color"),
-@@ -28665,7 +28866,8 @@ var LineBucketBuilder = class {
+@@ -28665,7 +28934,8 @@ var LineBucketBuilder = class {
  		if (len - first < (isPolygon ? 3 : 2)) return;
  		if (join === "bevel") miterLimit = 1.05;
  		const sharpCornerOffset = this.bucket.overscaling <= 16 ? SHARP_CORNER_OFFSET * EXTENT$1 / (512 * this.bucket.overscaling) : 0;
@@ -1600,7 +1854,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  		let currentVertex;
  		let prevVertex;
  		let nextVertex;
-@@ -28692,6 +28894,14 @@ var LineBucketBuilder = class {
+@@ -28692,6 +28962,14 @@ var LineBucketBuilder = class {
  			const approxAngle = 2 * Math.sqrt(2 - 2 * cosHalfAngle);
  			const isSharpCorner = cosHalfAngle < COS_HALF_SHARP_CORNER && prevVertex && nextVertex;
  			const lineTurnsLeft = prevNormal.x * nextNormal.y - prevNormal.y * nextNormal.x > 0;
@@ -1615,7 +1869,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  			const offsetNormal = joinNormal.mult(Math.min(miterLength, MAX_OFFSET_MITER_LENGTH));
  			const offsetFallback = clamp$2((miterLength - OFFSET_FALLBACK_START) / 5, 0, 1);
  			if (isSharpCorner && i > first) {
-@@ -28771,6 +28981,24 @@ var LineBucketBuilder = class {
+@@ -28771,6 +29049,24 @@ var LineBucketBuilder = class {
  			}
  		}
  	}
@@ -1640,7 +1894,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  	/**
  	* Add two vertices to the buffers.
  	*
-@@ -28812,9 +29040,9 @@ var LineBucketBuilder = class {
+@@ -28812,9 +29108,9 @@ var LineBucketBuilder = class {
  	* @param up - whether this is the vertex on the positive side of the normal
  	* @param segment - the segment object to add the vertex to
  	*/
@@ -1652,7 +1906,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  		if (this.lineClips) {
  			const uvX = (this.scaledDistance - this.lineClips.start) / (this.lineClips.end - this.lineClips.start);
  			this.bucket.layoutVertexArray2.emplaceBack(uvX, this.bucket.lineClipsArray.length);
-@@ -32132,6 +32360,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit, iconSiz
+@@ -32132,6 +32428,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit, iconSiz
  		fixedContentWidth = contentWidth - stretchContentWidth;
  		fixedContentHeight = contentHeight - stretchContentHeight;
  	}
@@ -1661,7 +1915,7 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  	const iconLeft = icon.x1;
  	const iconTop = icon.y1;
  	const iconWidth = icon.x2 - iconLeft;
-@@ -32185,8 +32415,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit, iconSiz
+@@ -32185,8 +32483,8 @@ function getIconQuads(shapedIcon, iconRotate, isSDFIcon, hasIconTextFit, iconSiz
  			sectionIndex: 0,
  			pixelOffsetTL,
  			pixelOffsetBR,
@@ -1673,10 +1927,10 @@ index f79d7d690631677719310cf8737980581bffebe0..0f0b6e78ba84050fbf6ec2afae3e5a13
  		};
  	};
 diff --git a/dist/maplibre-gl.d.ts b/dist/maplibre-gl.d.ts
-index 6222651c9ae92366352673bc8efbbade61695ec6..fcce851f9823a0928b90476c8b0c1b2b500e326a 100644
+index 6222651c9ae92366352673bc8efbbade61695ec6..6b45bd4d98fa0a1bb4440e817b50d1b21b98ad13 100644
 --- a/dist/maplibre-gl.d.ts
 +++ b/dist/maplibre-gl.d.ts
-@@ -2049,7 +2049,18 @@ type FillLayoutPropsPossiblyEvaluated = {
+@@ -2049,7 +2049,20 @@ type FillLayoutPropsPossiblyEvaluated = {
  type FillPaintProps = {
    "fill-antialias": DataConstantProperty<boolean>;
    "fill-opacity": DataDrivenProperty<number>;
@@ -1691,11 +1945,13 @@ index 6222651c9ae92366352673bc8efbbade61695ec6..fcce851f9823a0928b90476c8b0c1b2b
 +  "fill-shadow-blur": DataConstantProperty<number>;
 +  "fill-shadow-translate": DataConstantProperty<[number, number]>;
 +  "fill-layer-blur": DataConstantProperty<number>;
-+  "fill-layer-blur-mode": DataConstantProperty<"normal" | "inner-edge" | "inside">;
++  "fill-layer-blur-mode": DataConstantProperty<"normal" | "inner-edge" | "inside" | "rough">;
++  "fill-layer-roughness": DataConstantProperty<number>;
++  "fill-layer-edge-shade": DataConstantProperty<number>;
    "fill-layer-blend": DataConstantProperty<"normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation">;
    "fill-color": DataDrivenProperty<Color>;
    "fill-outline-color": DataDrivenProperty<Color>;
-@@ -2061,7 +2072,18 @@ type FillPaintProps = {
+@@ -2061,7 +2074,20 @@ type FillPaintProps = {
  type FillPaintPropsPossiblyEvaluated = {
    "fill-antialias": boolean;
    "fill-opacity": PossiblyEvaluatedPropertyValue<number>;
@@ -1710,31 +1966,53 @@ index 6222651c9ae92366352673bc8efbbade61695ec6..fcce851f9823a0928b90476c8b0c1b2b
 +  "fill-shadow-blur": number;
 +  "fill-shadow-translate": [number, number];
 +  "fill-layer-blur": number;
-+  "fill-layer-blur-mode": "normal" | "inner-edge" | "inside";
++  "fill-layer-blur-mode": "normal" | "inner-edge" | "inside" | "rough";
++  "fill-layer-roughness": number;
++  "fill-layer-edge-shade": number;
    "fill-layer-blend": "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
    "fill-color": PossiblyEvaluatedPropertyValue<Color>;
    "fill-outline-color": PossiblyEvaluatedPropertyValue<Color>;
-@@ -2270,6 +2292,9 @@ type LineLayoutPropsPossiblyEvaluated = {
+@@ -2270,6 +2296,11 @@ type LineLayoutPropsPossiblyEvaluated = {
  type LinePaintProps = {
    "line-opacity": DataDrivenProperty<number>;
    "line-layer-opacity": DataConstantProperty<number>;
 +  "line-cross-fade": DataConstantProperty<number>;
 +  "line-layer-blur": DataConstantProperty<number>;
-+  "line-layer-blur-mode": DataConstantProperty<"normal" | "inner-edge" | "inside">;
++  "line-layer-blur-mode": DataConstantProperty<"normal" | "inner-edge" | "inside" | "rough">;
++  "line-layer-roughness": DataConstantProperty<number>;
++  "line-layer-edge-shade": DataConstantProperty<number>;
    "line-layer-blend": DataConstantProperty<"normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation">;
    "line-color": DataDrivenProperty<Color>;
    "line-translate": DataConstantProperty<[number, number]>;
-@@ -2285,6 +2310,9 @@ type LinePaintProps = {
+@@ -2285,6 +2316,11 @@ type LinePaintProps = {
  type LinePaintPropsPossiblyEvaluated = {
    "line-opacity": PossiblyEvaluatedPropertyValue<number>;
    "line-layer-opacity": number;
 +  "line-cross-fade": number;
 +  "line-layer-blur": number;
-+  "line-layer-blur-mode": "normal" | "inner-edge" | "inside";
++  "line-layer-blur-mode": "normal" | "inner-edge" | "inside" | "rough";
++  "line-layer-roughness": number;
++  "line-layer-edge-shade": number;
    "line-layer-blend": "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
    "line-color": PossiblyEvaluatedPropertyValue<Color>;
    "line-translate": [number, number];
-@@ -2410,6 +2438,7 @@ type SymbolLayoutPropsPossiblyEvaluated = {
+@@ -2351,6 +2387,7 @@ type SymbolLayoutProps = {
+   "text-writing-mode": DataConstantProperty<Array<"horizontal" | "vertical">>;
+   "text-rotate": DataDrivenProperty<number>;
+   "text-padding": DataConstantProperty<number>;
++  "text-offset-side": DataConstantProperty<"line" | "reading">;
+   "text-keep-upright": DataConstantProperty<boolean>;
+   "text-transform": DataDrivenProperty<"none" | "uppercase" | "lowercase">;
+   "text-offset": DataDrivenProperty<[number, number]>;
+@@ -2399,6 +2436,7 @@ type SymbolLayoutPropsPossiblyEvaluated = {
+   "text-writing-mode": Array<"horizontal" | "vertical">;
+   "text-rotate": PossiblyEvaluatedPropertyValue<number>;
+   "text-padding": number;
++  "text-offset-side": "line" | "reading";
+   "text-keep-upright": boolean;
+   "text-transform": PossiblyEvaluatedPropertyValue<"none" | "uppercase" | "lowercase">;
+   "text-offset": PossiblyEvaluatedPropertyValue<[number, number]>;
+@@ -2410,6 +2448,7 @@ type SymbolLayoutPropsPossiblyEvaluated = {
    "symbol-height-anchor": "ground" | "absolute";
  };
  type SymbolPaintProps = {
@@ -1742,7 +2020,7 @@ index 6222651c9ae92366352673bc8efbbade61695ec6..fcce851f9823a0928b90476c8b0c1b2b
    "icon-opacity": DataDrivenProperty<number>;
    "icon-color": DataDrivenProperty<Color>;
    "icon-halo-color": DataDrivenProperty<Color>;
-@@ -2426,6 +2455,7 @@ type SymbolPaintProps = {
+@@ -2426,6 +2465,7 @@ type SymbolPaintProps = {
    "text-translate-anchor": DataConstantProperty<"map" | "viewport">;
  };
  type SymbolPaintPropsPossiblyEvaluated = {
@@ -1750,7 +2028,7 @@ index 6222651c9ae92366352673bc8efbbade61695ec6..fcce851f9823a0928b90476c8b0c1b2b
    "icon-opacity": PossiblyEvaluatedPropertyValue<number>;
    "icon-color": PossiblyEvaluatedPropertyValue<Color>;
    "icon-halo-color": PossiblyEvaluatedPropertyValue<Color>;
-@@ -12680,6 +12710,8 @@ type MapOptions = {
+@@ -12680,6 +12720,8 @@ type MapOptions = {
     * @defaultValue 20
     */
    anisotropicFilterPitch?: number | null;

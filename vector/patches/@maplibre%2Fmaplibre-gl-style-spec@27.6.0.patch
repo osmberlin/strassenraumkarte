@@ -1,8 +1,32 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236c99b756a 100644
+index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..32fb5d83c0a1ec9d7ceb8e322eab76a99ec8745d 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1562,6 +1562,54 @@
+@@ -1080,6 +1080,23 @@
+ 				},
+ 				"property-type": "data-constant"
+ 			},
++			"text-offset-side": {
++				"type": "enum",
++				"default": "line",
++				"values": {
++					"line": {
++
++					},
++					"reading": {
++
++					}
++				},
++				"expression": {
++					"interpolated": false,
++					"parameters": ["zoom"]
++				},
++				"property-type": "data-constant"
++			},
+ 			"text-keep-upright": {
+ 				"type": "boolean",
+ 				"default": true,
+@@ -1562,6 +1579,54 @@
  				},
  				"property-type": "data-driven"
  			},
@@ -57,7 +81,7 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
  			"fill-layer-opacity": {
  				"type": "number",
  				"default": 1,
-@@ -1574,6 +1622,80 @@
+@@ -1574,6 +1639,103 @@
  				},
  				"property-type": "data-constant"
  			},
@@ -127,7 +151,8 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
 +					},
 +					"inside": {
 +
-+					}
++					},
++					"rough": {}
 +				},
 +				"expression": {
 +					"interpolated": false,
@@ -135,10 +160,32 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
 +				},
 +				"property-type": "data-constant"
 +			},
++			"fill-layer-roughness": {
++				"type": "number",
++				"default": 0.3,
++				"minimum": 0,
++				"maximum": 0.45,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-layer-edge-shade": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
  			"fill-layer-blend": {
  				"type": "enum",
  				"values": {
-@@ -1892,6 +2014,48 @@
+@@ -1892,6 +2054,71 @@
  				},
  				"property-type": "data-constant"
  			},
@@ -176,7 +223,8 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
 +					},
 +					"inside": {
 +
-+					}
++					},
++					"rough": {}
 +				},
 +				"expression": {
 +					"interpolated": false,
@@ -184,10 +232,32 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
 +				},
 +				"property-type": "data-constant"
 +			},
++			"line-layer-roughness": {
++				"type": "number",
++				"default": 0.3,
++				"minimum": 0,
++				"maximum": 0.45,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"line-layer-edge-shade": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
  			"line-layer-blend": {
  				"type": "enum",
  				"values": {
-@@ -2306,6 +2470,17 @@
+@@ -2306,6 +2533,17 @@
  			}
  		},
  		paint_symbol: {
@@ -206,7 +276,7 @@ index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236
  				"type": "number",
  				"default": 1,
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e9432164212a5f67b 100644
+index ff25918b28e0eefd7c0d959599618f8a4cd7311b..51678da147bff47424500843b15a73f790c1882f 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -9866,6 +9866,16 @@ type FillLayerSpecification = {
@@ -226,7 +296,7 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
      "fill-layer-opacity"?: PropertyValueSpecification<number>;
      "fill-layer-opacity-transition"?: TransitionSpecification;
      /**
-@@ -9878,6 +9888,18 @@ type FillLayerSpecification = {
+@@ -9878,6 +9888,22 @@ type FillLayerSpecification = {
       * "normal"
       * ```
       */
@@ -241,11 +311,15 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
 +    "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
 +    "fill-layer-blur"?: PropertyValueSpecification<number>;
 +    /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
-+    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
++    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside" | "rough";
++    /** [strassenraumkarte patch] Share of the noise in the outline of `"rough"`. */
++    "fill-layer-roughness"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] How much darker the edge of `"rough"` gets. */
++    "fill-layer-edge-shade"?: PropertyValueSpecification<number>;
      "fill-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
      /**
       * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -10049,6 +10071,12 @@ type LineLayerSpecification = {
+@@ -10049,6 +10075,16 @@ type LineLayerSpecification = {
       * "normal"
       * ```
       */
@@ -254,11 +328,24 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
 +    /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
 +    "line-layer-blur"?: PropertyValueSpecification<number>;
 +    /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
-+    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
++    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside" | "rough";
++    /** [strassenraumkarte patch] Share of the noise in the outline of `"rough"`. */
++    "line-layer-roughness"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] How much darker the edge of `"rough"` gets. */
++    "line-layer-edge-shade"?: PropertyValueSpecification<number>;
      "line-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
      /**
       * The color with which the line will be drawn.
-@@ -10514,6 +10542,8 @@ type SymbolLayerSpecification = {
+@@ -10444,6 +10480,8 @@ type SymbolLayerSpecification = {
+      * true
+      * ```
+      */
++    /** [strassenraumkarte patch] Side of a `text-offset` along a line: from the direction of the `line`, or as you read it. */
++    "text-offset-side"?: "line" | "reading";
+     "text-keep-upright"?: PropertyValueSpecification<boolean>;
+     /**
+      * Specifies how to capitalize text, similar to the CSS `text-transform` property.
+@@ -10514,6 +10552,8 @@ type SymbolLayerSpecification = {
       * 1
       * ```
       */
@@ -267,7 +354,7 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
      "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
      "icon-opacity-transition"?: TransitionSpecification;
      /**
-@@ -11567,6 +11597,16 @@ type AllPaintProperties = {
+@@ -11567,6 +11607,16 @@ type AllPaintProperties = {
     * 1
     * ```
     */
@@ -284,7 +371,7 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
    "fill-layer-opacity"?: PropertyValueSpecification<number>;
    "fill-layer-opacity-transition"?: TransitionSpecification;
    /**
-@@ -11579,6 +11619,18 @@ type AllPaintProperties = {
+@@ -11579,6 +11629,22 @@ type AllPaintProperties = {
     * "normal"
     * ```
     */
@@ -299,11 +386,15 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
 +  "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
 +  "fill-layer-blur"?: PropertyValueSpecification<number>;
 +  /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
-+  "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
++  "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside" | "rough";
++  /** [strassenraumkarte patch] Share of the noise in the outline of `"rough"`. */
++  "fill-layer-roughness"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] How much darker the edge of `"rough"` gets. */
++  "fill-layer-edge-shade"?: PropertyValueSpecification<number>;
    "fill-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
    /**
     * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
-@@ -11655,6 +11707,12 @@ type AllPaintProperties = {
+@@ -11655,6 +11721,16 @@ type AllPaintProperties = {
     * "normal"
     * ```
     */
@@ -312,11 +403,15 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
 +  /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
 +  "line-layer-blur"?: PropertyValueSpecification<number>;
 +  /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
-+  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
++  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside" | "rough";
++  /** [strassenraumkarte patch] Share of the noise in the outline of `"rough"`. */
++  "line-layer-roughness"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] How much darker the edge of `"rough"` gets. */
++  "line-layer-edge-shade"?: PropertyValueSpecification<number>;
    "line-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
    /**
     * The color with which the line will be drawn.
-@@ -11732,6 +11790,8 @@ type AllPaintProperties = {
+@@ -11732,6 +11808,8 @@ type AllPaintProperties = {
     * 1
     * ```
     */
@@ -325,11 +420,44 @@ index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e94321642
    "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
    "icon-opacity-transition"?: TransitionSpecification;
    /**
+@@ -12659,6 +12737,8 @@ type AllLayoutProperties = {
+    * true
+    * ```
+    */
++  /** [strassenraumkarte patch] Side of a `text-offset` along a line: from the direction of the `line`, or as you read it. */
++  "text-offset-side"?: "line" | "reading";
+   "text-keep-upright"?: PropertyValueSpecification<boolean>;
+   /**
+    * Specifies how to capitalize text, similar to the CSS `text-transform` property.
 diff --git a/dist/reference/v8.json.mjs b/dist/reference/v8.json.mjs
-index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e306fcf4d1 100644
+index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..411fa7a6117f459e59bd746018d25be7069fcc83 100644
 --- a/dist/reference/v8.json.mjs
 +++ b/dist/reference/v8.json.mjs
-@@ -1558,6 +1558,54 @@ var v8_default = {
+@@ -1076,6 +1076,23 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-constant"
+ 		},
++		"text-offset-side": {
++			"type": "enum",
++			"default": "line",
++			"values": {
++				"line": {
++
++				},
++				"reading": {
++
++				}
++			},
++			"expression": {
++				"interpolated": false,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"text-keep-upright": {
+ 			"type": "boolean",
+ 			"default": true,
+@@ -1558,6 +1575,54 @@ var v8_default = {
  			},
  			"property-type": "data-driven"
  		},
@@ -384,7 +512,7 @@ index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e3
  		"fill-layer-opacity": {
  			"type": "number",
  			"default": 1,
-@@ -1570,6 +1618,80 @@ var v8_default = {
+@@ -1570,6 +1635,103 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -454,7 +582,8 @@ index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e3
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -462,10 +591,32 @@ index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e3
 +			},
 +			"property-type": "data-constant"
 +		},
++		"fill-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"fill-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -1888,6 +2010,48 @@ var v8_default = {
+@@ -1888,6 +2050,71 @@ var v8_default = {
  			},
  			"property-type": "data-constant"
  		},
@@ -503,7 +654,8 @@ index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e3
 +				},
 +				"inside": {
 +
-+				}
++				},
++				"rough": {}
 +			},
 +			"expression": {
 +				"interpolated": false,
@@ -511,10 +663,32 @@ index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e3
 +			},
 +			"property-type": "data-constant"
 +		},
++		"line-layer-roughness": {
++			"type": "number",
++			"default": 0.3,
++			"minimum": 0,
++			"maximum": 0.45,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"line-layer-edge-shade": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
  		"line-layer-blend": {
  			"type": "enum",
  			"values": {
-@@ -2302,6 +2466,17 @@ var v8_default = {
+@@ -2302,6 +2529,17 @@ var v8_default = {
  		}
  	},
  	paint_symbol: {

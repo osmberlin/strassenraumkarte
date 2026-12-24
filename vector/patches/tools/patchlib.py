@@ -41,13 +41,14 @@ def edit_shader(name, *pairs):
     MAIN.write_text(text.replace(lines[0], line))
 
 
-def add_property(name, before, doc, *, type="number", default=0, ts=None, evaluated=None, data_driven=False, parameters=("zoom", "global-state"), **rest):
-    """Add a paint property in front of the property `before`: spec JSON, property tables and types.
+def add_property(name, before, doc, *, type="number", default=0, ts=None, evaluated=None, data_driven=False, parameters=("zoom", "global-state"), layer=None, group="paint", **rest):
+    """Add a paint property (`group="layout"`: a layout property) in front of the property `before`: spec JSON, property tables and types.
 
     `ts` is its type in a style, `evaluated` the one in the renderer (default: the same).
+    `layer`: its type, if the name does not start with it.
     """
-    layer = name.split("-")[0]
-    group = f"paint_{layer}"
+    layer = layer or name.split("-")[0]
+    group = f"{group}_{layer}"
 
     def js(value, indent):
         import json
