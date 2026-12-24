@@ -36,7 +36,7 @@ them in full.
 
 Composited layers (shadow, glow, opacity, groups) were drawn through images as large as the screen.
 They now cover only their content, and use one pixel per CSS px when they are blurred or the map
-moves ([apply-scratch-images.py](../../../vector/patches/tools/apply-scratch-images.py)).
+moves (today [apply-layer-composite.py](../../../vector/patches/tools/apply-layer-composite.py)).
 Multisampled image area per frame on a Retina display, in screens:
 
 | Location | Before | At rest | Moving |
@@ -46,7 +46,7 @@ Multisampled image area per frame on a Retina display, in screens:
 
 A complete frame still takes 80 to 200 ms in dense places on a Retina display. While the map moves it
 therefore shows the last finished picture and draws the next one over several frames
-([apply-moving-image.py](../../../vector/patches/tools/apply-moving-image.py)). Frames per second while
+([apply-progressive-movement.py](../../../vector/patches/tools/apply-progressive-movement.py)). Frames per second while
 moving 760 px/s, 1440 × 900 on a Retina display:
 
 | Location | Before | Now |
@@ -54,6 +54,8 @@ moving 760 px/s, 1440 × 900 on a Retina display:
 | Intersection | 19 | 60 |
 | Dense housing | 11 | 55 |
 | Playground | 12 | 55 |
+
+Numbers of MapLibre 6.0.0; for the current version see [Speed](../../maplibre-patches.md#speed).
 
 A new picture is ready 3 to 5 times per second. In between, the edge that comes into view shows plain
 areas and buildings without trees, cars and shadows, here at the right and at the bottom:

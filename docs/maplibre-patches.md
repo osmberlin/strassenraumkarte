@@ -19,26 +19,49 @@ propose it upstream, move it to a fork and write it against the TypeScript sourc
 - New style properties also have to exist in `@maplibre/maplibre-gl-style-spec` (types and the
   reference JSON in both `index.mjs` and `index.cjs` — Bun loads the CJS build), or
   `bun run validate-style` and `tsc` reject them. That is the second patch file.
-- The minified production bundles are **not** patched. A production build therefore ships the
-  larger dev bundle until a patch is upstreamed or moved to a fork build.
+- The minified bundles (`dist/maplibre-gl.mjs`, `dist/maplibre-gl-worker.mjs`) are **not** patched.
+  A production build therefore ships the larger dev bundle until a patch is upstreamed or moved to
+  a fork build.
 
 ## Changing a patch
 
+The scripts in `vector/patches/tools/` are the source of the patches. Do not edit the `.patch` files
+or `node_modules` by hand. `apply-all.py` runs the scripts on the released packages in a fixed order,
+because some build on others.
+
+1. Change or add a script (a new one also goes into `ORDER` in `apply-all.py`).
+2. Remove the two lines in `patchedDependencies` (`vector/package.json`) and run `bun install`, to get
+   the released files back.
+3. Make the patches again:
+
 ```bash
 cd vector
-bun patch maplibre-gl@6.0.0          # makes node_modules/maplibre-gl editable
-# edit node_modules/maplibre-gl/dist/maplibre-gl-dev.mjs (renderer)
-#      node_modules/maplibre-gl/dist/maplibre-gl-shared-dev.mjs (spec JSON, paint properties, worker code)
-#      node_modules/maplibre-gl/dist/maplibre-gl.d.ts (types)
+bun patch maplibre-gl@6.23.0
+bun patch @maplibre/maplibre-gl-style-spec@27.6.0
+python3 patches/tools/apply-all.py
 bun patch --commit node_modules/maplibre-gl
+bun patch --commit node_modules/@maplibre/maplibre-gl-style-spec
 rm -rf node_modules/.vite            # Vite caches the pre-bundled dependency
-bun run dev
 ```
 
+`patchlib.py` has the helpers. Since 6.23 the code that the main thread and the worker share is in both
+`maplibre-gl-dev.mjs` and `maplibre-gl-worker-dev.mjs`, so most edits go into both.
 The bundles keep `//#region src/…` markers, so the upstream source file of any function is easy
 to find (`node_modules/maplibre-gl/src` has the TypeScript for reference).
 
-When bumping `maplibre-gl`, the patch has to be re-applied by hand against the new version.
+**New MapLibre version:** change the versions, run the scripts and port each one that stops with an
+error. Then check the result:
+
+| Check | Must stay at |
+|---|---|
+| `bun run check`, `bun run e2e` | pass |
+| `bun run screenshots` | 0.23 % mean difference to QGIS |
+| `bun run scripts/measure-movement.ts` (nothing else running) | about 60 fps while moving |
+| Other places, also between two zoom levels, next to the [online version](https://strassenraumkarte-preview.netlify.app) | no hard edges in shadows |
+
+The last one matters: the eight places of `screenshots` have whole zoom levels and missed a shadow with a
+hard edge. Outside the box of a layer (`bounds`) an offscreen image still holds the previous layer, so a
+shader must never read there.
 
 ## Pitfalls we hit (read before debugging a blank map)
 
@@ -67,28 +90,26 @@ When bumping `maplibre-gl`, the patch has to be re-applied by hand against the n
 
 ## Patches
 
-Every patch has a script in `vector/patches/tools/` that made the edit. Its docstring says how the
-patch works; the scripts stop with an error if MapLibre's code changed. The style compiler
-([maplibre-qgis-compiler.md](./maplibre-qgis-compiler.md)) sets the properties, nobody writes them
-by hand.
+Each script's docstring says how its patch works; the scripts stop with an error if MapLibre's code
+changed. The style compiler ([maplibre-qgis-compiler.md](./maplibre-qgis-compiler.md)) sets the
+properties, nobody writes them by hand.
 
 ### Compositing: draw a layer into an image first, then onto the map
 
 | Property | What it does | Script |
 |---|---|---|
-| `{fill,line}-layer-blend` | `multiply`, `screen`, `plus` for the whole layer. Names follow [style-spec#1661](https://github.com/maplibre/maplibre-style-spec/issues/1661) | (first patch, by hand) |
+| `{fill,line}-layer-blend` | Part of MapLibre since 6.20. We only draw `multiply` with a blend function of the GPU: MapLibre's shader needs a copy of the map for each layer and cannot read from multisampled images | `apply-multiply-fixed-function.py` |
 | `symbol-layer-opacity` | Opacity of the finished layer: overlapping tree crowns do not add up | `apply-symbol-layer-opacity.py` |
-| `metadata: {"layer-group": {id, opacity, blend, blur}}` | Consecutive layers with the same `id` become one image. A car hides its own shadow first, then both turn transparent | `apply-layer-group.py`, `apply-group-blur.py` |
+| `metadata: {"layer-group": {id, opacity, blend, blur}}` | Consecutive layers with the same `id` become one image. A car hides its own shadow first, then both turn transparent | `apply-layer-group.py` |
 | – | Order: nothing opaque is drawn ahead of these images, else they would cover areas above them | `apply-composite-order.py` |
-| – | Multisampled images, so area edges are exact without the extra outline | `apply-msaa-and-qgis-blur.py` |
-| – | Speed: these images are only as large as their content. Blurred ones, and all while the map moves, have one pixel per CSS px on Retina displays | `apply-scratch-images.py` |
+| – | Multisampled images for areas without outline, so their edges are exact. Blurred images, and all while the map moves, have one pixel per CSS px on Retina displays | `apply-layer-composite.py` |
 
 ### Shadow, glow, blur
 
 | Property | What it does | Script |
 |---|---|---|
-| `{fill,line}-layer-blur` | Blur radius in px, with the kernel of QGIS ("stack blur" up to 16 px, Gauss above) | `apply-layer-blur.py`, `apply-msaa-and-qgis-blur.py` |
-| `{fill,line}-layer-blur-mode` | `normal`; `inner-edge` = inner shadow; `inside` = blurred, but only within the area | `apply-layer-blur-mode.py`, `apply-group-blur.py` |
+| `{fill,line}-layer-blur` | Blur radius in px, with the kernel of QGIS ("stack blur" up to 16 px, Gauss above) | `apply-layer-blur.py` |
+| `{fill,line}-layer-blur-mode` | `normal`; `inner-edge` = inner shadow; `inside` = blurred, but only within the area | `apply-layer-blur.py` |
 | `fill-shadow-color`, `-opacity`, `-blur`, `-translate` | The layer casts its shadow itself | `apply-fill-shadow.py` |
 
 ### Textures
@@ -108,15 +129,27 @@ by hand.
 | `line-cross-fade` | Opacity falls from one side of the line to the other (QGIS "Lineburst", kerb shade). Where parts of the line overlap in a corner, only the nearest one is drawn, through the depth buffer. Sharp corners of lines with an offset still stick out | `apply-line-cross-fade.py`, `apply-line-cross-fade-corners.py` |
 | – | Icons do not show their neighbours in the sprite at their edges | `apply-symbol-centroid.py` |
 | `content` box in the sprite JSON | Upright icons start on a whole pixel while the map rests | `apply-icon-snap.py` |
-| – | The map stops redrawing when a symbol layer is outside its zoom range | `apply-placement-rest.py` |
 
 ### Movement
 
 | Map option | What it does | Script |
 |---|---|---|
-| `progressiveMovement` | While the map moves, it shows the last finished picture, shifted and scaled, and draws the next one over several frames. Where that picture does not reach yet, only the plain areas are drawn. At rest nothing changes | `apply-moving-image.py` |
+| `progressiveMovement` | While the map moves, it shows the last finished picture, shifted and scaled, and draws the next one over several frames. Where that picture does not reach yet, only the plain areas are drawn. At rest nothing changes | `apply-progressive-movement.py` |
 
 Examples of the patches next to the released MapLibre, and what we could propose upstream, are in the pull request that builds on this branch.
+
+## Speed
+
+Playwright Chromium on a Mac, 1440 × 900 at device pixel ratio 2. "Full frame" is a complete picture at rest.
+
+| Location | Full frame, 6.0.0 | Full frame, 6.23.0 | Moving | Moving without `progressiveMovement` |
+|---|---|---|---|---|
+| Intersection | 84 ms | 58 ms | 60 fps | 20 fps |
+| Dense housing | 231 ms | 129 ms | 60 fps | 9 fps |
+| Playground | 156 ms | 95 ms | 60 fps | 13 fps |
+
+- Multisampling doubles the time of a composited layer. Only areas with `fill-antialias: false` get it.
+- `invalidateFramebuffer` after resolving a multisampled image made frames 10 to 20 % slower (Metal), so we leave it out.
 
 ## Good to know about QGIS effects
 
