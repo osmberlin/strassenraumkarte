@@ -158,8 +158,9 @@ function MapCanvas({
   const handleIdle = useCallback(
     (event: MapLibreEvent) => {
       const mapInst = event.target
-      // `idle` before the layers are there does not count.
-      if (mapInst.getSource(SOURCE_ID) && mapInst.getStyle().layers.length > 1) setDrawn(true)
+      // The empty style is `idle` too, before the layers are there.
+      if (mapInst.getStyle().layers.length < 2) return
+      setDrawn(true)
       onZoom(mapInst.getZoom())
       const tag = styleMode === 'debug' ? 'debug · ' : ''
       onStatus(
