@@ -20,14 +20,14 @@
     "check": "bun run type-check && bun run validate-style && bun test src"
   },
   "dependencies": {
-    "maplibre-gl": "6.0.0",
+    "maplibre-gl": "6.23.0",
     "pmtiles": "^4",
     "react": "^19",
     "react-dom": "^19",
     "react-map-gl": "8.1.2"
   },
   "devDependencies": {
-    "@maplibre/maplibre-gl-style-spec": "^26.2.1",
+    "@maplibre/maplibre-gl-style-spec": "^27.6.0",
     "@playwright/test": "^1.62.1",
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19",
@@ -42,7 +42,7 @@
     "vite": "^6"
   },
   "patchedDependencies": {
-    "maplibre-gl@6.0.0": "patches/maplibre-gl@6.0.0.patch",
-    "@maplibre/maplibre-gl-style-spec@26.2.1": "patches/@maplibre%2Fmaplibre-gl-style-spec@26.2.1.patch"
+    "maplibre-gl@6.23.0": "patches/maplibre-gl@6.23.0.patch",
+    "@maplibre/maplibre-gl-style-spec@27.6.0": "patches/@maplibre%2Fmaplibre-gl-style-spec@27.6.0.patch"
   }
 }

@@ -1,153 +1,146 @@
-"""One-off editor used to create the `*-layer-blur` part of the maplibre-gl patch.
+#!/usr/bin/env python3
+"""`{fill,line}-layer-blur` (px) and `{fill,line}-layer-blur-mode`: blur a layer as a whole.
 
-Kept for reference when re-applying the patch to a newer maplibre-gl: run it from
-`vector/` after `bun patch maplibre-gl@<v>` and `bun patch @maplibre/maplibre-gl-style-spec@<v>`,
-then `bun patch --commit` both. It asserts on every anchor, so a changed upstream fails loudly.
+The kernel is the one of QGIS. Its "stack blur" (radius up to 16 px) is a recursive filter, i.e. a
+two-sided exponential with a sharp core and long tails; above that QGIS uses a Gaussian with
+sigma = radius / 3. A horizontal pass, then a vertical one straight onto the map. Images with one
+pixel per CSS px are blurred completely first and then enlarged.
+
+Modes, with the blurred alpha `b` relative to the alpha of the layer `S`, so that the opacity of
+single features does not shade their interior:
+- `inner-edge`: S * (1 - b), strongest at the edge of the shape, gone about a radius inside;
+- `inside`: the blurred image where the layer has colour (shapeburst).
 """
+from patchlib import MAIN, NOTE, add_property, edit
 
-def sub(path, old, new, count=1):
-    s = open(path).read()
-    n = s.count(old)
-    assert n == count, (path, old[:60], n)
-    open(path, 'w').write(s.replace(old, new))
+for kind in ["fill", "line"]:
+    add_property(f"{kind}-layer-blur", f"{kind}-layer-blend", "Blur radius (px) of the layer as a whole, 0 = off.", minimum=0, units="pixels")
+    add_property(f"{kind}-layer-blur-mode", f"{kind}-layer-blend", "What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer.",
+                 type="enum", default="normal", values=["normal", "inner-edge", "inside"], ts='"normal" | "inner-edge" | "inside"')
 
-GL = 'node_modules/maplibre-gl/dist/'
-SPEC = 'node_modules/@maplibre/maplibre-gl-style-spec/dist/'
-T = '\t\t'
+VERTEX = "layout(location=0) in vec2 a_pos;void main() {gl_Position=vec4(a_pos.x*2.0-1.0,1.0-a_pos.y*2.0,0.0,1.0);}"
+FRAGMENT = (
+    "uniform sampler2D u_image;uniform sampler2D u_source;uniform float u_opacity;uniform float u_mode;"
+    # Everything in px of the image: distance of the taps, shift of the result, box of the image inside its texture.
+    # Outside the box the texture can hold the image of another layer.
+    "uniform highp vec2 u_step;uniform highp vec2 u_offset;uniform highp vec4 u_bounds;uniform vec4 u_tint;uniform float u_decay;"
+    "const int TAPS=16;highp vec2 texel;"
+    "vec4 at(highp vec2 p) {return texture(u_image,clamp(p,u_bounds.xy+0.5,u_bounds.xy+u_bounds.zw-0.5)*texel);}"
+    "void main() {texel=1.0/vec2(textureSize(u_image,0));highp vec2 p=gl_FragCoord.xy-u_offset;vec4 sum=at(p);float total=1.0;"
+    # One fetch between two pixels reads both with the right weights.
+    "if (u_decay > 0.0) {float w1=u_decay;for (int i=0;i<48;i++) {float w2=w1*u_decay;"
+    "highp vec2 o=u_step*(float(2*i+1)+w2/(w1+w2));sum+=(at(p+o)+at(p-o))*(w1+w2);total+=2.0*(w1+w2);w1=w2*u_decay;if (w1<0.003) break;}} "
+    "else for (int i=1;i<=TAPS;i++) {float x=3.0*float(i)/float(TAPS);float w=exp(-0.5*x*x);highp vec2 o=u_step*float(i);sum+=(at(p+o)+at(p-o))*w;total+=2.0*w;}"
+    "vec4 blurred=sum/total;"
+    "if (u_mode > 2.5) {blurred=u_tint*blurred.a;} "
+    "else if (u_mode > 0.5) {vec4 source=texelFetch(u_source,ivec2(gl_FragCoord.xy),0);float b=clamp(blurred.a/max(source.a,0.001),0.0,1.0);"
+    "blurred=u_mode > 1.5 ? blurred*min(1.0,source.a*64.0) : source*(1.0-b);}"
+    "fragColor=blurred*u_opacity;\\n#ifdef OVERDRAW_INSPECTOR\\nfragColor=vec4(0.0);\\n#endif\\n}")
 
-def spec_entry(kind):
-    return (f'{T}"{kind}-layer-blur": {{\n{T}\t"type": "number",\n{T}\t"default": 0,\n{T}\t"minimum": 0,\n'
-            f'{T}\t"units": "pixels",\n{T}\t"expression": {{\n{T}\t\t"interpolated": true,\n'
-            f'{T}\t\t"parameters": ["zoom", "global-state"]\n{T}\t}},\n{T}\t"property-type": "data-constant"\n{T}}},\n')
-
-# --- spec JSON
-for path in [GL + 'maplibre-gl-shared-dev.mjs', SPEC + 'index.mjs', SPEC + 'index.cjs']:
-    for kind in ['fill', 'line']:
-        anchor = f'{T}"{kind}-layer-opacity": {{\n'
-        sub(path, anchor, spec_entry(kind) + anchor)
-
-# --- paint properties
-p = GL + 'maplibre-gl-shared-dev.mjs'
-for kind in ['fill', 'line']:
-    old = f'\t"{kind}-layer-blend": new DataConstantProperty(latest["paint_{kind}"]["{kind}-layer-blend"], "{kind}-layer-blend"),\n'
-    sub(p, old, old + f'\t"{kind}-layer-blur": new DataConstantProperty(latest["paint_{kind}"]["{kind}-layer-blur"], "{kind}-layer-blur"),\n')
-
-# --- renderer
-p = GL + 'maplibre-gl-dev.mjs'
-VERT = 'layout(location=0) in vec2 a_pos;out vec2 v_pos;void main() {gl_Position=vec4(a_pos.x*2.0-1.0,1.0-a_pos.y*2.0,0.0,1.0);v_pos.x=a_pos.x;v_pos.y=1.0-a_pos.y;}'
-FRAG = ('uniform sampler2D u_image;uniform float u_opacity;uniform vec2 u_step;in vec2 v_pos;'
-        'const int TAPS=16;'
-        'void main() {vec4 sum=texture(u_image,v_pos);float total=1.0;'
-        'for (int i=1;i<=TAPS;i++) {float x=3.0*float(i)/float(TAPS);float w=exp(-0.5*x*x);vec2 o=u_step*float(i);'
-        'sum+=(texture(u_image,v_pos+o)+texture(u_image,v_pos-o))*w;total+=2.0*w;}'
-        'fragColor=sum/total*u_opacity;\\n#ifdef OVERDRAW_INSPECTOR\\nfragColor=vec4(0.0);\\n#endif\\n}')
-sub(p, '\tlayerOpacity: prepare(', f'\tlayerBlur: prepare("{FRAG}", "{VERT}"),\n\tlayerOpacity: prepare(')
-sub(p, '//#endregion\n//#region src/webgl/program/raster_program.ts', '''/**
-* [strassenraumkarte patch] `{fill,line}-layer-blur`: one direction of a separable
-* Gaussian over the layer scratch FBO. `u_step` is the tap spacing in UV units.
-*/
-const layerBlurUniforms = (context, locations) => ({
+edit(
+    MAIN,
+    ("	layerComposite: prepare(", f'	layerBlur: prepare("{FRAGMENT}", "{VERTEX}"),\n	layerComposite: prepare('),
+    ("	layerComposite: layerCompositeUniforms,\n", "	layerBlur: layerBlurUniforms,\n	layerComposite: layerCompositeUniforms,\n"),
+    ("// src/webgl/program/layer_composite_program.ts\n", f"""// {NOTE} one direction of the blur of a layer
+const layerBlurUniforms = (context, locations) => ({{
 	"u_image": new Uniform1i(context, locations.u_image),
+	"u_source": new Uniform1i(context, locations.u_source),
 	"u_opacity": new Uniform1f(context, locations.u_opacity),
-	"u_step": new Uniform2f(context, locations.u_step)
-});
-const layerBlurUniformValues = (opacity, textureUnit, step) => ({
-	"u_image": textureUnit,
+	"u_mode": new Uniform1f(context, locations.u_mode),
+	"u_step": new Uniform2f(context, locations.u_step),
+	"u_offset": new Uniform2f(context, locations.u_offset),
+	"u_bounds": new Uniform4f(context, locations.u_bounds),
+	"u_tint": new Uniform4f(context, locations.u_tint),
+	"u_decay": new Uniform1f(context, locations.u_decay)
+}});
+const layerBlurModes = {{
+	"normal": 0,
+	"inner-edge": 1,
+	"inside": 2,
+	"shadow": 3
+}};
+const layerBlurUniformValues = (opacity, mode, step, offset, bounds, tint, decay) => ({{
+	"u_image": 0,
+	"u_source": 1,
 	"u_opacity": opacity,
-	"u_step": step
-});
-//#endregion
-//#region src/webgl/program/raster_program.ts''')
-sub(p, '\tlayerOpacity: layerOpacityUniforms,\n', '\tlayerBlur: layerBlurUniforms,\n\tlayerOpacity: layerOpacityUniforms,\n')
+	"u_mode": mode,
+	"u_step": step,
+	"u_offset": offset,
+	"u_bounds": bounds,
+	"u_tint": tint,
+	"u_decay": decay
+}});
+// src/webgl/program/layer_composite_program.ts
+"""),
+    ("function drawLayerComposite(painter, opacity, blend, prepareResult, layer, frameRenderContext) {\n", f"""/** {NOTE} QGIS blur of `radius` CSS px; `reach`: how far it spreads in px of the image. */
+function layerBlurKernel(radius, pixelRatio) {{
+	// QgsImageOperation::gaussianBlur: sigma = radius / 3, 16 taps up to 3 sigma.
+	if (radius > 16.5) return {{ tapSpacing: radius * pixelRatio / 16, decay: 0, reach: radius * pixelRatio }};
+	// QgsImageOperation::stackBlur: share of the new pixel per radius, in sixteenths.
+	const table = [16, 14, 10, 8, 6, 5, 5, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2];
+	const low = Math.floor(radius);
+	const share = (table[low] + (table[low + 1] - table[low]) * (radius - low)) / 16;
+	const decay = Math.max(1e-4, Math.pow(1 - share, 1 / pixelRatio));
+	return {{ tapSpacing: 1, decay, reach: Math.min(97, Math.log(0.003) / Math.log(decay) + 2) }};
+}}
+/** {NOTE} Like `drawLayerComposite`, but blurred. `offset` in CSS px (up is positive), `tint` for the mode "shadow". */
+function drawLayerBlur(painter, opacity, blend, blur, mode, prepareResult, layer, frameRenderContext, offset = [0, 0], tint = [0, 0, 0, 0]) {{
+	const {{ context, data }} = frameRenderContext;
+	const {{ gl }} = context;
+	const {{ size, bounds, scale, pixelRatio }} = prepareResult;
+	if (!finishLayerImage(painter, prepareResult, frameRenderContext)) return bindCompositeTarget(prepareResult, frameRenderContext);
+	const {{ tapSpacing, decay }} = layerBlurKernel(blur, pixelRatio);
+	const pass = (from, step, passOpacity, passMode, passOffset, colorMode) => {{
+		context.activeTexture.set(gl.TEXTURE1);
+		painter.layerCompositeFbo.bindColorTexture();
+		context.activeTexture.set(gl.TEXTURE0);
+		from.bindColorTexture();
+		context.setScissor(bounds);
+		frameRenderContext.useProgram("layerBlur", null, true).draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, colorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, passMode, step, passOffset, bounds, tint, decay), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, frameRenderContext.projectedCamera.zoom);
+		context.setScissor(null);
+	}};
+	bindBlurTarget(painter, 0, size, context);
+	pass(painter.layerCompositeFbo, [tapSpacing, 0], 1, 0, [0, 0], ColorMode.unblended);
+	const last = [painter.layerBlurFbos[0], [0, tapSpacing]];
+	const lastOffset = offset.map((v) => v * pixelRatio);
+	if (scale === 1 && !isShaderBlend(blend)) {{
+		bindCompositeTarget(prepareResult, frameRenderContext);
+		const colorMode = data.showOverdrawInspector || blend === "normal" ? frameRenderContext.colorModeForRenderPass() : fixedFunctionBlends[blend];
+		pass(...last, opacity, layerBlurModes[mode], lastOffset, colorMode);
+	}} else {{
+		bindBlurTarget(painter, 1, size, context);
+		pass(...last, 1, layerBlurModes[mode], lastOffset, ColorMode.unblended);
+		compositeImage(painter, painter.layerBlurFbos[1], opacity, blend, prepareResult, layer, frameRenderContext);
+	}}
+	frameRenderContext.layerCompositeSampled = true;
+}}
+/** {NOTE} An image for one step of the blur, without depth and stencil. */
+function bindBlurTarget(painter, index, [width, height], context) {{
+	let fbo = painter.layerBlurFbos[index];
+	if (!fbo || fbo.width < width || fbo.height < height) {{
+		fbo?.destroy();
+		fbo = painter.layerBlurFbos[index] = context.createFramebuffer(width, height, false, false);
+		fbo.createColorAttachment("rgba8unorm", "linear");
+	}}
+	context.bindFramebuffer.set(fbo.framebuffer);
+	context.viewport.set([0, 0, width, height]);
+	context.clear({{ color: Color.transparent }});
+}}
+function drawLayerComposite(painter, opacity, blend, prepareResult, layer, frameRenderContext) {{
+"""),
+    ("		this.layerCompositeFbo = null;\n		this._tileTextures = {};\n", "		this.layerCompositeFbo = null;\n		this.layerBlurFbos = [];\n		this._tileTextures = {};\n"),
+    ("		this.layerCompositeFbo?.destroy();\n", "		this.layerCompositeFbo?.destroy();\n		for (const fbo of this.layerBlurFbos.splice(0)) fbo.destroy();\n"),
+)
 
-sub(p, '''function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer, blend) {
-	const context = painter.context;
-	const gl = context.gl;
-	context.bindFramebuffer.set(prepareDrawLayerOpacityResult.compositeTarget);
-	context.viewport.set(prepareDrawLayerOpacityResult.compositeViewport);
-	context.activeTexture.set(gl.TEXTURE0);
-	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
-	const colorMode = !painter._showOverdrawInspector && ColorMode.layerBlend[blend] || painter.colorModeForRenderPass();
-''', '''/**
-* [strassenraumkarte patch] Colour-only scratch FBO for the horizontal blur pass.
-*/
-function bindLayerBlur(painter, width, height) {
-	const gl = painter.context.gl;
-	let fbo = painter.layerBlurFbo;
-	if (fbo && (fbo.width !== width || fbo.height !== height)) {
-		fbo.destroy();
-		fbo = null;
-	}
-	if (!fbo) {
-		fbo = painter.context.createFramebuffer(width, height, false, false);
-		const texture = gl.createTexture();
-		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-		fbo.colorAttachment.set(texture);
-		painter.layerBlurFbo = fbo;
-	}
-	painter.context.bindFramebuffer.set(fbo.framebuffer);
-}
-/**
-* [strassenraumkarte patch] Composite the layer scratch FBO with a Gaussian blur of
-* `blur` CSS px (QGIS blur radius; σ = radius / 2, kernel cut at 3σ): horizontal pass
-* into `layerBlurFbo`, vertical pass onto the composite target with opacity + blend mode.
-*/
-function drawLayerBlur(painter, opacity, blur, target, layer, colorMode) {
-	const context = painter.context;
-	const gl = context.gl;
-	const { width, height } = painter.layerOpacityFbo;
-	const tapSpacing = 3 * (blur * painter.pixelRatio / 2) / 16;
-	const draw = (stepX, stepY, passOpacity, passColorMode) => painter.useProgram("layerBlur").draw(context, gl.TRIANGLES, DepthMode.disabled, StencilMode.disabled, passColorMode, CullFaceMode.disabled, layerBlurUniformValues(passOpacity, 0, [stepX, stepY]), null, null, layer.id, painter.viewportBuffer, painter.quadTriangleIndexBuffer, painter.viewportSegments, layer.paint, painter.transform.zoom);
-	bindLayerBlur(painter, width, height);
-	context.viewport.set([
-		0,
-		0,
-		width,
-		height
-	]);
-	context.clear({ color: Color.transparent });
-	context.activeTexture.set(gl.TEXTURE0);
-	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
-	draw(tapSpacing / width, 0, 1, ColorMode.unblended);
-	context.bindFramebuffer.set(target.compositeTarget);
-	context.viewport.set(target.compositeViewport);
-	gl.bindTexture(gl.TEXTURE_2D, painter.layerBlurFbo.colorAttachment.get());
-	draw(0, tapSpacing / height, opacity, colorMode);
-	painter.currentStencilSource = void 0;
-}
-function drawLayerOpacity(painter, opacity, prepareDrawLayerOpacityResult, layer, blend, blur) {
-	const context = painter.context;
-	const gl = context.gl;
-	const colorMode = !painter._showOverdrawInspector && ColorMode.layerBlend[blend] || painter.colorModeForRenderPass();
-	if (blur > 0) {
-		drawLayerBlur(painter, opacity, blur, prepareDrawLayerOpacityResult, layer, colorMode);
-		return;
-	}
-	context.bindFramebuffer.set(prepareDrawLayerOpacityResult.compositeTarget);
-	context.viewport.set(prepareDrawLayerOpacityResult.compositeViewport);
-	context.activeTexture.set(gl.TEXTURE0);
-	gl.bindTexture(gl.TEXTURE_2D, painter.layerOpacityFbo.colorAttachment.get());
-''')
-for kind in ['line', 'fill']:
-    sub(p, f'\tconst layerBlend = layer.paint.get("{kind}-layer-blend");\n',
-        f'\tconst layerBlend = layer.paint.get("{kind}-layer-blend");\n\tconst layerBlur = layer.paint.get("{kind}-layer-blur");\n')
-sub(p, 'if (layerOpacity < 1 || layerBlend !== "normal") {', 'if (layerOpacity < 1 || layerBlend !== "normal" || layerBlur > 0) {', count=2)
-sub(p, 'drawLayerOpacity(painter, layerOpacity, results, layer, layerBlend);', 'drawLayerOpacity(painter, layerOpacity, results, layer, layerBlend, layerBlur);', count=2)
-sub(p, '\t\tthis.layerOpacityFbo?.destroy();\n\t\tthis.layerOpacityFbo = null;\n', '\t\tthis.layerOpacityFbo?.destroy();\n\t\tthis.layerOpacityFbo = null;\n\t\tthis.layerBlurFbo?.destroy();\n\t\tthis.layerBlurFbo = null;\n')
-
-# --- types
-p = GL + 'maplibre-gl.d.ts'
-for kind in ['fill', 'line']:
-    sub(p, f'  "{kind}-layer-opacity": DataConstantProperty<number>;\n', f'  "{kind}-layer-opacity": DataConstantProperty<number>;\n  "{kind}-layer-blur": DataConstantProperty<number>;\n')
-    sub(p, f'  "{kind}-layer-opacity": number;\n', f'  "{kind}-layer-opacity": number;\n  "{kind}-layer-blur": number;\n')
-p = SPEC + 'index.d.ts'
-for kind in ['fill', 'line']:
-    for ind in ['    ', '  ']:
-        old = f'\n{ind}"{kind}-layer-opacity"?: PropertyValueSpecification<number>;\n'
-        sub(p, old, old + f'{ind}/** [strassenraumkarte patch] Gaussian blur radius (px) applied to the whole layer. */\n{ind}"{kind}-layer-blur"?: PropertyValueSpecification<number>;\n')
-print('ok')
+for kind, draw in [("line", "drawLineTiles(painter, tileManager,"), ("fill", "drawFillAndOutline(tileManager,")]:
+    edit(
+        MAIN,
+        (f'	const layerBlend = layer.paint.get("{kind}-layer-blend");\n	if (layerOpacity < 1 || layerBlend !== "normal") {{\n',
+         f'	const layerBlend = layer.paint.get("{kind}-layer-blend");\n	const layerBlur = layer.paint.get("{kind}-layer-blur");\n	const layerBlurMode = layer.paint.get("{kind}-layer-blur-mode");\n'
+         '	if (layerOpacity < 1 || layerBlend !== "normal" || layerBlur > 0) {\n'),
+        (f"		const results = prepareDrawLayerComposite(painter, tileManager, layer, coords, frameRenderContext);\n		if (!results) return;\n		{draw} layer, coords, frameRenderContext);\n		drawLayerComposite(",
+         # The modes compare the blurred image with the sharp one, so they keep the resolution of the display.
+         '		const results = prepareDrawLayerComposite(painter, tileManager, layer, coords, frameRenderContext, { blur: layerBlur, fine: layerBlurMode !== "normal" });\n'
+         f"		if (!results) return;\n		{draw} layer, coords, frameRenderContext);\n"
+         "		if (layerBlur > 0) drawLayerBlur(painter, layerOpacity, layerBlend, layerBlur, layerBlurMode, results, layer, frameRenderContext);\n		else drawLayerComposite("),
+    )

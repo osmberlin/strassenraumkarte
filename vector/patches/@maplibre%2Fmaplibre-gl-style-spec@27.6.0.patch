@@ -1,0 +1,534 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 0ab4cd3ff407b6ea5ad1336a04dd7c266633e15a..1bf8b6e3557c61f92487a7713fa4a236c99b756a 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -1562,6 +1562,54 @@
+ 				},
+ 				"property-type": "data-driven"
+ 			},
++			"fill-pattern-origin-x": {
++				"type": "number",
++				"default": -1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "feature"]
++				},
++				"property-type": "data-driven"
++			},
++			"fill-pattern-origin-y": {
++				"type": "number",
++				"default": -1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "feature"]
++				},
++				"property-type": "data-driven"
++			},
++			"fill-pattern-nearest": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-pattern-rotate": {
++				"type": "number",
++				"default": 0,
++				"units": "degrees",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "feature"]
++				},
++				"property-type": "data-driven"
++			},
++			"fill-pattern-reference-zoom": {
++				"type": "number",
++				"default": -1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
+ 			"fill-layer-opacity": {
+ 				"type": "number",
+ 				"default": 1,
+@@ -1574,6 +1622,80 @@
+ 				},
+ 				"property-type": "data-constant"
+ 			},
++			"fill-shadow-color": {
++				"type": "color",
++				"default": "#000000",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-shadow-opacity": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-shadow-blur": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"units": "pixels",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-shadow-translate": {
++				"type": "array",
++				"default": [0, 0],
++				"value": "number",
++				"length": 2,
++				"units": "pixels",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-layer-blur": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"units": "pixels",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"fill-layer-blur-mode": {
++				"type": "enum",
++				"default": "normal",
++				"values": {
++					"normal": {
++
++					},
++					"inner-edge": {
++
++					},
++					"inside": {
++
++					}
++				},
++				"expression": {
++					"interpolated": false,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
+ 			"fill-layer-blend": {
+ 				"type": "enum",
+ 				"values": {
+@@ -1892,6 +2014,48 @@
+ 				},
+ 				"property-type": "data-constant"
+ 			},
++			"line-cross-fade": {
++				"type": "number",
++				"default": 0,
++				"minimum": -1,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom"]
++				},
++				"property-type": "data-constant"
++			},
++			"line-layer-blur": {
++				"type": "number",
++				"default": 0,
++				"minimum": 0,
++				"units": "pixels",
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
++			"line-layer-blur-mode": {
++				"type": "enum",
++				"default": "normal",
++				"values": {
++					"normal": {
++
++					},
++					"inner-edge": {
++
++					},
++					"inside": {
++
++					}
++				},
++				"expression": {
++					"interpolated": false,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
+ 			"line-layer-blend": {
+ 				"type": "enum",
+ 				"values": {
+@@ -2306,6 +2470,17 @@
+ 			}
+ 		},
+ 		paint_symbol: {
++			"symbol-layer-opacity": {
++				"type": "number",
++				"default": 1,
++				"minimum": 0,
++				"maximum": 1,
++				"expression": {
++					"interpolated": true,
++					"parameters": ["zoom", "global-state"]
++				},
++				"property-type": "data-constant"
++			},
+ 			"icon-opacity": {
+ 				"type": "number",
+ 				"default": 1,
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index ff25918b28e0eefd7c0d959599618f8a4cd7311b..5c725b6525335ef977f9d84e9432164212a5f67b 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -9866,6 +9866,16 @@ type FillLayerSpecification = {
+      * 1
+      * ```
+      */
++    /** [strassenraumkarte patch] Rotate `fill-pattern` clockwise, degrees; needs `fill-pattern-reference-zoom`. */
++    /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++    "fill-pattern-origin-x"?: DataDrivenPropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++    "fill-pattern-origin-y"?: DataDrivenPropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] 1 = no interpolation while the pattern has its natural size. */
++    "fill-pattern-nearest"?: PropertyValueSpecification<number>;
++    "fill-pattern-rotate"?: DataDrivenPropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Keep `fill-pattern` at the ground size it has at this zoom (-1 = pixel-sized). */
++    "fill-pattern-reference-zoom"?: PropertyValueSpecification<number>;
+     "fill-layer-opacity"?: PropertyValueSpecification<number>;
+     "fill-layer-opacity-transition"?: TransitionSpecification;
+     /**
+@@ -9878,6 +9888,18 @@ type FillLayerSpecification = {
+      * "normal"
+      * ```
+      */
++    /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
++    /** [strassenraumkarte patch] Drop shadow cast by the layer, multiplied onto the map: colour. */
++    "fill-shadow-color"?: PropertyValueSpecification<ColorSpecification>;
++    /** [strassenraumkarte patch] Drop shadow: opacity, 0 = off. */
++    "fill-shadow-opacity"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Drop shadow: blur radius in px. */
++    "fill-shadow-blur"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Drop shadow: map-anchored offset in px. */
++    "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
++    "fill-layer-blur"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
++    "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
+     "fill-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
+     /**
+      * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
+@@ -10049,6 +10071,12 @@ type LineLayerSpecification = {
+      * "normal"
+      * ```
+      */
++    /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
++    "line-cross-fade"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
++    "line-layer-blur"?: PropertyValueSpecification<number>;
++    /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
++    "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
+     "line-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
+     /**
+      * The color with which the line will be drawn.
+@@ -10514,6 +10542,8 @@ type SymbolLayerSpecification = {
+      * 1
+      * ```
+      */
++    /** [strassenraumkarte patch] Opacity of the layer as a whole, overlapping symbols do not add up. */
++    "symbol-layer-opacity"?: PropertyValueSpecification<number>;
+     "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
+     "icon-opacity-transition"?: TransitionSpecification;
+     /**
+@@ -11567,6 +11597,16 @@ type AllPaintProperties = {
+    * 1
+    * ```
+    */
++  /** [strassenraumkarte patch] Rotate `fill-pattern` clockwise, degrees; needs `fill-pattern-reference-zoom`. */
++  /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++  "fill-pattern-origin-x"?: DataDrivenPropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Start of the pattern inside its zoom-14 tile, 0..1; -1 = off. */
++  "fill-pattern-origin-y"?: DataDrivenPropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] 1 = no interpolation while the pattern has its natural size. */
++  "fill-pattern-nearest"?: PropertyValueSpecification<number>;
++  "fill-pattern-rotate"?: DataDrivenPropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Keep `fill-pattern` at the ground size it has at this zoom (-1 = pixel-sized). */
++  "fill-pattern-reference-zoom"?: PropertyValueSpecification<number>;
+   "fill-layer-opacity"?: PropertyValueSpecification<number>;
+   "fill-layer-opacity-transition"?: TransitionSpecification;
+   /**
+@@ -11579,6 +11619,18 @@ type AllPaintProperties = {
+    * "normal"
+    * ```
+    */
++  /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
++  /** [strassenraumkarte patch] Drop shadow cast by the layer, multiplied onto the map: colour. */
++  "fill-shadow-color"?: PropertyValueSpecification<ColorSpecification>;
++  /** [strassenraumkarte patch] Drop shadow: opacity, 0 = off. */
++  "fill-shadow-opacity"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Drop shadow: blur radius in px. */
++  "fill-shadow-blur"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Drop shadow: map-anchored offset in px. */
++  "fill-shadow-translate"?: PropertyValueSpecification<[number, number]>;
++  "fill-layer-blur"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
++  "fill-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
+   "fill-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
+   /**
+    * The color of the filled part of this layer. This color can be specified as `rgba` with an alpha component and the color's opacity will not affect the opacity of the 1px stroke, if it is used. When used with an SDF fill pattern, this serves as the foreground color of the pattern.
+@@ -11655,6 +11707,12 @@ type AllPaintProperties = {
+    * "normal"
+    * ```
+    */
++  /** [strassenraumkarte patch] Opacity ramp across the line, -1..1. */
++  "line-cross-fade"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] Blur radius (px) of the layer as a whole, 0 = off. */
++  "line-layer-blur"?: PropertyValueSpecification<number>;
++  /** [strassenraumkarte patch] What is drawn of the blurred layer: all of it, a rim along the inner edge, or the part inside the layer. */
++  "line-layer-blur-mode"?: "normal" | "inner-edge" | "inside";
+   "line-layer-blend"?: "normal" | "multiply" | "color" | "luminosity" | "plus-lighter" | "screen" | "overlay" | "difference" | "exclusion" | "soft-light" | "hard-light" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hue" | "saturation";
+   /**
+    * The color with which the line will be drawn.
+@@ -11732,6 +11790,8 @@ type AllPaintProperties = {
+    * 1
+    * ```
+    */
++  /** [strassenraumkarte patch] Opacity of the layer as a whole, overlapping symbols do not add up. */
++  "symbol-layer-opacity"?: PropertyValueSpecification<number>;
+   "icon-opacity"?: DataDrivenPropertyValueSpecification<number>;
+   "icon-opacity-transition"?: TransitionSpecification;
+   /**
+diff --git a/dist/reference/v8.json.mjs b/dist/reference/v8.json.mjs
+index 9a7f266dc55e7ebb07af93e6e0c92ee63547b31e..3dd50cea4729c7ce337042ef0049d5e306fcf4d1 100644
+--- a/dist/reference/v8.json.mjs
++++ b/dist/reference/v8.json.mjs
+@@ -1558,6 +1558,54 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-driven"
+ 		},
++		"fill-pattern-origin-x": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
++		"fill-pattern-origin-y": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
++		"fill-pattern-nearest": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-pattern-rotate": {
++			"type": "number",
++			"default": 0,
++			"units": "degrees",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "feature"]
++			},
++			"property-type": "data-driven"
++		},
++		"fill-pattern-reference-zoom": {
++			"type": "number",
++			"default": -1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"fill-layer-opacity": {
+ 			"type": "number",
+ 			"default": 1,
+@@ -1570,6 +1618,80 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-constant"
+ 		},
++		"fill-shadow-color": {
++			"type": "color",
++			"default": "#000000",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-shadow-opacity": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-shadow-blur": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"units": "pixels",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-shadow-translate": {
++			"type": "array",
++			"default": [0, 0],
++			"value": "number",
++			"length": 2,
++			"units": "pixels",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-layer-blur": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"units": "pixels",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"fill-layer-blur-mode": {
++			"type": "enum",
++			"default": "normal",
++			"values": {
++				"normal": {
++
++				},
++				"inner-edge": {
++
++				},
++				"inside": {
++
++				}
++			},
++			"expression": {
++				"interpolated": false,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"fill-layer-blend": {
+ 			"type": "enum",
+ 			"values": {
+@@ -1888,6 +2010,48 @@ var v8_default = {
+ 			},
+ 			"property-type": "data-constant"
+ 		},
++		"line-cross-fade": {
++			"type": "number",
++			"default": 0,
++			"minimum": -1,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom"]
++			},
++			"property-type": "data-constant"
++		},
++		"line-layer-blur": {
++			"type": "number",
++			"default": 0,
++			"minimum": 0,
++			"units": "pixels",
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
++		"line-layer-blur-mode": {
++			"type": "enum",
++			"default": "normal",
++			"values": {
++				"normal": {
++
++				},
++				"inner-edge": {
++
++				},
++				"inside": {
++
++				}
++			},
++			"expression": {
++				"interpolated": false,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"line-layer-blend": {
+ 			"type": "enum",
+ 			"values": {
+@@ -2302,6 +2466,17 @@ var v8_default = {
+ 		}
+ 	},
+ 	paint_symbol: {
++		"symbol-layer-opacity": {
++			"type": "number",
++			"default": 1,
++			"minimum": 0,
++			"maximum": 1,
++			"expression": {
++				"interpolated": true,
++				"parameters": ["zoom", "global-state"]
++			},
++			"property-type": "data-constant"
++		},
+ 		"icon-opacity": {
+ 			"type": "number",
+ 			"default": 1,
