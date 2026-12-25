@@ -146,7 +146,7 @@ Made to find out how far the styles of Stamen can go in MapLibre ([stamen-styles
 |---|---|---|
 | `progressiveMovement` | While the map moves, it shows the last finished picture, shifted and scaled, and draws the next one over several frames. Where that picture does not reach yet, only the plain areas are drawn. At rest nothing changes | `apply-progressive-movement.py` |
 
-Examples of the patches next to the released MapLibre: `bun run dev`, then `/features.html` and `/stamen.html`.
+Examples of the patches next to the released MapLibre: `bun run dev`, then `/features.html` and `/stamen.html`. What we could propose upstream: [maplibre-upstream.md](./maplibre-upstream.md).
 
 ## Speed
 
