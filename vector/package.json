@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "features:pictures": "bun run scripts/feature-pictures.ts",
     "preview:build": "bun run scripts/build-preview.ts",
     "export": "bun run scripts/export.ts",
     "tiles": "bun run scripts/build-tiles.ts",

@@ -67,6 +67,8 @@ tiles. Do not set `source.maxzoom` to 20: MapLibre would request tiles that do n
 | `scripts/measure-movement.ts` | Frames per second while the map moves, time of a full frame (needs dev) |
 | `patches/` | MapLibre patches, applied by `bun install` ([docs](../docs/maplibre-patches.md)) |
 | `locations.ts`, `src/compare/` | Compare viewpoints and page |
+| `features.html`, `src/features/` | One example per MapLibre patch next to the released version, with a measurement |
+| `scripts/feature-pictures.ts` | Pictures of that page, and render tests (`bun run features:pictures`) |
 
 More: [gaps](../docs/maplibre-style-gaps.md), [before/after pictures](../docs/maplibre-progress/README.md).
 
