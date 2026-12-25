@@ -1,4 +1,4 @@
-/** Cards with two or three maps next to each other. */
+/** Cards with two or three maps next to each other, shared by the pages `features.html` and `stamen.html`. */
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './features.css'
 

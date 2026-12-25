@@ -68,7 +68,9 @@ tiles. Do not set `source.maxzoom` to 20: MapLibre would request tiles that do n
 | `patches/` | MapLibre patches, applied by `bun install` ([docs](../docs/maplibre-patches.md)) |
 | `locations.ts`, `src/compare/` | Compare viewpoints and page |
 | `features.html`, `src/features/` | One example per MapLibre patch next to the released version, with a measurement |
-| `scripts/feature-pictures.ts` | Pictures of that page, and render tests (`bun run features:pictures`) |
+| `stamen.html`, `src/stamen/` | Compromises of Stamen's vector styles, rebuilt ([docs](../docs/stamen-styles.md)) |
+| `scripts/stamen-data.py` | Makes the small OSM extracts for that page |
+| `scripts/feature-pictures.ts` | Pictures of both pages, render tests of the first (`bun run features:pictures`) |
 
 More: [gaps](../docs/maplibre-style-gaps.md), [before/after pictures](../docs/maplibre-progress/README.md).
 

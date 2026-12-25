@@ -1,7 +1,8 @@
 /**
- * Pictures of the example pages (`src/features/`), and render tests for our proposals:
+ * Pictures of the example pages (`src/features/`, `src/stamen/`), and render tests for our proposals:
  *
  *   docs/maplibre-progress/16-proposals/<id>.png   released | patched
+ *   docs/maplibre-progress/17-stamen/<id>.png      original, if there is one | vector style of today | now
  *   out/render-tests/<id>/style.json, image/*.png  for `test/integration/` of maplibre-gl-js;
  *                                                  `UPDATE=1 npm run test-render` there adds `expected.png`
  *
@@ -14,6 +15,7 @@ import { chromium, type Page } from 'playwright'
 import sharp from 'sharp'
 
 import { FEATURES } from '../src/features/features'
+import { EXAMPLES } from '../src/stamen/stamen'
 
 const ROOT = path.resolve(import.meta.dir, '..')
 const PROGRESS = path.resolve(ROOT, '../docs/maplibre-progress')
@@ -71,5 +73,7 @@ for (const f of FEATURES) {
   await mkdir(path.join(TESTS, f.id), { recursive: true })
   await writeFile(path.join(TESTS, f.id, 'style.json'), `${JSON.stringify(style, null, 2)}\n`)
 }
+const stamen = await open('stamen.html')
+for (const card of EXAMPLES) await picture(stamen, card.id, '17-stamen', 4000)
 await browser.close()
 console.log(`${FEATURES.length + EXAMPLES.length} pictures → ${PROGRESS}`)

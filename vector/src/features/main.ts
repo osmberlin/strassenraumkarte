@@ -10,6 +10,7 @@ showPage({
   ],
   nav: [
     ['Map', 'https://strassenraumkarte-preview.netlify.app/'],
+    ['Stamen styles', './stamen.html'],
     ['Patches', `${REPO}/blob/experiment-rust-pixel-port-vector-map/docs/maplibre-patches.md`],
   ],
   cards: FEATURES.map((f) => ({
