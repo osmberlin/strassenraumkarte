@@ -7,7 +7,7 @@ Stamen moved its raster maps Terrain and Toner to vector styles for MapLibre in 
 - [Terrain: behind the scenes](https://stamen.com/stamen-x-stadia-series-terrain-behind-the-scenes/) ("Terrain post")
 - [Harnessing modern vector cartography](https://stamen.com/stamen-x-stadia-harnessing-modern-vector-cartography/) ("Vector post")
 
-We compare three things: the original raster map, the way of the vector style that Stadia Maps serves today, rebuilt with our data, and what works now. Page: `bun run dev`, then `/stamen.html` (code: `vector/src/stamen/`). It is not made by Stamen or Stadia Maps. Colours, pixel sizes and filters of the original maps come from their open source code ([terrain-classic](https://github.com/stamen/terrain-classic), [toner-carto](https://github.com/stamen/toner-carto), [watercolor](https://github.com/stamen/watercolor), ISC licence).
+We compare three things: the original raster map, the way of the vector style that Stadia Maps serves today, rebuilt with our data, and what works now. Page: [online](https://strassenraumkarte-maplibre.netlify.app/stamen.html), or `bun run dev`, then `/stamen.html` (code: `vector/src/stamen/`). It is not made by Stamen or Stadia Maps. Colours, pixel sizes and filters of the original maps come from their open source code ([terrain-classic](https://github.com/stamen/terrain-classic), [toner-carto](https://github.com/stamen/toner-carto), [watercolor](https://github.com/stamen/watercolor), ISC licence).
 
 The page shows the original from a few finished tiles; where they come from and their licence is in [vector/public/stamen](../vector/public/stamen/README.md). For Terrain there is one zoom level of the Harz, for Toner one of Berlin.
 

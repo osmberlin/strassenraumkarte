@@ -1,6 +1,6 @@
 # Vorlagen für unsere Vorschläge an MapLibre
 
-Stand 24.12.2026, noch nichts gepostet. Reihenfolge und Regeln: [maplibre-upstream.md](maplibre-upstream.md). Live-Vergleich mit Messknopf: [features.html](https://strassenraumkarte-preview.netlify.app/features.html).
+Stand 24.12.2026, noch nichts gepostet. Reihenfolge und Regeln: [maplibre-upstream.md](maplibre-upstream.md). Live-Vergleich mit Messknopf: [features.html](https://strassenraumkarte-maplibre.netlify.app/features.html).
 
 **So benutzen:** MapLibre will in Issues und Diskussionen [keine generierten Beiträge](https://github.com/maplibre/maplibre/blob/main/AI_POLICY.md), Übersetzen mit Werkzeugen ist erlaubt. Deshalb stehen die Vorlagen auf Deutsch: in eigenen Worten umschreiben, dann übersetzen. Am Ende den KI-Einsatz nennen, zum Beispiel: „Der Code ist mit Claude Opus 5.6 entstanden, ich habe ihn gelesen und getestet.“
 

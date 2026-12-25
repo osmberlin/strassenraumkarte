@@ -2,7 +2,7 @@
 
 State of 2026-12-24: our patches are made for MapLibre GL JS 6.23.0 and style spec 27.6.0. The newest are 6.23.1 and 27.7.0. Nothing is proposed yet.
 
-Examples with a measurement, released version next to ours: `vector/features.html`, [online](https://strassenraumkarte-preview.netlify.app/features.html).
+Examples with a measurement, released version next to ours: `vector/features.html`, [online](https://strassenraumkarte-maplibre.netlify.app/features.html).
 Each example contains its data and its style, so it can become a render test.
 Drafts of the texts, in German: [maplibre-proposals.md](maplibre-proposals.md).
 
