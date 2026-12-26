@@ -36,6 +36,8 @@ REPO_ROOT=$(cd "$DIR/.." && pwd)
 source "$DIR/db_config.sh"
 # shellcheck source=../log_tee.sh
 source "$REPO_ROOT/log_tee.sh"
+# shellcheck source=../audit/lib.sh
+source "$REPO_ROOT/audit/lib.sh"
 
 # directories
 OSM_DATA_DIR="$DIR/osm"
@@ -351,7 +353,9 @@ else
     # max_parallel_workers_per_gather=0: parallel workers return rows in varying order,
     # which makes order-dependent steps (row_number() OVER (), DISTINCT ON / LIMIT 1 ties,
     # geometry aggregates) differ between runs. No measurable runtime cost (36 km²: 275 s vs 279 s).
-    if ! PGOPTIONS="${PGOPTIONS:-} -c jit=off -c max_parallel_workers_per_gather=0" psql_base -d "$DB_NAME" \
+    # perf_step only records timings when PERF_AUDIT_DIR is set (audit/README.md).
+    if ! PGOPTIONS="${PGOPTIONS:-} -c jit=off -c max_parallel_workers_per_gather=0" \
+      perf_step "sql:$(basename "$1")" "processing" -- psql_base -d "$DB_NAME" \
       -v ON_ERROR_STOP=1 \
       -v crs="$CRS" \
       -v bbox_mid_lat="$BBOX_MID_LAT" \
@@ -359,7 +363,7 @@ else
       -v clip_relation="$CLIP_RELATION" \
       -v clip_fade="$CLIP_FADE" \
       -v clip_line="$CLIP_LINE" \
-      < "$1"
+      -f "$1"
     then
       echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] SQL failed: $1" >&2
       exit 1
@@ -397,6 +401,14 @@ else
   # * | 03:41 | Dependency: building outlines and height from building.sql; roof_lines from import
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive roof shapes..."
   run_sql "processing/sql/roof_shape.sql"
+
+  # + | 01:00 | Dependency: building outlines and roof:shape from building.sql; must run after
+  #           roof_shape.sql, which drops the tables of the same name
+  # DESIGN_ROOFS=false skips the roof tables of the design styles (srk-render la / ink / bold)
+  if [[ "${DESIGN_ROOFS:-true}" == "true" ]]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Roof masses, facets and ridge lines for the design styles..."
+    run_sql "processing/sql/design_roofs.sql"
+  fi
 
   # * | 00:15 | Dependency: building_parts from building.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Uniform housenumbers..."

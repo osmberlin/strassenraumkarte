@@ -6,6 +6,8 @@ The appeal of the style, which is aesthetically inspired by architectural plans,
 
 Technically, the style combines a QGIS project (with the layer styling) and an involved data pipeline based on osm2pgsql and SQL post-processing that prepares geometries and attributes for rendering.
 
+A second **vector output channel** lives in [`vector/`](vector/): PostGIS → GeoJSONSeq → tippecanoe → PMTiles, with a MapLibre style compiled from the QGIS project and a raster/vector compare UI. See [`vector/README.md`](vector/README.md).
+
 Note: This repository is a new, modernised version based on an osm2pgsql / SQL / QGIS workflow; the original version (Overpass / Python / QGIS) lives at [osmberlin/strassenraumkarte-neukoelln](https://github.com/osmberlin/strassenraumkarte-neukoelln).
 
 <table>
@@ -79,6 +81,22 @@ Shared defaults live in `data/db_config.sh`.
    ./run.sh --check
    ```
 5. **QGIS project:** `style/strassenraumkarte.qgz` must point at the same host/port/database and use EPSG:3857 (same as `CRS` / `--crs`, unless you intentionally diverge — see [Rendering + CRS](#rendering--crs)). Its datasources connect as user `postgres` without a stored password; the password comes from `~/.pgpass`. With the `.pgpass` line above, QGIS opens the project without asking for credentials. Rendering uses `DB_USER` from `data/db_config.sh` instead of the project's user.
+
+## Docker (Berlin test)
+
+For a contained PostGIS + data-prep environment (Berlin PBF via configurable symlink, host QGIS for rendering), see [`docker/README.md`](docker/README.md).
+
+## Vector output (prep)
+
+Experimental MapLibre / tippecanoe channel lives in [`vector/`](vector/README.md): export PostGIS → GeoJSONSeq → `.pmtiles`, then `bun run dev` for the map in the look of the QGIS project.
+
+## Performance audits
+
+To time every pipeline step (ingest / import / SQL / render), write gitignored raw data under `audit/runs/`, and generate a findings report (safe to run beside agent work), see [`audit/README.md`](audit/README.md).
+
+```bash
+PERF_AUDIT_LABEL=berlin-starter ./audit/run-with-audit.sh ./docker/run-berlin.sh
+```
 
 ## Tile rendering
 
@@ -221,6 +239,10 @@ In the browser you can:
 - **Tile updates:** Define update areas (bounding box, data source, zoom range, optional boundary clip) and start an update for them. Only tiles whose pixels changed are rendered again and uploaded to the tile server; the run history shows the updated tiles on the map (see [Incremental tile updates](#incremental-tile-updates)).
 
 To only view tiles without the run controls, a plain web server is enough: `cd render && python3 -m http.server 8000`, then open http://127.0.0.1:8000/preview.html.
+
+### Viewers and scene comparison
+
+There are four viewers (the QGIS preview above, the design-research viewer, the MapLibre vector app with its QGIS · Rust · Vector compare, and the static galleries). [docs/VIEWERS.md](docs/VIEWERS.md) says which one to use. To compare scenes between styles, see [Szenen vergleichen / Comparing scenes](docs/design-research/README.md#szenen-vergleichen--comparing-scenes).
 
 ### Image export (print)
 

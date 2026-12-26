@@ -1,0 +1,15 @@
+/* The fonts of the QGIS project. MapLibre draws its glyphs from them (`text-font` = family). */
+@font-face {
+  font-family: 'DejaVu Sans Condensed';
+  src: url('dejavu-fonts-ttf/ttf/DejaVuSansCondensed.ttf');
+}
+@font-face {
+  font-family: 'DejaVu Sans';
+  src: url('dejavu-fonts-ttf/ttf/DejaVuSans.ttf');
+}
+/* MapLibre reads the weight from the family name. */
+@font-face {
+  font-family: 'DejaVu Sans Bold';
+  font-weight: 700;
+  src: url('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf');
+}
