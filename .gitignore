@@ -99,6 +99,7 @@ vector/public/tiles/**
 vector/public/sprites/**
 !vector/public/sprites/.gitkeep
 vector/dist/
+vector/dist-examples/
 vector/node_modules/
 vector/.tsbuildinfo-*
 vector/test-results/

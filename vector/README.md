@@ -49,6 +49,33 @@ not update it: run the commands above after a change that people should see.
 Check it as a visitor with a slow line would see it (Chrome: Network → 3G): something must appear
 within seconds. The first version waited for 19 MB of icons and stayed empty.
 
+## Online examples
+
+<https://strassenraumkarte-maplibre.netlify.app>: the example pages of our MapLibre patches (`features.html`)
+and of Stamen's styles (`stamen.html`), for the discussion with the MapLibre community. A site of its
+own, so the map and the examples can be updated separately.
+
+| Site | Branch | Shows |
+| --- | --- | --- |
+| [strassenraumkarte-preview](https://strassenraumkarte-preview.netlify.app) | `experiment-rust-pixel-port-vector-map` | Map, comparison with QGIS and Rust |
+| [strassenraumkarte-maplibre](https://strassenraumkarte-maplibre.netlify.app) | `maplibre-proposals`, on top of it | Examples |
+
+A push updates neither of them. To update the examples, in `vector/` on the branch `maplibre-proposals`:
+
+```bash
+bun install                       # applies the patches of this branch
+bun run dev                       # look at /features.html and /stamen.html
+bun run e2e example-pages         # both pages without errors, needs dev
+bun run examples:build            # → dist-examples/; needs no map tiles, stops if a local path is in it
+netlify deploy --no-build --dir dist-examples --site strassenraumkarte-maplibre          # draft with its own URL
+netlify deploy --prod --no-build --dir dist-examples --site strassenraumkarte-maplibre   # online
+```
+
+- The site belongs to the Netlify team `tordans`. `netlify login` once, `netlify status` shows the account.
+- A change of the patches belongs on the lower branch. Rebase `maplibre-proposals` onto it, run
+  `bun run features:pictures`, then update **both** sites.
+- Afterwards open both pages online and press "Measure" once.
+
 ## Zoom
 
 The archive holds z15–18 (`SOURCE_MAXZOOM` in `layers.ts`), the camera goes to z20 and enlarges z18
@@ -67,6 +94,10 @@ tiles. Do not set `source.maxzoom` to 20: MapLibre would request tiles that do n
 | `scripts/measure-movement.ts` | Frames per second while the map moves, time of a full frame (needs dev) |
 | `patches/` | MapLibre patches, applied by `bun install` ([docs](../docs/maplibre-patches.md)) |
 | `locations.ts`, `src/compare/` | Compare viewpoints and page |
+| `features.html`, `src/features/` | One example per MapLibre patch next to the released version, with a measurement |
+| `stamen.html`, `src/stamen/` | Compromises of Stamen's vector styles, rebuilt ([docs](../docs/stamen-styles.md)) |
+| `scripts/stamen-data.py` | Makes the small OSM extracts for that page |
+| `scripts/feature-pictures.ts` | Pictures of both pages, render tests of the first (`bun run features:pictures`) |
 
 More: [gaps](../docs/maplibre-style-gaps.md), [before/after pictures](../docs/maplibre-progress/README.md).
 

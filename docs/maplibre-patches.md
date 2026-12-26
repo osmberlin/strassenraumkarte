@@ -21,7 +21,7 @@ propose it upstream, move it to a fork and write it against the TypeScript sourc
   `bun run validate-style` and `tsc` reject them. That is the second patch file.
 - The minified bundles (`dist/maplibre-gl.mjs`, `dist/maplibre-gl-worker.mjs`) are **not** patched.
   A production build therefore ships the larger dev bundle until a patch is upstreamed or moved to
-  a fork build.
+  a fork build. `features.html` uses the minified files as the released version for comparison.
 
 ## Changing a patch
 
@@ -57,6 +57,7 @@ error. Then check the result:
 | `bun run check`, `bun run e2e` | pass |
 | `bun run screenshots` | 0.23 % mean difference to QGIS |
 | `bun run scripts/measure-movement.ts` (nothing else running) | about 60 fps while moving |
+| `/features.html` | right side as described, no console errors |
 | Other places, also between two zoom levels, next to the [online version](https://strassenraumkarte-preview.netlify.app) | no hard edges in shadows |
 
 The last one matters: the eight places of `screenshots` have whole zoom levels and missed a shadow with a
@@ -132,7 +133,7 @@ properties, nobody writes them by hand.
 
 ### Prototypes, not used by our map
 
-Made to find out how far the styles of Stamen can go in MapLibre.
+Made to find out how far the styles of Stamen can go in MapLibre ([stamen-styles.md](./stamen-styles.md)).
 
 | Property | What it does | Script |
 |---|---|---|
@@ -145,7 +146,7 @@ Made to find out how far the styles of Stamen can go in MapLibre.
 |---|---|---|
 | `progressiveMovement` | While the map moves, it shows the last finished picture, shifted and scaled, and draws the next one over several frames. Where that picture does not reach yet, only the plain areas are drawn. At rest nothing changes | `apply-progressive-movement.py` |
 
-Examples of the patches next to the released MapLibre, and what we could propose upstream, are in the pull request that builds on this branch.
+Examples of the patches next to the released MapLibre: [online](https://strassenraumkarte-maplibre.netlify.app), or `bun run dev`, then `/features.html` and `/stamen.html`. What we could propose upstream: [maplibre-upstream.md](./maplibre-upstream.md).
 
 ## Speed
 
