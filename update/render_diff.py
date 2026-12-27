@@ -298,12 +298,17 @@ def cmd_snapshot(args) -> int:
         keep_sql = ", ".join(
             't."' + c.replace('"', '""') + '"' for c in info["all_columns"] if c not in drop
         )
+        # The lateral alias must not collide with a column name of the table
+        # (e.g. water_body_depth has a column "a"), or to_jsonb() is ambiguous.
+        alias = "snap_row"
+        while alias in info["all_columns"]:
+            alias = "_" + alias
         cur.execute(
             f"""
             INSERT INTO {SCHEMA}.snapshot (area, slot, tbl, geom, minx, miny, maxx, maxy, attrs)
-            SELECT %s, %s, %s, {geom_sql}, to_jsonb(a)
+            SELECT %s, %s, %s, {geom_sql}, to_jsonb({alias})
             FROM public.{table} t
-            CROSS JOIN LATERAL (SELECT {keep_sql}) a
+            CROSS JOIN LATERAL (SELECT {keep_sql}) {alias}
             """,
             (args.area, args.slot, table),
         )
