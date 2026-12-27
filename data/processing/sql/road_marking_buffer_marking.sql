@@ -16,8 +16,9 @@
 --         restriction/barred_area polygon(s) with pattern stripes or NULL it passes through —
 --         freshly generated, pre-existing osm_feature, or feature_merge alike — and to place a road_marking_node
 --         (road_marking=symbol, symbol=footway) at the tunnel's centre. Zebra/ladder stripe bars
---         from road_marking_crossing.sql are clipped in §17 against the buffer marking
---         polygons (+ clearance); bars left with less than half their area are dropped.
+--         from road_marking_crossing.sql are clipped in §17 against all restriction/
+--         barred_area polygons (+ clearance), incl. OSM-mapped ones; bars left with less
+--         than half their area are dropped.
 --         After §12 merge, generated restriction areas (crossing_attribute buffer
 --         markings and feature_merge results that include at least one buffer marking
 --         member) are punched with feature_polygon areas and with road_marking_polygon
@@ -1725,14 +1726,15 @@ WHERE sp.geom IS NOT NULL
 
 
 ----------------------------------------------------------------------
--- §17) Zebra/ladder stripe gaps at buffer markings: every zebra_stripe bar is clipped
---      against the final buffer marking polygons (restriction/barred_area with class=
---      buffer_marking, or source=feature_merge, i.e. merged with at least one buffer
---      marking; striped remainders and pattern=none cutout tunnels alike) on the same
---      layer, grown by buffer_marking_zebra_clearance. A bar whose remaining area falls
---      below buffer_marking_zebra_min_area_ratio of its original area is dropped (no
---      narrow leftover slivers). Only zebra_stripe rows within clearance of such a
---      polygon are touched; the others keep their geometry.
+-- §17) Zebra/ladder stripe gaps at restriction areas: every zebra_stripe bar is clipped
+--      against all final restriction/barred_area polygons on the same layer, grown by
+--      buffer_marking_zebra_clearance: generated buffer markings, OSM-mapped areas (which
+--      replace a generated buffer marking where they overlap, see §9) and merges alike,
+--      striped remainders and pattern=none cutout tunnels included. A bar whose
+--      remaining area falls below buffer_marking_zebra_min_area_ratio of its original
+--      area is dropped (no narrow leftover slivers). Only zebra_stripe rows within clearance of such a
+--      polygon are touched; the others keep their geometry. The reverse never happens:
+--      zebra bars do not cut restriction areas (§12b).
 ----------------------------------------------------------------------
 
 DROP TABLE IF EXISTS buffer_marking_zebra_masks;
@@ -1746,7 +1748,6 @@ SELECT
 FROM road_marking_polygon rmp
 JOIN road_marking_polygon bm
   ON bm.road_marking IN ('restriction', 'barred_area')
- AND (bm.class = 'buffer_marking' OR bm.source = 'feature_merge')
  AND COALESCE(bm.layer, 0) = COALESCE(rmp.layer, 0)
  AND ST_DWithin(bm.geom, rmp.geom, metres(:'buffer_marking_zebra_clearance'::double precision))
 WHERE rmp.road_marking = 'zebra_stripe'

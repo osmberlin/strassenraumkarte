@@ -39,6 +39,7 @@ INSERT INTO render_prepare_tables (table_name) VALUES
     ('tunnel_entrance'),
     ('tree'),
     ('water_body_dissolved'),
+    ('water_body_depth'),
     ('pitch'),
     ('water_body'),
     ('building_lines'),

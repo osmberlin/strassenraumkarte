@@ -94,6 +94,7 @@ local layers = {
             'position',
             'ref',
             'support',
+            'voltage', -- power lines; copied onto the supports in power.sql
             'temporary',
             'disused',
             'layer',
@@ -255,6 +256,7 @@ local layers = {
 
             'crossing',
             'crossing:markings',
+            'crossing:signals',
             'crossing_ref',
             'temporary',
 
@@ -335,6 +337,7 @@ local layers = {
             'crossing_ref',
             'tactile_paving',
             'crossing:markings',
+            'crossing:signals',
             'crossing:buffer_marking',
             'temporary',
             'layer',
@@ -439,6 +442,8 @@ local layers = {
         attributes = {
             'class',
             'subclass',
+            'leaf_type', -- tree_row
+            'height',    -- tree_row
             'layer',
         },
         geometries = { "way", "node" }
@@ -590,16 +595,21 @@ local function hierarchy_for_track(tracktype)
 end
 
 -- Some tables used for classifying map objects/features
-local feature_advertising = { 'column' }
+local feature_advertising = { 'billboard', 'board', 'column', 'poster_box', 'totem' }
 local feature_amenity = { 'bench', 'bicycle_parking', 'bicycle_rental', 'charging_station', 'clock', 'drinking_water', 'fountain', 'grit_bin', 'loading_ramp', 'mobility_hub', 'parking_entrance', 'post_box', 'public_bookcase', 'recycling', 'shelter', 'small_electric_vehicle_parking', 'telephone', 'toilets', 'vending_machine', 'waste_basket', 'waste_disposal' }
 local feature_emergency = { 'fire_hydrant' }
 local feature_highway = { 'elevator', 'street_lamp', 'traffic_sign', 'traffic_calming' }
 local feature_historic = { 'memorial' }
 local feature_leisure = { 'outdoor_seating', 'picnic_table', 'table', 'parklet' }
-local feature_man_made = { 'chimney', 'flagpole', 'gantry', 'guard_stone', 'manhole', 'mast', 'monitoring_station', 'pier', 'planter', 'pole', 'street_cabinet', 'water_well' }
+local feature_man_made = { 'breakwater', 'chimney', 'flagpole', 'gantry', 'groyne', 'guard_stone', 'manhole', 'mast', 'monitoring_station', 'pier', 'planter', 'pole', 'quay', 'street_cabinet', 'water_well' }
 local feature_sport = { 'table_tennis' } -- also needs leisure = pitch
 local feature_tourism = { 'artwork', 'information', 'viewpoint' }
-local feature_waterway = { 'lock_gate' }
+local feature_waterway = { 'dam', 'lock_gate', 'waterfall', 'weir' }
+
+-- power: supports (points) and overhead lines (lines). Underground, underwater and indoor lines are dropped by is_not_visible.
+-- Classes in feature_*: power_<value>. Direction and size of the supports are derived in processing/sql/power.sql.
+local feature_power_support = { 'catenary_mast', 'pole', 'portal', 'tower' }
+local feature_power_line = { 'line', 'minor_line' }
 
 local feature_linear = { 'bench', 'gantry' }
 
@@ -797,6 +807,18 @@ local function is_in(value, list)
         end
     end
     return false
+end
+
+-- power=* object that is drawn: a support (pole, tower, ...) or an overhead line
+local function is_power_feature(tags)
+    local power = tags.power
+    if power == nil then
+        return false
+    end
+    if is_in(power, feature_power_support) then
+        return true
+    end
+    return is_in(power, feature_power_line)
 end
 
 -- lane_divider / edge_line / crossing_edge stay lines unless area=yes.
@@ -1107,14 +1129,19 @@ local function is_real_tunnel(tags)
     return tag_present(tags.tunnel) and tags.tunnel ~= 'building_passage'
 end
 
-local function is_indoor_or_underground(tags)
-    return is_in(tags.location, {'indoor', 'underground'}) or tag_present(tags.indoor)
+-- Objects that cannot be seen from above at the surface are not rendered:
+-- location=indoor/underground/underwater or indoor=* (not no/none).
+-- Other location values (roof, overground, surface, overhead, ...) stay visible.
+-- Tunnels (tunnel=*), level and covered are handled per feature group.
+local hidden_location = { 'indoor', 'underground', 'underwater' }
+local function is_not_visible(tags)
+    return is_in(tags.location, hidden_location) or tag_present(tags.indoor)
 end
 
 -- Railway / tram platform areas (callers check closed way / multipolygon).
 -- railway=platform always; public_transport=platform / highway=platform only
 -- with a rail mode, so bus-only platforms are skipped. Tunnels are excluded
--- (indoor/underground is filtered by the callers). Platforms that are also
+-- (not visible objects are filtered by the callers). Platforms that are also
 -- tagged as building are left to the building layer.
 local platform_rail_modes = { 'train', 'light_rail', 'subway', 'tram', 'monorail', 'funicular' }
 local function is_rail_platform(tags)
@@ -1138,7 +1165,7 @@ end
 
 -- Bus platforms: public_transport=platform / highway=platform that are not
 -- railway / tram platforms (no railway=platform, no rail mode=yes). Same
--- tunnel / building exclusions as is_rail_platform; indoor/underground is
+-- tunnel / building exclusions as is_rail_platform; not visible objects are
 -- filtered by the callers. Callers decide area vs. line.
 local function is_bus_platform(tags)
     if not (tags.public_transport == 'platform' or tags.highway == 'platform') then
@@ -1191,9 +1218,9 @@ local function is_underground_elevator(tags)
     return max ~= nil and max < 0
 end
 
--- Underground buildings / building:parts: location/indoor or real tunnel (not building_passage)
+-- Underground buildings / building:parts: not visible (location/indoor) or real tunnel (not building_passage)
 local function is_underground_building(tags)
-    return is_indoor_or_underground(tags) or is_real_tunnel(tags)
+    return is_not_visible(tags) or is_real_tunnel(tags)
 end
 
 -- Map an OSM highway=* / area:highway=* value to motorway|road|service|track|path
@@ -1429,7 +1456,7 @@ end
 
 -- feature: get class and some normalizations
 function process_feature(object, geom, table, keys)
-    -- only outdoor elevators (indoor/location=indoor/underground are filtered by the callers)
+    -- only outdoor elevators (indoor / not visible locations are filtered by the callers)
     if object.tags.highway == 'elevator' and is_underground_elevator(object.tags) then
         return
     end
@@ -1520,6 +1547,8 @@ function process_feature(object, geom, table, keys)
             elseif is_in(object.tags["disused:waterway"], feature_waterway) then
                 entry[key] = object.tags["disused:waterway"]
                 entry["disused"] = 'yes'
+            elseif is_power_feature(object.tags) then
+                entry[key] = 'power_' .. object.tags.power
             elseif object.tags.traffic_calming then
                 entry[key] = 'traffic_calming'
             end
@@ -1566,6 +1595,13 @@ function process_feature(object, geom, table, keys)
                 elseif object.tags.entrance and object.tags.entrance ~= 'yes' then
                     entry[key] = object.tags.entrance
                 end
+            -- breakwater/groyne: material decides between pile row (wood) and riprap (everything else)
+            elseif is_in(feature_class, {'breakwater', 'groyne'}) and object.tags.material then
+                if is_in(object.tags.material, {'wood', 'timber'}) then
+                    entry[key] = 'wood'
+                else
+                    entry[key] = object.tags.material
+                end
             elseif feature_class == 'information' and object.tags.information then
                 entry[key] = object.tags.information
             elseif feature_class == 'fire_hydrant' and object.tags["fire_hydrant:type"] then
@@ -1611,6 +1647,17 @@ function process_feature(object, geom, table, keys)
                 entry[key] = 'all_directions'
             elseif feature_class == 'traffic_calming' then
                 entry[key] = object.tags.traffic_calming
+            elseif string.sub(feature_class or '', 1, 6) == 'power_' then
+                -- construction type of power supports: design (tower), structure, material
+                local subclass_list = {}
+                for _, tag in ipairs({ 'design', 'structure', 'material' }) do
+                    if object.tags[tag] then
+                        subclass_list[#subclass_list + 1] = object.tags[tag]
+                    end
+                end
+                if #subclass_list > 0 then
+                    entry[key] = join_list(subclass_list, ";")
+                end
             -- waste_disposal -> see recycling
             end
 
@@ -2407,10 +2454,11 @@ end
 -- lines/polygons
 function osm2pgsql.process_way(object)
 
-    -- exclude underground and indoor features from rendered tables.
+    -- exclude features that are not visible from above (indoor, underground,
+    -- underwater) from rendered tables.
     -- Real tunnels still go to tunnel_way so portals can be built where
     -- an indoor tunnel meets a surface highway (indoor lines stay off highway).
-    if is_indoor_or_underground(object.tags) then
+    if is_not_visible(object.tags) then
         -- only linear indoor *highways* (not indoor areas / platforms)
         if is_real_tunnel(object.tags)
             and highway_group_type(object.tags)
@@ -2430,7 +2478,8 @@ function osm2pgsql.process_way(object)
     if is_in(object.tags.advertising, feature_advertising) or is_in(object.tags.amenity, feature_amenity) or is_in(object.tags.emergency, feature_emergency) or is_in(object.tags.highway, feature_highway) or is_in(object.tags.historic, feature_historic) or is_in(object.tags.leisure, feature_leisure) or is_in(object.tags.man_made, feature_man_made) or (object.tags.leisure == 'pitch' and is_in(object.tags.sport, feature_sport)) or is_in(object.tags.tourism, feature_tourism) or is_in(object.tags.waterway, feature_waterway)
     or is_in(object.tags["disused:advertising"], feature_advertising) or is_in(object.tags["disused:amenity"], feature_amenity) or is_in(object.tags["disused:emergency"], feature_emergency) or is_in(object.tags["disused:highway"], feature_highway) or is_in(object.tags["disused:historic"], feature_historic) or is_in(object.tags["disused:leisure"], feature_leisure) or is_in(object.tags["disused:man_made"], feature_man_made) or (object.tags["disused:leisure"] == 'pitch' and (is_in(object.tags.sport, feature_sport) or is_in(object.tags["disused:sport"], feature_sport))) or is_in(object.tags["disused:tourism"], feature_tourism) or is_in(object.tags["disused:waterway"], feature_waterway)
     or object.tags["skatepark:obstacles"]
-    or object.tags.traffic_calming then
+    or object.tags.traffic_calming
+    or is_power_feature(object.tags) then
         -- for some features, closed lines should be interpreted as lines, unless they are explicitely tagged as area (area=yes)
         if object.is_closed and not ((is_in(object.tags.amenity, feature_linear) or is_in(object.tags.man_made, feature_linear) or is_in(object.tags["disused:man_made"], feature_linear)) and object.tags.area ~= 'yes') then
             -- exclude large recycling areas as they are more of a landuse type
@@ -2603,8 +2652,8 @@ function osm2pgsql.process_relation(object)
         return
     end
 
-    -- exclude underground and indoor features
-    if is_in(object.tags.location, {'indoor', 'underground'}) or tag_present(object.tags.indoor) then
+    -- exclude features that are not visible from above (indoor, underground, underwater)
+    if is_not_visible(object.tags) then
         return
     end
 
@@ -2622,7 +2671,8 @@ function osm2pgsql.process_relation(object)
         if is_in(object.tags.advertising, feature_advertising) or is_in(object.tags.amenity, feature_amenity) or is_in(object.tags.emergency, feature_emergency) or is_in(object.tags.highway, feature_highway) or is_in(object.tags.historic, feature_historic) or is_in(object.tags.leisure, feature_leisure) or is_in(object.tags.man_made, feature_man_made) or (object.tags.leisure == 'pitch' and is_in(object.tags.sport, feature_sport)) or is_in(object.tags.tourism, feature_tourism) or is_in(object.tags.waterway, feature_waterway)
         or is_in(object.tags["disused:advertising"], feature_advertising) or is_in(object.tags["disused:amenity"], feature_amenity) or is_in(object.tags["disused:emergency"], feature_emergency) or is_in(object.tags["disused:highway"], feature_highway) or is_in(object.tags["disused:historic"], feature_historic) or is_in(object.tags["disused:leisure"], feature_leisure) or is_in(object.tags["disused:man_made"], feature_man_made) or (object.tags["disused:leisure"] == 'pitch' and (is_in(object.tags.sport, feature_sport) or is_in(object.tags["disused:sport"], feature_sport))) or is_in(object.tags["disused:tourism"], feature_tourism) or is_in(object.tags["disused:waterway"], feature_waterway)
         or object.tags["skatepark:obstacles"]
-        or object.tags.traffic_calming then
+        or object.tags.traffic_calming
+    or is_power_feature(object.tags) then
             for geom in mp:geometries() do
                 process_feature(object, geom, tables.feature_polygon, layers.feature.attributes)
             end
@@ -2729,8 +2779,8 @@ end
 -- nodes
 function osm2pgsql.process_node(object)
 
-    -- exclude underground and indoor features
-    if is_in(object.tags.location, {'indoor', 'underground'}) or tag_present(object.tags.indoor) then
+    -- exclude features that are not visible from above (indoor, underground, underwater)
+    if is_not_visible(object.tags) then
         return
     end
 
@@ -2749,7 +2799,8 @@ function osm2pgsql.process_node(object)
     or is_in(object.tags["disused:advertising"], feature_advertising) or is_in(object.tags["disused:amenity"], feature_amenity) or is_in(object.tags["disused:emergency"], feature_emergency) or is_in(object.tags["disused:highway"], feature_highway) or is_in(object.tags["disused:historic"], feature_historic) or is_in(object.tags["disused:leisure"], feature_leisure) or is_in(object.tags["disused:man_made"], feature_man_made) or (object.tags["disused:leisure"] == 'pitch' and (is_in(object.tags.sport, feature_sport) or is_in(object.tags["disused:sport"], feature_sport))) or is_in(object.tags["disused:tourism"], feature_tourism) or is_in(object.tags["disused:waterway"], feature_waterway)
     or tag_present(object.tags.entrance) or object.tags["entrance_marker:subway"] or object.tags["entrance_marker:s-train"] or object.tags["entrance_marker:train"] or object.tags["entrance_marker:tram"] or object.tags["entrance_marker:bus"]
     or object.tags["skatepark:obstacles"]
-    or object.tags.traffic_calming then
+    or object.tags.traffic_calming
+    or is_power_feature(object.tags) then
         process_feature(object, object:as_point(), tables.feature_node, layers.feature.attributes)
     end
 

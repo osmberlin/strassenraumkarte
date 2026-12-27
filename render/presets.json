@@ -4,7 +4,9 @@
       "id": "neukoelln",
       "label": "Neukölln",
       "bbox": "13.3924,52.4543,13.4859,52.5009",
-      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf"
+      "data": "https://download.geofabrik.de/europe/germany/berlin-latest.osm.pbf",
+      "zmin": 15,
+      "zmax": 20
     },
     {
       "id": "berlin-city-center",

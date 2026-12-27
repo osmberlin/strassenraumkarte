@@ -374,9 +374,25 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Interpolate forest trees..."
   run_sql "processing/sql/tree.sql"
 
+  # * | 00:00 | Dependency: feature_node, building, barrier_way, highway from import; before feature_direction.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Orient wall-mounted advertising to walls..."
+  run_sql "processing/sql/advertising_wall.sql"
+
   # * | 00:02
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Adjust feature direction..."
   run_sql "processing/sql/feature_direction.sql"
+
+  # * | 00:00 | Dependency: landscape_way, tree from import; tree.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Generate trees along tree rows..."
+  run_sql "processing/sql/tree_row.sql"
+
+  # * | 00:01 | Dependency: feature_node, feature_way (power_*), railway_way, highway from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Orient and size power supports..."
+  run_sql "processing/sql/power.sql"
+
+  # * | 00:00 | Dependency: feature_node, feature_way (weir, dam, waterfall), waterway from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive flow direction of weirs, dams and waterfalls..."
+  run_sql "processing/sql/water_feature_direction.sql"
 
   # * | 00:00 | Dependency: building outlines from import
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Remove elevators inside buildings..."
@@ -603,6 +619,18 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Dissolve water body..."
   run_sql "processing/sql/water_body.sql"
 
+  # + | 4:34 | Dependency: water_body_dissolved from water_body.sql; Python 3 + GDAL bindings + numpy; PostGIS >= 3.4 (ST_CoverageSimplify)
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Compute water depth shading..."
+  if ! DB_NAME="$DB_NAME" DB_HOST="$DB_HOST" DB_PORT="$DB_PORT" DB_USER="$DB_USER" \
+    python3 processing/water_depth.py; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] processing/water_depth.py failed (Python GDAL bindings and numpy installed? See Requirements in README.md)" >&2
+    exit 1
+  fi
+
+  # * | 00:00 | Dependency: water_body_dissolved from water_body.sql; feature_way from import
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Orient quay lines towards the water..."
+  run_sql "processing/sql/quay.sql"
+
   # + | 00:01 | Dependency: water_body_dissolved from water_body.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Clip waterways..."
   run_sql "processing/sql/waterway.sql"
@@ -616,7 +644,7 @@ else
   run_sql "processing/sql/label_highway.sql"
 
   # * | 00:03 | Dependency: barrier_node, barrier_way, highway; after scripts that cover/clip against kerbs
-  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Copy kerb=lowered/flush from nodes onto kerb lines..."
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Copy kerb=lowered/flush from nodes onto kerb lines, split flush;lowered..."
   run_sql "processing/sql/kerb_height.sql"
 
   # * | 00:01 | Dependency: barrier_way after kerb_height.sql

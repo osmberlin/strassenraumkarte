@@ -499,11 +499,34 @@ WHERE d.diff_geom IS NOT NULL
   AND ST_GeometryType(dumped.geom) = 'ST_LineString'
   AND ST_Length(dumped.geom) >= metres(:'oneway_min_fragment_m'::numeric);
 
--- Restore OSM digitising direction (ST_Difference may reverse fragments)
-UPDATE _ow_clipped
-SET geom = ST_Reverse(geom)
-WHERE ST_LineLocatePoint(orig_geom, ST_StartPoint(geom))
-    > ST_LineLocatePoint(orig_geom, ST_EndPoint(geom));
+-- Restore OSM digitising direction (ST_Difference may reverse fragments).
+-- Compare the fragment's first segment with the local direction of orig_geom
+-- at that segment's midpoint. Comparing the locate fractions of start and end
+-- point fails on closed chains (e.g. one-way rings around a square): a fragment
+-- crossing the ring's seam runs from ~1 to ~0 and was wrongly reversed.
+UPDATE _ow_clipped c
+SET geom = ST_Reverse(c.geom)
+FROM (
+    SELECT
+        ctid AS row_ctid,
+        ST_PointN(geom, 1) AS p1,
+        ST_PointN(geom, 2) AS p2,
+        orig_geom,
+        ST_LineLocatePoint(
+            orig_geom,
+            ST_LineInterpolatePoint(ST_MakeLine(ST_PointN(geom, 1), ST_PointN(geom, 2)), 0.5)
+        ) AS f,
+        metres(0.05) / NULLIF(ST_Length(orig_geom), 0) AS d
+    FROM _ow_clipped
+) x
+WHERE c.ctid = x.row_ctid
+  AND cos(
+        ST_Azimuth(x.p1, x.p2)
+      - ST_Azimuth(
+            ST_LineInterpolatePoint(x.orig_geom, GREATEST(x.f - x.d, 0)),
+            ST_LineInterpolatePoint(x.orig_geom, LEAST(x.f + x.d, 1))
+        )
+    ) < 0;
 
 -- ---------------------------------------------------------------------------
 -- 6) Reverse oneway=-1 so geometry points in driving direction; remap bicycle

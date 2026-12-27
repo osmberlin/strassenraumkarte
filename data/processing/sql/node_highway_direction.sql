@@ -13,6 +13,9 @@
 -- unchanged. Nodes that only intersect a highway mid-segment (no shared
 -- vertex) are ignored.
 --
+-- Blocking objects beside a way (jersey barrier, cattle grid, height restrictor, log, ...) without a shared vertex
+-- take the direction of the closest highway within 15 m (step 2 at the end).
+--
 -- Several ways at one node: pick the highest-ranking highway (lowest
 -- highway.hierarchy; e.g. residential before footway), then lowest osm_id
 -- on a tie. Both direction and width come from that same way.
@@ -173,5 +176,37 @@ WHERE r.src = 'barrier'
 
 DROP TABLE IF EXISTS _nhd_result;
 DROP TABLE IF EXISTS _nhd_input;
+
+-- Step 2: blocking objects that stand beside a way (no shared vertex) are aligned to the closest highway:
+-- direction = azimuth of that highway at the closest point, so the long side of the symbol runs along the way.
+-- Takes the closest way; on equal distance the higher-ranking one (lowest hierarchy), then the lowest osm_id.
+CREATE TEMP TABLE _nhd_nearest AS
+SELECT DISTINCT ON (b.osm_id)
+    b.osm_id,
+    ST_Azimuth(
+        ST_LineInterpolatePoint(h.geom, GREATEST(0.0, loc.frac - loc.delta_frac)),
+        ST_LineInterpolatePoint(h.geom, LEAST(1.0, loc.frac + loc.delta_frac))
+    ) AS azimuth
+FROM barrier_node b
+JOIN highway h
+  ON ST_DWithin(b.geom, h.geom, metres(15))
+CROSS JOIN LATERAL (
+    SELECT
+        ST_LineLocatePoint(h.geom, b.geom) AS frac,
+        LEAST(0.5, metres(1.0) / GREATEST(ST_Length(h.geom), metres(1.0))) AS delta_frac
+) loc
+WHERE b.direction IS NULL
+  AND b.barrier IN ('jersey_barrier', 'cattle_grid', 'height_restrictor', 'log', 'fallen_tree', 'step', 'barrier_board', 'bar')
+  AND GeometryType(h.geom) = 'LINESTRING'
+ORDER BY b.osm_id, ST_Distance(b.geom, h.geom), COALESCE(h.hierarchy, 999), h.osm_id;
+
+UPDATE barrier_node b
+SET direction = ROUND(DEGREES(n.azimuth))::integer
+FROM _nhd_nearest n
+WHERE b.osm_id = n.osm_id
+  AND b.direction IS NULL
+  AND n.azimuth IS NOT NULL;
+
+DROP TABLE IF EXISTS _nhd_nearest;
 
 COMMIT;

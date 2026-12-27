@@ -24,14 +24,14 @@ from typing import Callable, Iterable, List, Optional
 
 from qgis.core import (
     Qgis,
+    QgsExpressionContextUtils,
     QgsFeature,
     QgsFillSymbol,
     QgsGeometry,
-    QgsGeometryGeneratorSymbolLayer,
     QgsLineSymbol,
+    QgsProject,
     QgsProperty,
     QgsRectangle,
-    QgsShapeburstFillSymbolLayer,
     QgsSimpleFillSymbolLayer,
     QgsSimpleLineSymbolLayer,
     QgsSingleSymbolRenderer,
@@ -53,12 +53,17 @@ LINE_DASH_DOT_MM = [3.0, 1.2, 0.5, 1.2]
 # The fade polygon is "large frame minus boundary". The frame edge must be far
 # from every rendered tile: features crossing the clip area may reach beyond it.
 FRAME_MARGIN = 50000.0
-# Data-defined shapeburst distance: QGIS 4 only has the scoped enum
-# (Property.ShapeburstMaxDistance), QGIS 3 the old unscoped name.
-SHAPEBURST_MAX_DISTANCE = (
-    QgsSymbolLayer.Property.ShapeburstMaxDistance
-    if hasattr(QgsSymbolLayer.Property, "ShapeburstMaxDistance")
-    else QgsSymbolLayer.PropertyShapeburstMaxDistance
+# Fade: number of rings with stepped opacity (one step ~ 1/48 of the
+# background contrast, below what is visible) and arc segments per quarter
+# circle for the ring buffers.
+FADE_STEPS = 48
+FADE_BUFFER_SEGMENTS = 8
+# Data-defined fill colour: QGIS 4 only has the scoped enum
+# (Property.FillColor), QGIS 3 the old unscoped name.
+FILL_COLOR = (
+    QgsSymbolLayer.Property.FillColor
+    if hasattr(QgsSymbolLayer.Property, "FillColor")
+    else QgsSymbolLayer.PropertyFillColor
 )
 
 
@@ -169,51 +174,64 @@ def clip_metatiles(metas: Iterable, clip: ClipInfo, rebuild: Callable) -> List:
     return kept
 
 
+def _mercator_scale(boundary: QgsGeometry) -> float:
+    """@mercator_scale of this render run (project variable set by
+    xyz_tiles before the fade layer is built), else from the boundary centre."""
+    scope = QgsExpressionContextUtils.projectScope(QgsProject.instance())
+    value = scope.variable("mercator_scale")
+    try:
+        if value is not None and float(value) > 0:
+            return float(value)
+    except (TypeError, ValueError):
+        pass
+    y = boundary.boundingBox().center().y()
+    lat = math.degrees(2 * math.atan(math.exp(y / 6378137.0)) - math.pi / 2)
+    return 1 / math.cos(math.radians(lat))
+
+
 def make_fade_layer(clip: ClipInfo, background: QColor) -> QgsVectorLayer:
     """Top layer: transparent at the boundary, tile background from fade_m outside.
 
-    One polygon (frame minus boundary) with a shapeburst gradient over
-    fade_m ground metres (@mercator_scale). The renderer draws it clipped to
-    the map extent plus a margin wider than the fade, so the cut at the
-    margin never shows (metatiles stay seamless). With fade_m = 0 it is a
+    The fade zone (fade_m ground metres, @mercator_scale) is split into
+    FADE_STEPS rings around the boundary, each filled with the background at
+    a fixed opacity rising from 0 to 1; everything beyond is a solid fill.
+    The rings are plain fills of precomputed geometries, so they are cheap to
+    draw (a shapeburst gradient computed per metatile used to cost ~5 % of the
+    whole render time) and seamless across metatiles. With fade_m = 0 it is a
     plain fill (hard edge).
     """
     boundary = clip.boundary()
     frame = QgsGeometry.fromRect(boundary.boundingBox().buffered(FRAME_MARGIN))
-    outside = frame.difference(boundary)
-    layer = QgsVectorLayer("MultiPolygon?crs=EPSG:3857", FADE_LAYER_NAME, "memory")
-    feature = QgsFeature()
-    feature.setGeometry(outside)
-    layer.dataProvider().addFeature(feature)
-
+    layer = QgsVectorLayer("MultiPolygon?crs=EPSG:3857&field=a:double", FADE_LAYER_NAME, "memory")
     solid = QColor(background)
     solid.setAlpha(255)
-    if clip.fade_m <= 0:
-        fill = QgsSimpleFillSymbolLayer(solid, Qt.BrushStyle.SolidPattern, solid, Qt.PenStyle.NoPen)
-        layer.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol([fill])))
-        return layer
 
-    clear = QColor(solid)
-    clear.setAlpha(0)
-    burst = QgsShapeburstFillSymbolLayer(clear, solid)
-    burst.setUseWholeShape(False)
-    burst.setDistanceUnit(Qgis.RenderUnit.MapUnits)
-    burst.setMaxDistance(clip.fade_m)
-    burst.setBlurRadius(0)
-    fade_expr = f"{clip.fade_m!r} * @mercator_scale"
-    burst.setDataDefinedProperty(
-        SHAPEBURST_MAX_DISTANCE, QgsProperty.fromExpression(fade_expr)
+    features = []
+
+    def add(geom: QgsGeometry, alpha: float) -> None:
+        if geom.isEmpty():
+            return
+        feature = QgsFeature(layer.fields())
+        feature.setGeometry(geom)
+        feature["a"] = alpha
+        features.append(feature)
+
+    inner = boundary
+    if clip.fade_m > 0:
+        fade = clip.fade_m * _mercator_scale(boundary)
+        for i in range(1, FADE_STEPS + 1):
+            outer = boundary.buffer(fade * i / FADE_STEPS, FADE_BUFFER_SEGMENTS)
+            add(outer.difference(inner), (i - 0.5) / FADE_STEPS)
+            inner = outer
+    add(frame.difference(inner), 1.0)
+    layer.dataProvider().addFeatures(features)
+
+    fill = QgsSimpleFillSymbolLayer(solid, Qt.BrushStyle.SolidPattern, solid, Qt.PenStyle.NoPen)
+    r, g, b = solid.red(), solid.green(), solid.blue()
+    fill.setDataDefinedProperty(
+        FILL_COLOR, QgsProperty.fromExpression(f'color_rgba({r}, {g}, {b}, round(255 * "a"))')
     )
-    gen = QgsGeometryGeneratorSymbolLayer.create({"SymbolType": "Fill"})
-    gen.setSymbolType(Qgis.SymbolType.Fill)
-    # 150 mm of screen distance as for the other shapeburst layers, plus
-    # twice the fade width, so the gradient from the cut edge stays outside.
-    gen.setGeometryExpression(
-        "intersection($geometry, buffer(@map_extent, "
-        f"150 * @map_scale / 1000 + 2 * {fade_expr} + 20))"
-    )
-    gen.setSubSymbol(QgsFillSymbol([burst]))
-    layer.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol([gen])))
+    layer.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol([fill])))
     return layer
 
 

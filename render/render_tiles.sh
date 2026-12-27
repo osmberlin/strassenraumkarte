@@ -3,7 +3,7 @@
 # Usage:
 #   ./render_tiles.sh [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir]
 #                     [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N]
-#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]] [--no-clip]
+#                     [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles|--adaptive-blocks]] [--no-clip]
 #
 #   --bbox         Optional WGS84 extent (xmin,ymin,xmax,ymax). Without it, the
 #                  boundary clip area (if the DB has one, see --no-clip) or the
@@ -29,6 +29,8 @@
 #   --tile-list    Write only the tiles listed in FILE (z/x/y per line), with the
 #                  metatiles of a full render of the bbox (incremental updates)
 #   --whole-metatiles  With --tile-list: write every tile of the rendered metatiles
+#   --adaptive-blocks  With --tile-list: render the listed tiles in the cheapest
+#                  smaller blocks (quadtree down to 2x2) instead of whole metatiles
 #   --no-clip      Ignore the boundary clip stored in the DB (data_preparation.sh
 #                  --clip-relation): write all tiles of the bbox, no fade. Without
 #                  a stored clip this changes nothing.
@@ -66,13 +68,14 @@ INSIDE="false"
 NO_CLIP="false"
 TILE_LIST=""
 WHOLE_METATILES="false"
+ADAPTIVE_BLOCKS="false"
 
 log() {
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [$1] $2"
 }
 
 usage() {
-  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles]] [--no-clip]"
+  echo "Usage: $0 [--bbox xmin,ymin,xmax,ymax] [--project path] [--out dir] [--zmin N] [--zmax N] [--metatile N|N,Z:M] [--gutter N] [--dpi N] [--background #rrggbb] [--format webp|png|jpg] [--quality N] [--jobs N|dynamic] [--resume] [--inside] [--tile-list FILE [--whole-metatiles|--adaptive-blocks]] [--no-clip]"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -148,6 +151,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --whole-metatiles)
       WHOLE_METATILES="true"
+      shift
+      ;;
+    --adaptive-blocks)
+      ADAPTIVE_BLOCKS="true"
       shift
       ;;
     --no-clip)
@@ -291,5 +298,6 @@ XYZ_ARGS=(
 [[ "$NO_CLIP" = "true" ]] && XYZ_ARGS+=(--no-clip)
 [[ -n "$TILE_LIST" ]] && XYZ_ARGS+=(--tile-list "$TILE_LIST")
 [[ "$WHOLE_METATILES" == "true" ]] && XYZ_ARGS+=(--whole-metatiles)
+[[ "$ADAPTIVE_BLOCKS" == "true" ]] && XYZ_ARGS+=(--adaptive-blocks)
 
 exec python3 "$SCRIPT_DIR/xyz_tiles.py" "${XYZ_ARGS[@]}"

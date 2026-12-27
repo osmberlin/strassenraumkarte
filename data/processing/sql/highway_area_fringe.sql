@@ -845,6 +845,7 @@ DECLARE
     part record;
     mem record;
     v_merged geometry;
+    v_close geometry;
     v_waved geometry;
     v_part geometry;
     v_parts geometry[];
@@ -969,13 +970,21 @@ BEGIN
             -- group has one outline there instead of two facing edges.
             v_merged := grp.merged;
             IF ST_NumGeometries(v_merged) > 1 THEN
+                v_close := ST_Buffer(
+                    ST_Buffer(v_merged, p_touch * v_scale, 'join=mitre mitre_limit=2'),
+                    -p_touch * v_scale,
+                    'join=mitre mitre_limit=2'
+                );
+                -- GEOS 3.12 can return an invalid closing at a very acute
+                -- tip: a stray hole that lies partly outside its shell. The
+                -- union then fails ("unable to assign free hole to a shell").
+                -- 'structure' keeps the shells and drops such holes. Valid
+                -- output (nearly every group) is used as is.
+                IF NOT ST_IsValid(v_close, 0) THEN
+                    v_close := ST_CollectionExtract(ST_MakeValid(v_close, 'method=structure'), 3);
+                END IF;
                 v_merged := ST_CollectionExtract(ST_MakeValid(ST_UnaryUnion(ST_Collect(
-                    v_merged,
-                    ST_Buffer(
-                        ST_Buffer(v_merged, p_touch * v_scale, 'join=mitre mitre_limit=2'),
-                        -p_touch * v_scale,
-                        'join=mitre mitre_limit=2'
-                    )
+                    v_merged, v_close
                 ))), 3);
             END IF;
 

@@ -253,10 +253,7 @@ class QgisRenderer:
                     draw_labels=pass_labels,
                     labels_only=labels_only,
                 )
-                job = xt.QgsMapRendererCustomPainterJob(settings, painter)
-                job.start()
-                job.waitForFinished()
-                del job
+                xt.run_render_pass(settings, painter)
         finally:
             painter.end()
         cropped = image.copy(margin, margin, s["width"], s["height"])

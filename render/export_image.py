@@ -270,10 +270,7 @@ def _render_chunk(chunk: tuple[int, int, int, int]) -> tuple[tuple, bytes, int, 
                 draw_labels=pass_labels,
                 labels_only=labels_only,
             )
-            job = xt.QgsMapRendererCustomPainterJob(settings, painter)
-            job.start()
-            job.waitForFinished()
-            del job
+            xt.run_render_pass(settings, painter)
     finally:
         painter.end()
     part = image.copy(margin, margin, cw, ch).convertToFormat(QImage.Format.Format_RGB888)

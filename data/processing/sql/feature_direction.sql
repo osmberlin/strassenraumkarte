@@ -15,7 +15,7 @@ WITH nearest_road AS (
     JOIN highway
         ON ST_DWithin(feature.geom, highway.geom, metres(20))
     -- select relevant features without direction value
-    WHERE (feature.class IN ('charging_station', 'grit_bin', 'loading_ramp', 'monitoring_station', 'street_cabinet', 'vending_machine') OR feature.subclass IN ('stolperstein') OR (feature.class = 'street_lamp' AND (feature.subclass ~ 'bent_mast' OR feature.subclass ~ 'angled_mast' OR feature.subclass ~ 'wall')))
+    WHERE (feature.class IN ('advertising_billboard', 'advertising_board', 'advertising_poster_box', 'advertising_totem', 'charging_station', 'grit_bin', 'loading_ramp', 'monitoring_station', 'street_cabinet', 'vending_machine') OR feature.subclass IN ('stolperstein') OR (feature.class = 'street_lamp' AND (feature.subclass ~ 'bent_mast' OR feature.subclass ~ 'angled_mast' OR feature.subclass ~ 'wall')))
         AND feature.direction IS NULL
         -- in the first step, only orienting to roads
         AND highway.highway IN ('primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link', 'unclassified', 'residential', 'living_street', 'pedestrian', 'road')
@@ -23,7 +23,12 @@ WITH nearest_road AS (
     ORDER BY feature.osm_id, ST_Distance(feature.geom, highway.geom) ASC
 )
 UPDATE feature_node feature
-SET direction = ROUND(DEGREES(nearest_road.angle))
+-- advertising: the direction is the direction the front faces; advertising boards stand with their long side
+-- pointing to the road, so they face along the road (azimuth to the road + 90)
+SET direction = CASE
+        WHEN feature.class LIKE 'advertising\_%' THEN MOD(ROUND(DEGREES(nearest_road.angle))::numeric + 90, 360)
+        ELSE ROUND(DEGREES(nearest_road.angle))
+    END
 FROM nearest_road
 WHERE feature.osm_id = nearest_road.feature_id;
 
@@ -39,12 +44,15 @@ WITH nearest_way AS (
     FROM feature_node feature
     JOIN highway
         ON ST_DWithin(feature.geom, highway.geom, metres(10))
-    WHERE (feature.class IN ('street_cabinet', 'loading_ramp') OR (feature.class = 'street_lamp' AND (feature.subclass ~ 'bent_mast' OR feature.subclass ~ 'angled_mast')) OR (feature.class = 'vending_machine' AND feature.subclass ~ 'parking_tickets'))
+    WHERE (feature.class IN ('advertising_billboard', 'advertising_board', 'advertising_poster_box', 'advertising_totem', 'street_cabinet', 'loading_ramp') OR (feature.class = 'street_lamp' AND (feature.subclass ~ 'bent_mast' OR feature.subclass ~ 'angled_mast')) OR (feature.class = 'vending_machine' AND feature.subclass ~ 'parking_tickets'))
         AND feature.direction IS NULL
     ORDER BY feature.osm_id, ST_Distance(feature.geom, highway.geom) ASC
 )
 UPDATE feature_node feature
-SET direction = ROUND(DEGREES(nearest_way.angle))
+SET direction = CASE
+        WHEN feature.class LIKE 'advertising\_%' THEN MOD(ROUND(DEGREES(nearest_way.angle))::numeric + 90, 360)
+        ELSE ROUND(DEGREES(nearest_way.angle))
+    END
 FROM nearest_way
 WHERE feature.osm_id = nearest_way.feature_id;
 

@@ -27,12 +27,13 @@ The following tools are required to run the data pipeline and tile rendering (pa
 | Component                           | Purpose                                                                        |
 | ----------------------------------- | ------------------------------------------------------------------------------ |
 | **PostgreSQL** + client (`psql`)    | Database server and CLI                                                        |
-| **PostGIS** (built against **GEOS ≥ 3.11**) | Spatial types/functions used by import and SQL processing (`platform.sql` needs directed line merging from GEOS 3.11) |
+| **PostGIS ≥ 3.4** (with **GEOS ≥ 3.12**) | Spatial types/functions used by import and SQL processing |
 | **PostGIS SFCGAL** (`postgis_sfcgal`) | Straight skeleton / medial axis functions used by SQL processing (labels, roof shapes) |
 | **osm2pgsql**                       | OSM import into PostGIS                                                        |
 | **osmium-tool** (`osmium`)          | Optional bbox extracts from a PBF                                              |
 | **QGIS** (PyQGIS / Python bindings) | Render XYZ tiles from `style/strassenraumkarte.qgz` via a custom metatile loop |
 | **curl**                            | Downloads (Geofabrik extracts, TILDA parking data)                             |
+| **Python packages** `numpy`, GDAL bindings (e.g. `python3-gdal`) | Data pipeline (water depth) and tile rendering (shadows) |
 | **Python packages** `Pillow`, `psycopg2` (optional) | Needed for image export and tile updates; `psycopg2` also speeds up rendering at z19+ |
 
 
@@ -245,6 +246,7 @@ Options:
 
 - **Areas:** `update/areas.json`, easiest to edit in the [preview](#interactive-preview).
 - **Tile server:** FTP access in `update/.env` (see `update/.env.example`).
+- **Rendering and upload:** Only tiles near a change are rendered, in small blocks instead of whole metatiles. Tiles that are unchanged on the server are not uploaded again; a full rebuild (`--rebuild`) uploads while it is still rendering.
 - **Boundary clip:** `"clip": {"relation": 62422, "fade_m": 250, "line": true}` in an area limits it to that boundary (see [Limit to a boundary](#limit-to-a-boundary-optional)); set its `bbox` to the boundary plus the fade. `"line": true` draws the boundary as a dash-dot line (`--clip-line`). Changing the clip needs `--rebuild`.
 
 ```bash

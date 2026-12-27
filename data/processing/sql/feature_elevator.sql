@@ -1,5 +1,5 @@
 -- Keep only elevators that are located outdoors.
--- Elevators tagged indoor=* / location=indoor|underground and elevators that only
+-- Elevators tagged indoor=* / location=indoor|underground|underwater and elevators that only
 -- serve levels below ground are already skipped during import (osm_import.lua).
 -- Here, elevators inside building outlines are removed, since many indoor elevators
 -- (stations, shopping centres) lack indoor tags.

@@ -27,22 +27,41 @@ upload continues with the rest. A plain FTP fallback for more than
 FTP_FALLBACK_MAX tiles is not tried (it would take days); the upload stops and
 can be resumed.
 
+With --manifest (an SQLite file per area) the content hash of every tile on
+the server is recorded; a tile whose hash matches is not uploaded again (after
+a full re-render usually most of them). A tile's entry is removed before its
+upload and written only once the server confirmed it, so the manifest never
+claims content the server may not have. Tiles uploaded without a manifest are
+unknown to it and always go up; `seed-manifest` fills it from a local tile set
+that is known to match the server.
+
+With --follow-until FILE (full re-render) the upload runs alongside the
+renderer: tiles written after --since are uploaded in batches as they appear,
+until FILE exists; then the last ones go up and the command ends. Tiles that
+failed are left to a normal push afterwards, which also uploads --meta.
+
 Usage (from repository root):
   update/upload.py check                       # login, list remote dir, PHP check
   update/upload.py push --dir render/update_tiles [--meta FILE] [--report FILE] [--dry-run]
-  update/upload.py push --dir render/tiles --keep --progress FILE [--meta FILE]
+  update/upload.py push --dir render/tiles --keep --progress FILE [--meta FILE] [--manifest FILE]
+  update/upload.py push --dir render/tiles --keep --progress FILE --manifest FILE \
+                   --since EPOCH --follow-until FILE   # alongside a running render
+  update/upload.py seed-manifest --dir render/tiles --manifest FILE
 """
 
 from __future__ import annotations
 
 import argparse
 import ftplib
+import hashlib
 import io
 import json
 import os
 import queue
 import random
 import secrets
+import signal
+import sqlite3
 import ssl
 import stat
 import sys
@@ -51,6 +70,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +85,11 @@ HEAD_SAMPLE = 40
 FTP_FALLBACK_MAX = 20000
 TAR_ATTEMPTS = 3
 USER_AGENT = "strassenraumkarte-update/1.0"
+HASH_THREADS = 8
+# --follow-until: upload once this many new tiles (or bytes) have piled up
+FOLLOW_MIN_FILES = 4 * ARCHIVE_MAX_FILES
+FOLLOW_MIN_BYTES = 4 * ARCHIVE_MAX_BYTES
+FOLLOW_POLL_S = 20
 
 PHP_TEMPLATE = r"""<?php
 // Straßenraumkarte update: unpacks one tile archive, then the uploader deletes
@@ -197,9 +222,11 @@ class DirCache:
                 self.known.add(cur)
 
 
-def ftp_store(ftp: ftplib.FTP, local: Path, remote: str) -> None:
-    with local.open("rb") as fh:
-        ftp.storbinary(f"STOR {remote}", fh)
+def ftp_store(ftp: ftplib.FTP, local: Path, remote: str) -> int:
+    """Store one file; returns the content hash of what was sent."""
+    data = local.read_bytes()
+    ftp.storbinary(f"STOR {remote}", io.BytesIO(data))
+    return content_hash(data)
 
 
 def http_get(url: str, timeout: float = 120) -> tuple[int, bytes, dict]:
@@ -255,6 +282,107 @@ class PhpHelper:
             self.ftp.delete(self.remote)
         except ftplib.all_errors as exc:  # noqa: PERF203
             log("WARN", f"Could not delete {self.remote}: {exc} — delete it by hand")
+
+
+# --------------------------------------------------------------------------
+# Manifest: content hashes of the tiles on the server
+# --------------------------------------------------------------------------
+
+
+def tile_key(rel: str) -> int:
+    """z/x/y.ext → one integer (z < 128, x and y < 2^28)."""
+    z, x, y = rel.split("/")
+    return (int(z) << 56) | (int(x) << 28) | int(y.split(".")[0])
+
+
+def content_hash(data: bytes) -> int:
+    return int.from_bytes(hashlib.blake2b(data, digest_size=8).digest(), "big", signed=True)
+
+
+def file_hashes(files: list[Path]) -> list[int]:
+    with ThreadPoolExecutor(HASH_THREADS) as ex:
+        return list(ex.map(lambda f: content_hash(f.read_bytes()), files, chunksize=256))
+
+
+class Manifest:
+    """tile key → content hash of the tile on the server (thread-safe)."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS tiles (k INTEGER PRIMARY KEY, h INTEGER NOT NULL) WITHOUT ROWID")
+        self.lock = threading.Lock()
+
+    def lookup(self, keys: list[int]) -> dict[int, int]:
+        out: dict[int, int] = {}
+        with self.lock:
+            for i in range(0, len(keys), 900):
+                chunk = keys[i:i + 900]
+                out.update(self.db.execute(f"SELECT k, h FROM tiles WHERE k IN ({','.join('?' * len(chunk))})", chunk))
+        return out
+
+    def _write(self, sql: str, rows) -> None:
+        with self.lock:
+            self.db.execute("BEGIN")
+            try:
+                self.db.executemany(sql, rows)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+
+    def forget(self, keys: list[int]) -> None:
+        self._write("DELETE FROM tiles WHERE k = ?", ((k,) for k in keys))
+
+    def store(self, pairs: list[tuple[int, int]]) -> None:
+        self._write("INSERT OR REPLACE INTO tiles (k, h) VALUES (?, ?)", pairs)
+
+    def count(self) -> int:
+        with self.lock:
+            return self.db.execute("SELECT count(*) FROM tiles").fetchone()[0]
+
+    def close(self) -> None:
+        with self.lock:
+            self.db.close()
+
+
+def split_unchanged(root: Path, files: list[Path], manifest: Manifest | None) -> tuple[list[Path], list[Path]]:
+    """(to upload, already on the server with the same content)."""
+    if manifest is None or not files:
+        return files, []
+    keys = [tile_key(f.relative_to(root).as_posix()) for f in files]
+    known = manifest.lookup(keys)
+    check = [(f, k) for f, k in zip(files, keys) if k in known]
+    hashes = file_hashes([f for f, _ in check])
+    same = {f for (f, k), h in zip(check, hashes) if known[k] == h}
+    return [f for f in files if f not in same], [f for f in files if f in same]
+
+
+def cmd_seed_manifest(args) -> int:
+    """Record a local tile set as the server state (it must match the server)."""
+    cfg = load_env(args.remote_dir, args.public_url)
+    root = Path(args.dir).resolve()
+    files = collect_tiles(root)
+    if not files:
+        log("ERROR", f"No tiles in {root}")
+        return 1
+    log("INFO", f"Checking {min(args.sample, len(files))} random tiles of {len(files)} against {cfg['PUBLIC_BASE_URL']} (size)...")
+    bad = verify_http(cfg, root, files, args.sample)
+    if bad and not args.force:
+        log("ERROR", f"{len(bad)} tiles differ from the server, e.g. {bad[:5]} — the local set does not match; nothing written (--force to seed anyway)")
+        return 1
+    manifest = Manifest(Path(args.manifest))
+    t0 = time.time()
+    step = 50000
+    for i in range(0, len(files), step):
+        part = files[i:i + step]
+        manifest.store(list(zip((tile_key(f.relative_to(root).as_posix()) for f in part), file_hashes(part))))
+        log("INFO", f"Hashed {min(i + step, len(files))}/{len(files)} tiles ({time.time() - t0:.0f} s)")
+    log("INFO", f"Manifest {args.manifest}: {manifest.count()} tiles")
+    manifest.close()
+    return 0
 
 
 # --------------------------------------------------------------------------
@@ -326,17 +454,26 @@ def batches(files: list[Path]) -> list[list[Path]]:
     return out
 
 
-def _pack(root: Path, part: list[Path]) -> tuple[io.BytesIO, int]:
+def _pack(root: Path, part: list[Path]) -> tuple[io.BytesIO, int, list[tuple[int, int]]]:
+    """Archive, its tile bytes, and (tile key, content hash) of what it holds."""
     buf = io.BytesIO()
+    total = 0
+    hashes = []
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for f in part:
-            tar.add(f, arcname=f.relative_to(root).as_posix())
-    return buf, sum(f.stat().st_size for f in part)
+            rel = f.relative_to(root).as_posix()
+            data = f.read_bytes()
+            info = tar.gettarinfo(f, arcname=rel)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+            total += len(data)
+            hashes.append((tile_key(rel), content_hash(data)))
+    return buf, total, hashes
 
 
-def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None) -> tuple[list[Path], list[Path]]:
+def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None, manifest: Manifest | None = None) -> tuple[list[Path], list[Path]]:
     """Returns (uploaded, failed). on_done(part) is called after every archive
-    that was unpacked completely.
+    that was unpacked completely; the manifest gets its tiles' hashes then.
 
     The upload bandwidth is the limit, so the work is overlapped: one thread
     packs the next archives while TAR_PARALLEL connections (default 2) upload
@@ -361,7 +498,10 @@ def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None) -> tuple[li
             for i, part in enumerate(parts, 1):
                 if state["stop"]:
                     break
-                packed.put((i, part) + _pack(root, part))
+                item = (i, part) + _pack(root, part)
+                if manifest is not None:
+                    manifest.forget([k for k, _ in item[4]])
+                packed.put(item)
         except OSError as exc:
             log("ERROR", f"Packing stopped: {exc}")
         finally:
@@ -374,7 +514,7 @@ def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None) -> tuple[li
             item = packed.get()
             if item is None:
                 break
-            i, part, buf, local_bytes = item
+            i, part, buf, local_bytes, hashes = item
             t0 = time.time()
             data: dict = {}
             ok = False
@@ -408,6 +548,8 @@ def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None) -> tuple[li
                 time.sleep(5 * attempt)
             with lock:
                 if ok:
+                    if manifest is not None:
+                        manifest.store(hashes)
                     uploaded.extend(part)
                     state["done_bytes"] += local_bytes
                     state["done"] += 1
@@ -451,7 +593,9 @@ def push_tar(cfg: dict, root: Path, files: list[Path], on_done=None) -> tuple[li
     return uploaded, failed
 
 
-def push_ftp(cfg: dict, root: Path, files: list[Path]) -> tuple[list[Path], list[Path]]:
+def push_ftp(cfg: dict, root: Path, files: list[Path], manifest: Manifest | None = None) -> tuple[list[Path], list[Path]]:
+    if manifest is not None:
+        manifest.forget([tile_key(f.relative_to(root).as_posix()) for f in files])
     q: queue.Queue = queue.Queue()
     for f in files:
         q.put(f)
@@ -478,7 +622,7 @@ def push_ftp(cfg: dict, root: Path, files: list[Path]) -> tuple[list[Path], list
                     if ftp is None:
                         ftp = ftp_connect(cfg)
                     dirs.ensure(ftp, str(PurePosixPath(remote).parent))
-                    ftp_store(ftp, f, remote)
+                    h = ftp_store(ftp, f, remote)
                     ok = True
                     break
                 except ftplib.all_errors as exc:
@@ -492,6 +636,8 @@ def push_ftp(cfg: dict, root: Path, files: list[Path]) -> tuple[list[Path], list
                     time.sleep(2 * (attempt + 1))
             with lock:
                 (uploaded if ok else failed).append(f)
+                if ok:
+                    stored.append((tile_key(rel), h))
                 done[0] += 1
                 if done[0] % 500 == 0 or done[0] == total:
                     rate = done[0] / max(0.1, time.time() - t0)
@@ -502,17 +648,22 @@ def push_ftp(cfg: dict, root: Path, files: list[Path]) -> tuple[list[Path], list
             except ftplib.all_errors:
                 pass
 
+    stored: list[tuple[int, int]] = []
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(cfg["FTP_PARALLEL"], max(1, total)))]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        if manifest is not None and stored:
+            manifest.store(stored)
     return uploaded, failed
 
 
-def verify_http(cfg: dict, root: Path, files: list[Path]) -> list[str]:
+def verify_http(cfg: dict, root: Path, files: list[Path], n: int = HEAD_SAMPLE) -> list[str]:
     """HEAD a sample of uploaded tiles; returns the mismatches."""
-    sample = files if len(files) <= HEAD_SAMPLE else random.sample(files, HEAD_SAMPLE)
+    sample = files if len(files) <= n else random.sample(files, n)
     bad = []
     for f in sample:
         rel = f.relative_to(root).as_posix()
@@ -536,26 +687,146 @@ def remove_local(root: Path, files: list[Path]) -> None:
             pass
 
 
-def cmd_push(args) -> int:
-    cfg = load_env(args.remote_dir, args.public_url)
-    root = Path(args.dir).resolve()
-    files = collect_tiles(root) if root.is_dir() else []
-    progress = Path(args.progress) if args.progress else None
-    if progress and progress.is_file():
-        already = set(progress.read_text(encoding="utf-8").split())
-        before = len(files)
-        files = [f for f in files if f.relative_to(root).as_posix() not in already]
-        log("INFO", f"Resuming: {before - len(files)} tiles already uploaded ({progress.name})")
-    total_bytes = sum(f.stat().st_size for f in files)
-    log("INFO", f"{len(files)} tiles ({total_bytes / 1e6:.1f} MB) in {root} → {cfg['FTP_HOST']}:{cfg['FTP_REMOTE_DIR']}")
-    report = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "tiles": len(files), "bytes": total_bytes, "ok": False}
+def append_progress(progress: Path | None, root: Path, part: list[Path]) -> None:
+    if progress is None or not part:
+        return
+    progress.parent.mkdir(parents=True, exist_ok=True)
+    with progress.open("a", encoding="utf-8") as fh:
+        fh.write("".join(f.relative_to(root).as_posix() + "\n" for f in part))
 
+
+def upload_mode(cfg: dict) -> str:
     mode = cfg["UPLOAD_MODE"]
     if mode == "auto":
         server = json.loads(SERVER_STATE.read_text()) if SERVER_STATE.is_file() else {}
         mode = "tar" if server.get("php") and server.get("phar") else "ftp"
         if not SERVER_STATE.is_file():
             log("INFO", "No server check yet (update/upload.py check): using plain FTP")
+    return mode
+
+
+def scan_new(root: Path, since_ns: int, dir_seen: dict[str, int], known: dict[int, int]) -> list[tuple[Path, int]]:
+    """Tiles written since since_ns and not seen with this mtime yet (known:
+    tile key → mtime; a tile written again is returned again).
+
+    The renderer writes each tile to a temporary name and renames it, so a
+    tile file is always complete; renaming also updates the directory's
+    mtime, so only directories changed since the last scan are listed."""
+    new = []
+    for zd in os.scandir(root):
+        if not (zd.is_dir() and zd.name.isdigit()):
+            continue
+        z = int(zd.name)
+        for xd in os.scandir(zd.path):
+            if not (xd.is_dir() and xd.name.isdigit()):
+                continue
+            m = xd.stat().st_mtime_ns
+            if m < since_ns or dir_seen.get(xd.path) == m:
+                continue
+            dir_seen[xd.path] = m
+            x = int(xd.name)
+            for f in os.scandir(xd.path):
+                stem, _, ext = f.name.partition(".")
+                if "." + ext not in TILE_SUFFIXES or not stem.isdigit():
+                    continue  # also skips temporary files (12.webp.tmp345)
+                try:
+                    st = f.stat()
+                except FileNotFoundError:
+                    continue
+                key = (z << 56) | (x << 28) | int(stem)
+                if st.st_mtime_ns >= since_ns and known.get(key) != st.st_mtime_ns:
+                    known[key] = st.st_mtime_ns
+                    new.append((Path(f.path), st.st_size))
+    return new
+
+
+def cmd_follow(args, cfg: dict, root: Path, mode: str, progress: Path | None, manifest: Manifest | None) -> int:
+    """Upload tiles while they are rendered, until --follow-until exists.
+
+    Best effort: whatever fails here (or is never seen) is uploaded by the
+    normal push after the render, which skips the tiles in --progress."""
+    stop = Path(args.follow_until)
+    if mode != "tar":
+        log("INFO", "Upload alongside the render needs the tar method; the tiles go up after the render")
+        return 0
+    since_ns = int(float(args.since) * 1e9)
+    known: dict[int, int] = {}
+    dir_seen: dict[str, int] = {}
+    pending: list[tuple[Path, int]] = []
+    stats = {"uploaded": 0, "unchanged": 0, "failed": 0, "bytes": 0, "batches": 0}
+    t0 = time.time()
+    log("INFO", f"Uploading tiles from {root} while they are rendered (until {stop.name} appears)")
+
+    def on_done(part: list[Path]) -> None:
+        append_progress(progress, root, part)
+
+    while True:
+        stopping = stop.exists()  # before the scan: the last scan sees every tile
+        try:
+            pending += scan_new(root, since_ns, dir_seen, known)
+        except OSError as exc:
+            log("WARN", f"Scanning {root}: {exc}")
+        pending_bytes = sum(n for _, n in pending)
+        if pending and (stopping or len(pending) >= FOLLOW_MIN_FILES or pending_bytes >= FOLLOW_MIN_BYTES):
+            batch = list(dict.fromkeys(f for f, _ in pending))  # a tile written twice: once
+            pending = []
+            stats["batches"] += 1
+            try:
+                changed, same = split_unchanged(root, batch, manifest)
+                append_progress(progress, root, same)
+                stats["unchanged"] += len(same)
+                log("INFO", f"Batch {stats['batches']}: {len(batch)} new tiles, {len(changed)} to upload, {len(same)} unchanged on the server")
+                if changed:
+                    up, failed = push_tar(cfg, root, changed, on_done, manifest)
+                    stats["uploaded"] += len(up)
+                    stats["failed"] += len(failed)
+                    stats["bytes"] += sum(f.stat().st_size for f in up)
+            except (*ftplib.all_errors, OSError) as exc:
+                # left for the push after the render
+                log("WARN", f"Batch {stats['batches']} not uploaded: {exc}")
+                stats["failed"] += len(batch)
+                time.sleep(FOLLOW_POLL_S)
+            continue  # the upload took a while: look again at once
+        if stopping:
+            break
+        for _ in range(FOLLOW_POLL_S):
+            if stop.exists():
+                break
+            time.sleep(1)
+    el = time.time() - t0
+    log("INFO", f"Upload alongside the render done: {stats['uploaded']} tiles uploaded ({stats['bytes'] / 1e6:.0f} MB), "
+        f"{stats['unchanged']} unchanged, {stats['failed']} left for later ({el / 60:.0f} min)")
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report).write_text(json.dumps({**stats, "seconds": round(el, 1), "mode": "follow"}, indent=2))
+    return 0
+
+
+def cmd_push(args) -> int:
+    cfg = load_env(args.remote_dir, args.public_url)
+    root = Path(args.dir).resolve()
+    progress = Path(args.progress) if args.progress else None
+    manifest = Manifest(Path(args.manifest)) if args.manifest else None
+    mode = upload_mode(cfg)
+    if args.follow_until:
+        if not (args.keep and args.since):
+            raise SystemExit("--follow-until needs --keep and --since")
+        return cmd_follow(args, cfg, root, mode, progress, manifest)
+
+    files = collect_tiles(root) if root.is_dir() else []
+    if progress and progress.is_file():
+        already = set(progress.read_text(encoding="utf-8").split())
+        before = len(files)
+        files = [f for f in files if f.relative_to(root).as_posix() not in already]
+        log("INFO", f"Resuming: {before - len(files)} tiles already uploaded ({progress.name})")
+    files, same = split_unchanged(root, files, manifest)
+    if same:
+        log("INFO", f"{len(same)} tiles are unchanged on the server (manifest); not uploaded")
+        if not args.dry_run:
+            append_progress(progress, root, same)
+    total_bytes = sum(f.stat().st_size for f in files)
+    log("INFO", f"{len(files)} tiles ({total_bytes / 1e6:.1f} MB) in {root} → {cfg['FTP_HOST']}:{cfg['FTP_REMOTE_DIR']}")
+    report = {"started": time.strftime("%Y-%m-%dT%H:%M:%S"), "tiles": len(files), "bytes": total_bytes, "unchanged": len(same), "ok": False}
     report["mode"] = mode
     if args.dry_run:
         log("INFO", f"Dry run: would upload {len(files)} tiles by {mode}" + (f", then {args.meta}" if args.meta else ""))
@@ -574,21 +845,19 @@ def cmd_push(args) -> int:
             if mode == "tar":
                 on_done = None
                 if progress:
-                    progress.parent.mkdir(parents=True, exist_ok=True)
 
                     def on_done(part: list[Path]) -> None:
-                        with progress.open("a", encoding="utf-8") as fh:
-                            fh.write("".join(f.relative_to(root).as_posix() + "\n" for f in part))
+                        append_progress(progress, root, part)
 
-                uploaded, failed = push_tar(cfg, root, files, on_done)
+                uploaded, failed = push_tar(cfg, root, files, on_done, manifest)
                 if failed and len(failed) > FTP_FALLBACK_MAX:
                     log("ERROR", f"{len(failed)} tiles failed in archives; too many for plain FTP. "
                         + ("Run again to resume." if progress else "They stay in the upload directory."))
                 elif failed:
-                    more, failed = push_ftp(cfg, root, failed)
+                    more, failed = push_ftp(cfg, root, failed, manifest)
                     uploaded += more
             else:
-                uploaded, failed = push_ftp(cfg, root, files)
+                uploaded, failed = push_ftp(cfg, root, files, manifest)
         else:
             failed = []
     except (*ftplib.all_errors, OSError) as exc:
@@ -607,7 +876,7 @@ def cmd_push(args) -> int:
         if args.keep:
             log("INFO", f"Uploaded {len(uploaded)} tiles in {time.time() - t0:.0f} s (local tiles kept).")
         else:
-            remove_local(root, uploaded)
+            remove_local(root, uploaded + same)
             log("INFO", f"Uploaded {len(uploaded)} tiles in {time.time() - t0:.0f} s; removed them locally.")
         if args.meta:
             ftp = ftp_connect(cfg)
@@ -639,11 +908,30 @@ def main(argv=None) -> int:
     u.add_argument("--dry-run", action="store_true")
     u.add_argument("--keep", action="store_true", help="Do not delete uploaded tiles locally (full re-render)")
     u.add_argument("--progress", help="List of uploaded tiles: skipped when resuming, appended per archive")
-    for sp in (c, u):
+    u.add_argument("--manifest", help="SQLite file with the content hashes of the tiles on the server: unchanged tiles are skipped")
+    u.add_argument("--follow-until", help="Upload tiles while they are rendered (written after --since) until this file exists")
+    u.add_argument("--since", help="--follow-until: Unix time the render started")
+    m = sub.add_parser("seed-manifest", help="Record a local tile set that matches the server in a manifest")
+    m.add_argument("--dir", required=True, help="Directory with {z}/{x}/{y} tiles (as on the server)")
+    m.add_argument("--manifest", required=True)
+    m.add_argument("--sample", type=int, default=200, help="Tiles compared with the server by size first (default 200)")
+    m.add_argument("--force", action="store_true", help="Seed even if sampled tiles differ from the server")
+    for sp in (c, u, m):
         sp.add_argument("--remote-dir", help="Override FTP_REMOTE_DIR (per update area)")
         sp.add_argument("--public-url", help="Override PUBLIC_BASE_URL (per update area)")
     args = p.parse_args(argv)
-    return {"check": cmd_check, "push": cmd_push}[args.cmd](args)
+
+    # stopped (e.g. with the update run): end through the finally blocks, so
+    # the unpack script on the server is deleted
+    def _on_term(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    signal.signal(signal.SIGTERM, _on_term)
+    try:
+        return {"check": cmd_check, "push": cmd_push, "seed-manifest": cmd_seed_manifest}[args.cmd](args)
+    except KeyboardInterrupt:
+        log("WARN", "Upload stopped")
+        return 130
 
 
 if __name__ == "__main__":

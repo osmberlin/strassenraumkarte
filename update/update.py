@@ -19,16 +19,25 @@ Per area:
      data/.env, see data/.env.example).
   5. Snapshot the render tables and compare with the published state
      (update/render_diff.py) → boxes of the changed features.
-  6. Tiles touched by the changes (update/tile_list.py); their metatiles
-     (the same as in a full render) are rendered completely
-     (render_tiles.sh --tile-list --whole-metatiles). Every rendered tile is
-     compared with the local tile set; only tiles whose pixels differ (this
-     includes labels moved by a change elsewhere in the metatile) go into the
-     upload directory render/update_tiles/<area>/ and the local tile set.
+  6. Tiles touched by the changes (update/tile_list.py) are rendered in
+     small blocks (render_tiles.sh --tile-list --adaptive-blocks: per metatile
+     the cheapest quadtree blocks down to 2x2 that cover the listed tiles,
+     about half the render time of whole metatiles). Pattern symbols are drawn
+     unclipped, so a tile looks the same in a block as in a full render. Every
+     rendered tile is compared with the local tile set; only tiles whose
+     pixels differ go into the upload directory render/update_tiles/<area>/
+     and the local tile set.
   7. The new state becomes the published one; meta.json with the data date
      is written; tiles and meta.json are uploaded (update/upload.py). The
      upload directory is empty afterwards unless the upload failed; then the
      next run uploads the rest first.
+
+Every upload records the content hash of each tile on the server in
+update/state/<area>/remote_tiles.sqlite; tiles whose hash matches are not
+uploaded again. A full rebuild (--rebuild) uploads its tiles while it renders
+(upload.py push --follow-until), so mostly only the last tiles and meta.json
+are left when the render ends; with the manifest only the tiles that changed
+go up.
 
 Every run is recorded in update/state/<area>/runs.json (for the preview) with
 its files in update/state/<area>/runs/<run id>/. Logs: logs/srk-update-*.log.
@@ -59,6 +68,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -85,14 +95,20 @@ SCHEDULE_WEEKDAY = 5
 SCHEDULE_HOURS = range(3, 7)
 
 _log_fh = None
+_log_lock = threading.Lock()
+
+
+def emit(line: str) -> None:
+    """One line to the console and the log file (several steps may run at once)."""
+    with _log_lock:
+        print(line, flush=True)
+        if _log_fh:
+            _log_fh.write(line + "\n")
+            _log_fh.flush()
 
 
 def log(level: str, msg: str) -> None:
-    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  [{level}] {msg}"
-    print(line, flush=True)
-    if _log_fh:
-        _log_fh.write(line + "\n")
-        _log_fh.flush()
+    emit(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  [{level}] {msg}")
 
 
 def run_cmd(cmd: list[str], *, label: str, cwd: Path = REPO_ROOT, env: dict | None = None) -> None:
@@ -107,12 +123,8 @@ def run_cmd(cmd: list[str], *, label: str, cwd: Path = REPO_ROOT, env: dict | No
         # progress lines of the renderer use \r; keep the log readable
         line = line.rstrip("\n").split("\r")[-1]
         if line:
-            print(line, flush=True)
-            if _log_fh:
-                _log_fh.write(line + "\n")
+            emit(line)
     rc = proc.wait()
-    if _log_fh:
-        _log_fh.flush()
     if rc != 0:
         raise RuntimeError(f"{label} failed (exit {rc})")
     log("INFO", f"{label} done ({(time.time() - t0) / 60:.1f} min)")
@@ -258,6 +270,61 @@ def rebuild_pending_file(area: dict) -> Path:
     return area_state(area) / "rebuild_pending.json"
 
 
+def manifest_file(area: dict) -> Path:
+    """Content hashes of the area's tiles on the server (upload.py --manifest)."""
+    return area_state(area) / "remote_tiles.sqlite"
+
+
+class FollowUpload:
+    """upload.py push --follow-until in the background: uploads the tiles of a
+    full rebuild while they are rendered. stop() lets it upload the last ones
+    and waits; kill() ends it at once (it deletes its unpack script)."""
+
+    def __init__(self, area: dict, run_dir: Path, out: Path, progress: Path, since: float) -> None:
+        self.stop_file = area_state(area) / "render_finished"
+        self.stop_file.unlink(missing_ok=True)
+        cmd = [
+            sys.executable, str(UPDATE_DIR / "upload.py"), "push",
+            "--dir", str(out), "--keep", "--progress", str(progress),
+            "--manifest", str(manifest_file(area)),
+            "--since", f"{since:.3f}", "--follow-until", str(self.stop_file),
+            "--remote-dir", area["remote_dir"], "--public-url", area["public_url"],
+            "--report", str(run_dir / "upload_follow.json"),
+        ]
+        log("INFO", f"Upload alongside the render: {' '.join(cmd)}")
+        self.proc = subprocess.Popen(cmd, cwd=REPO_ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        self.pump = threading.Thread(target=self._pump, daemon=True)
+        self.pump.start()
+
+    def _pump(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            line = line.rstrip("\n")
+            if line:
+                emit(f"[upload] {line}")
+
+    def stop(self) -> None:
+        self.stop_file.touch()
+        if self.proc.poll() is None:
+            log("INFO", "Render done; waiting for the upload alongside it to finish its last tiles")
+        rc = self.proc.wait()
+        self.pump.join(timeout=10)
+        self.stop_file.unlink(missing_ok=True)
+        if rc != 0:
+            log("WARN", f"Upload alongside the render ended with exit {rc}; the upload after it covers the rest")
+
+    def kill(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self.pump.join(timeout=10)
+        self.stop_file.unlink(missing_ok=True)
+
+
 def upload(area: dict, run_dir: Path, rebuild: dict | None = None) -> dict:
     """Upload the queue (or, for a full rebuild, its whole tile directory)."""
     meta = area_state(area) / "pending_meta.json"
@@ -267,6 +334,7 @@ def upload(area: dict, run_dir: Path, rebuild: dict | None = None) -> dict:
         "--remote-dir", area["remote_dir"],
         "--public-url", area["public_url"],
         "--report", str(run_dir / "upload.json"),
+        "--manifest", str(manifest_file(area)),
     ]
     if rebuild:
         cmd += ["--progress", rebuild["progress"]]
@@ -394,7 +462,11 @@ def update_area(area: dict, args, checks: dict) -> int:
                 "--bbox", area["bbox"], "--zmin", str(area["zmin"]), "--zmax", str(area["zmax"]),
                 "--format", area.get("format", "webp"), "--quality", str(area.get("quality", 90)),
                 "--metatile", str(area.get("metatile", "8,18:16")), "--gutter", str(area.get("gutter", 1)),
-                "--tile-list", str(run_dir / "tiles.txt"), "--whole-metatiles", "--out", str(staging),
+                # only the listed tiles, in the cheapest blocks (quadtree down to
+                # 2x2); the renderer draws pattern symbols unclipped, so a tile
+                # looks the same in a block as in a full-render metatile
+                "--tile-list", str(run_dir / "tiles.txt"), "--adaptive-blocks",
+                "--out", str(staging),
             ]
             t0 = time.time()
             run_cmd(render, label="Render")
@@ -497,13 +569,23 @@ def rebuild_area(area: dict, args, run: dict, run_dir: Path, ts: str, finish) ->
         "--out", str(out),
     ]
     t0 = time.time()
+    # tiles go up while the render runs (only for a local tile set: the
+    # upload keeps its tiles; a queue directory would be emptied afterwards)
+    follow = FollowUpload(area, run_dir, out, progress, since=t0 - 1) if local else None
     try:
         run_cmd(render, label="Render")
-    except Exception:
+    except BaseException:
+        if follow:
+            follow.kill()
         if local:
-            log("ERROR", f"Render aborted: {out} now mixes new and old tiles; run the rebuild again")
+            log("ERROR", f"Render aborted: {out} now mixes new and old tiles"
+                + (" (and the server, as far as they were uploaded)" if follow else "")
+                + "; run the rebuild again (unchanged tiles are not uploaded again)")
         raise
     run["render_minutes"] = round((time.time() - t0) / 60, 1)
+    if follow:
+        follow.stop()
+        run["upload_follow"] = read_json(run_dir / "upload_follow.json", None)
     per_zoom = {}
     for z in range(int(area["zmin"]), int(area["zmax"]) + 1):
         zd = out / str(z)

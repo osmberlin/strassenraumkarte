@@ -183,29 +183,40 @@ local function highway_is_crossing(highway_value, tags)
         or (highway_value == 'cycleway' and tags.cycleway == 'crossing')
 end
 
--- 4 m default width: zebra on crossing/crossing_ref; zebra or ladder on crossing:markings
+-- 4 m default width: zebra or ladder on crossing:markings; zebra on crossing/crossing_ref
+-- (only if crossing:markings is missing or "yes", see helper/crossing_marking.sql)
 local function highway_is_zebra_crossing(tags)
     local crossing = tags.crossing
     local crossing_ref = tags.crossing_ref
     local markings = tags['crossing:markings']
+    if markings and markings ~= '' and markings ~= 'yes' then
+        return (markings:match('^zebra') or markings:match('^ladder')) and true or false
+    end
+    if crossing == 'unmarked' then
+        return false
+    end
     return (crossing and crossing:match('^zebra'))
         or (crossing_ref and crossing_ref:match('^zebra'))
-        or (markings and (markings:match('^zebra') or markings:match('^ladder')))
 end
 
--- marked crossing (same rule as road_marking_crossing.sql, plus crossing=marked/zebra/uncontrolled/
--- traffic_signals); an explicit crossing:markings decides on its own.
+-- marked crossing (rule of helper/crossing_marking.sql, plus crossing=uncontrolled and any
+-- crossing_ref); an explicit crossing:markings decides on its own, crossing=unmarked means none.
 -- unmarked crossings get the normal path default width instead of the wide crossing default
 local function highway_is_marked_crossing(tags)
     local markings = tags['crossing:markings']
     local crossing_ref = tags.crossing_ref
     local crossing = tags.crossing
+    local signals = tags['crossing:signals']
     if markings and markings ~= '' then
         return markings ~= 'no' and markings ~= 'surface'
+    end
+    if crossing == 'unmarked' then
+        return false
     end
     return (crossing_ref and crossing_ref ~= '' and crossing_ref ~= 'no' and crossing_ref ~= 'none')
         or (crossing and (crossing == 'marked' or crossing == 'uncontrolled'
             or crossing == 'traffic_signals' or crossing:match('^zebra')))
+        or signals == 'yes' or signals == 'separate'
 end
 
 -- Apply traffic_mode defaults only when the opposite side has no explicit tag

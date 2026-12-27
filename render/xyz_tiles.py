@@ -34,7 +34,9 @@ layer on top blends the map into the background outside the boundary
 top; --no-clip ignores it.
 Each metatile is rendered in passes of --layer-group layers (bottom first) and
 a final labels pass, which keeps QGIS' per-layer offscreen images from piling
-up for the whole layer stack (see DEFAULT_LAYER_GROUP).
+up for the whole layer stack (see DEFAULT_LAYER_GROUP). Layers with a
+layer-level drop shadow get a pass of their own that renders the shadow at
+reduced resolution (render/shadow_pass.py).
 """
 
 from __future__ import annotations
@@ -77,12 +79,14 @@ from qgis.core import (  # noqa: E402
     QgsProject,
     QgsRectangle,
     QgsRenderContext,
+    QgsSymbolLayer,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QSize, qInstallMessageHandler  # noqa: E402
+from qgis.PyQt.QtCore import QSize, Qt, qInstallMessageHandler  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import map_clip  # noqa: E402
+import shadow_pass  # noqa: E402
 from render_control import (  # noqa: E402
     DEFAULT_METATILE_SPEC,
     REDUCED_MANIFEST,
@@ -618,6 +622,94 @@ def localize_shapeburst_layers(layers: Sequence) -> int:
     return clipped
 
 
+# Symbol layers whose pattern starts at the geometry (texture origin, dash
+# phase, marker interval, hatch, gradient box, centroid). QGIS clips every
+# geometry to the render extent before drawing, so with clipping on these
+# patterns shift whenever the metatile or block changes. Shapeburst stays
+# clipped on purpose (localize_shapeburst_layers).
+_PATTERN_SYMBOL_LAYERS = {
+    "RasterFill",
+    "LinePatternFill",
+    "PointPatternFill",
+    "MarkerLine",
+    "HashLine",
+    "GradientFill",
+    "CentroidFill",
+}
+
+
+def _effect_enabled(obj) -> bool:
+    effect = obj.paintEffect() if obj is not None and hasattr(obj, "paintEffect") else None
+    return effect is not None and effect.enabled()
+
+
+def _symbol_has_effect(symbol) -> bool:
+    """A paint effect renders the whole geometry bounding box into an image.
+
+    Unclipped, that is the full feature (a forest at z20: tens of thousands
+    of pixels per side, >12 GB), so such symbols must stay clipped.
+    """
+    if symbol is None:
+        return False
+    for i in range(symbol.symbolLayerCount()):
+        sl = symbol.symbolLayer(i)
+        if sl is None:
+            continue
+        if _effect_enabled(sl):
+            return True
+        sub = sl.subSymbol()
+        if sub is not None and _symbol_has_effect(sub):
+            return True
+    return False
+
+
+def _symbol_has_pattern(symbol) -> bool:
+    if symbol is None:
+        return False
+    for i in range(symbol.symbolLayerCount()):
+        sl = symbol.symbolLayer(i)
+        if sl is None:
+            continue
+        kind = sl.layerType()
+        if kind in _PATTERN_SYMBOL_LAYERS:
+            return True
+        if kind == "SimpleLine":
+            dd = sl.dataDefinedProperties().property(QgsSymbolLayer.PropertyCustomDash)
+            if sl.useCustomDashPattern() or sl.penStyle() != Qt.SolidLine or dd.isActive():
+                return True
+        sub = sl.subSymbol()
+        if sub is not None and _symbol_has_pattern(sub):
+            return True
+    return False
+
+
+def unclip_pattern_symbols(layers: Sequence) -> int:
+    """Turn off clip-to-extent for symbols with geometry-anchored patterns.
+
+    The output then no longer depends on the render extent: a tile looks the
+    same whether it is rendered in a 16x16 metatile or a 2x2 block, which
+    is what adaptive update blocks rely on. Symbols with a paint effect
+    (shadow, glow) stay clipped: the effect would be rendered over the whole
+    unclipped feature. Returns (unclipped, kept clipped because of effects).
+    """
+    n = kept = 0
+    ctx = QgsRenderContext()
+    for layer in layers:
+        renderer = layer.renderer() if hasattr(layer, "renderer") else None
+        if renderer is None:
+            continue
+        renderer_effect = _effect_enabled(renderer)
+        for symbol in renderer.symbols(ctx):
+            if symbol is None or not symbol.clipFeaturesToExtent() or not _symbol_has_pattern(symbol):
+                continue
+            if renderer_effect or _symbol_has_effect(symbol):
+                kept += 1
+                continue
+            symbol.setClipFeaturesToExtent(False)
+            n += 1
+    return n, kept
+
+
 def tune_postgres_layer(layer) -> bool:
     """Apply postgres_render_uri to one layer. Returns True when rewritten."""
     if layer.providerType() != "postgres":
@@ -674,14 +766,71 @@ def zoom_cost_weight(z: int) -> float:
     return ZOOM_COST_WEIGHTS[z]
 
 
+def _calibration_render_share(z: int) -> float:
+    """Core share of the render area of the metatiles the weights came from
+    (8x8 up to z17, 16x16 from z18, gutter 1)."""
+    m = 8 if z <= 17 else 16
+    return (m / (m + 2)) ** 2
+
+
 def metatile_work(mt: "MetaTile") -> float:
     """Expected render cost of a metatile in weighted core tiles.
 
-    Uses the full core area, not tile_count: a metatile restricted to a few
-    listed or clipped tiles still renders its whole extent. Splitting a
-    metatile keeps the summed core area, so totals stay consistent.
+    Based on the rendered area including the gutter, not on tile_count: a
+    metatile restricted to a few listed or clipped tiles still renders its
+    whole extent, and small blocks pay relatively more for their gutter.
     """
-    return zoom_cost_weight(mt.z) * mt.width_tiles * mt.height_tiles
+    area = mt.render_width_tiles * mt.render_height_tiles
+    return zoom_cost_weight(mt.z) * area * _calibration_render_share(mt.z)
+
+
+# Job-seconds per weighted core tile (= z20 ms/tile·job / 1000), from the same
+# Berlin rebuild. Backtests on earlier logs: this prior alone predicts the
+# total render time within ~10 %, also for incremental updates.
+ETA_PRIOR_JOB_S_PER_UNIT = 0.144
+# Share of the total work after which the measured speed counts as much as
+# the prior. The first completions come late (several slow low-zoom
+# metatiles run at once), so the measured speed alone overshoots badly early.
+ETA_PRIOR_BLEND = 0.25
+
+
+class EtaEstimator:
+    """Remaining render time from zoom-weighted work (metatile_work).
+
+    Blends a prior rate with the rate measured so far; the prior dominates
+    early, the measurement once a good part of the work is done.
+    """
+
+    def __init__(self, total_work: float, start: float) -> None:
+        self.total_work = total_work
+        self.done_work = 0.0
+        self.start = start
+        self.job_seconds = 0.0
+        self.last_t = start
+        self.last_jobs = 0
+
+    def add(self, work: float, now: float, jobs: int) -> None:
+        # The interval up to now is credited with the current job count.
+        jobs = max(1, jobs)
+        self.job_seconds += jobs * max(0.0, now - self.last_t)
+        self.last_t, self.last_jobs = now, jobs
+        self.done_work += work
+
+    def remaining(self, now: float, jobs: int) -> Optional[float]:
+        left = self.total_work - self.done_work
+        if self.total_work <= 0:
+            return None
+        if left <= 0:
+            return 0.0
+        elapsed = max(0.0, now - self.start)
+        job_s = self.job_seconds + self.last_jobs * max(0.0, now - self.last_t)
+        avg_jobs = job_s / elapsed if job_s > 0 and elapsed > 0 else float(max(1, jobs))
+        rate = ETA_PRIOR_JOB_S_PER_UNIT / max(1.0, avg_jobs)
+        if self.done_work > 0 and elapsed > 0:
+            k = ETA_PRIOR_BLEND * self.total_work
+            measured = elapsed / self.done_work
+            rate = (k * rate + self.done_work * measured) / (k + self.done_work)
+        return left * rate
 
 
 def print_progress(
@@ -694,13 +843,12 @@ def print_progress(
     total_tiles: int,
     elapsed: float,
     jobs: int,
-    done_work: float = 0.0,
-    total_work: float = 0.0,
+    eta_s: Optional[float] = None,
 ) -> None:
     """Overwrite a single progress line via carriage return.
 
-    The ETA extrapolates the elapsed time over zoom-weighted work
-    (metatile_work) when given, else over the plain tile count.
+    eta_s comes from EtaEstimator; without it the elapsed time is
+    extrapolated over the plain tile count.
     """
     global _progress_line_width
     if total_tiles:
@@ -708,8 +856,8 @@ def print_progress(
     else:
         pct = 100.0
     if done_tiles > 0 and done_tiles < total_tiles and elapsed > 0:
-        if done_work > 0 and total_work > done_work:
-            left = elapsed * (total_work - done_work) / done_work
+        if eta_s is not None:
+            left = eta_s
         else:
             left = elapsed * (total_tiles - done_tiles) / done_tiles
         remaining = format_duration(left)
@@ -879,8 +1027,10 @@ def render_passes(
     """Render passes as (layers top-first, draw labels, labels only).
 
     Passes run in list order onto the same image: bottom group first, the
-    labels pass last. Falls back to a single job when grouping is off or a
-    layer uses selective masking.
+    labels pass last. Shadow layers (shadow_pass.is_shadow_layer) get a pass
+    of their own; run them with run_render_pass. Falls back to a single job
+    (QGIS draws the effects itself) when grouping is off or a layer uses
+    selective masking.
     """
     global _mask_fallback_logged
     layers = list(layers)
@@ -898,15 +1048,61 @@ def render_passes(
                 + "); rendering each metatile in one job (more memory).",
             )
         return [(layers, draw_labels, False)]
-    bottom_up = layers[::-1]
     passes: List[Tuple[list, bool, bool]] = []
-    for i in range(0, len(bottom_up), layer_group):
-        passes.append((bottom_up[i : i + layer_group][::-1], False, False))
+    group: list = []  # bottom-up
+    for layer in layers[::-1]:
+        if shadow_pass.is_shadow_layer(layer):
+            # own pass, drawn by run_render_pass via shadow_pass
+            if group:
+                passes.append((group[::-1], False, False))
+                group = []
+            passes.append(([layer], False, False))
+            continue
+        group.append(layer)
+        if len(group) >= layer_group:
+            passes.append((group[::-1], False, False))
+            group = []
+    if group:
+        passes.append((group[::-1], False, False))
     if draw_labels:
         labelled = [layer for layer in layers if layer_has_labels(layer)]
         if labelled:
             passes.append((labelled, True, True))
     return passes
+
+
+def run_render_pass(
+    settings: QgsMapSettings,
+    painter: QPainter,
+    *,
+    before_start=None,
+    after_finish=None,
+    wait_events: bool = False,
+) -> None:
+    """Render one pass of render_passes() onto painter.
+
+    A pass holding a single shadow layer is drawn by shadow_pass (the hooks
+    are not called for it, there is no render job)."""
+    pass_layers = settings.layers()
+    if (
+        len(pass_layers) == 1
+        and not settings.testFlag(Qgis.MapSettingsFlag.DrawLabeling)
+        and shadow_pass.is_shadow_layer(pass_layers[0])
+    ):
+        shadow_pass.draw_shadow_layer(painter, settings, pass_layers[0])
+        return
+    job = QgsMapRendererCustomPainterJob(settings, painter)
+    if before_start is not None:
+        before_start(job)
+    job.start()
+    if wait_events:
+        # Queued layerRendered signals are only delivered if the event loop runs.
+        job.waitForFinishedWithEventLoop()
+    else:
+        job.waitForFinished()
+    if after_finish is not None:
+        after_finish(job)
+    del job
 
 
 def _pass_settings(
@@ -1347,18 +1543,13 @@ def render_metatile_image(
                 draw_labels=pass_labels,
                 labels_only=labels_only,
             )
-            job = QgsMapRendererCustomPainterJob(settings, painter)
-            if before_start is not None:
-                before_start(job)
-            job.start()
-            if wait_events:
-                # Queued layerRendered signals are only delivered if the event loop runs.
-                job.waitForFinishedWithEventLoop()
-            else:
-                job.waitForFinished()
-            if after_finish is not None:
-                after_finish(job)
-            del job
+            run_render_pass(
+                settings,
+                painter,
+                before_start=before_start,
+                after_finish=after_finish,
+                wait_events=wait_events,
+            )
     finally:
         painter.end()
     return image
@@ -1686,6 +1877,59 @@ class RenderContext:
     clip: Optional["map_clip.ClipInfo"] = None
 
 
+# Fixed cost of one render job in tile areas (layer setup, queries); keeps
+# the block split from shattering dense areas into many tiny blocks.
+BLOCK_OVERHEAD_TILES = 4.0
+MIN_BLOCK = 2
+
+
+def _block(mt: MetaTile, x0: int, x1: int, y0: int, y1: int, gutter: int,
+           only: FrozenSet[Tuple[int, int]]) -> MetaTile:
+    max_xy = 2**mt.z - 1
+    return MetaTile(
+        mt.z, x0, x1, y0, y1,
+        max(0, x0 - gutter), min(max_xy, x1 + gutter),
+        max(0, y0 - gutter), min(max_xy, y1 + gutter),
+        only,
+    )
+
+
+def adaptive_blocks(mt: MetaTile, gutter: int, min_block: int = MIN_BLOCK) -> List[MetaTile]:
+    """Cover the listed tiles (mt.only) of a metatile with the cheapest blocks.
+
+    Quadtree: a block is rendered as a whole (cost: render area incl. gutter
+    plus BLOCK_OVERHEAD_TILES) or split into quadrants that contain listed
+    tiles, whichever is cheaper. Only listed tiles are written. This needs a
+    style whose rendering does not depend on the render extent (textures with
+    clip_to_extent off), otherwise the tiles differ from their neighbours.
+    """
+    if mt.only is None:
+        return [mt]
+
+    def solve(x0: int, x1: int, y0: int, y1: int, only) -> Tuple[float, List[MetaTile]]:
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        whole = (w + 2 * gutter) * (h + 2 * gutter) + BLOCK_OVERHEAD_TILES
+        if max(w, h) <= min_block:
+            return whole, [_block(mt, x0, x1, y0, y1, gutter, only)]
+        xm = x0 + (w + 1) // 2 - 1 if w > 1 else x1
+        ym = y0 + (h + 1) // 2 - 1 if h > 1 else y1
+        split_cost, split_blocks = 0.0, []
+        for qx0, qx1 in ((x0, xm), (xm + 1, x1)):
+            for qy0, qy1 in ((y0, ym), (ym + 1, y1)):
+                if qx0 > qx1 or qy0 > qy1:
+                    continue
+                q = frozenset(t for t in only if qx0 <= t[0] <= qx1 and qy0 <= t[1] <= qy1)
+                if q:
+                    c, b = solve(qx0, qx1, qy0, qy1, q)
+                    split_cost += c
+                    split_blocks += b
+        if split_cost < whole:
+            return split_cost, split_blocks
+        return whole, [_block(mt, x0, x1, y0, y1, gutter, only)]
+
+    return solve(mt.x0, mt.x1, mt.y0, mt.y1, mt.only)[1]
+
+
 def load_db_clip() -> Optional["map_clip.ClipInfo"]:
     """Boundary clip from public.render_clip, or None (no clip set)."""
     return map_clip.load_clip(DB_NAME, DB_USER, DB_HOST, DB_PORT)
@@ -1721,6 +1965,13 @@ def init_render_context(
         raise RuntimeError(f"Failed to read project: {project_path}")
 
     layers = collect_visible_layers(project)
+    unclipped, effect_kept = unclip_pattern_symbols(layers)
+    if log_info and (unclipped or effect_kept):
+        log(
+            "INFO",
+            f"Pattern symbols drawn unclipped, independent of the render extent "
+            f"({unclipped}; {effect_kept} with paint effects stay clipped).",
+        )
     clipped = localize_shapeburst_layers(layers)
     if log_info and clipped:
         log(
@@ -2134,8 +2385,7 @@ def render_sequential(
     written_total = 0
     total_metas = len(metas)
     tracker = ZoomTracker(expected=expected)
-    total_work = sum(metatile_work(m) for m in metas)
-    done_work = 0.0
+    eta = EtaEstimator(sum(metatile_work(m) for m in metas), start)
     try:
         for mt in metas:
             written = render_metatile(
@@ -2155,8 +2405,8 @@ def render_sequential(
                 reduced.resolve(mt)
             done_tiles += mt.tile_count
             done_metas += 1
-            done_work += metatile_work(mt)
             now = time.time()
+            eta.add(metatile_work(mt), now, 1)
             finished_z = tracker.add(mt.z, mt.tile_count, now, 1)
             print_progress(
                 zoom=mt.z,
@@ -2167,8 +2417,7 @@ def render_sequential(
                 total_tiles=total_tiles,
                 elapsed=now - start,
                 jobs=1,
-                done_work=done_work,
-                total_work=total_work,
+                eta_s=eta.remaining(now, 1),
             )
             if finished_z is not None:
                 tracker.log_if_done(finished_z)
@@ -2218,8 +2467,7 @@ def render_parallel(
     done_metas = 0
     written_total = 0
     tracker = ZoomTracker(expected=expected)
-    total_work = sum(metatile_work(m) for m in metas)
-    done_work = 0.0
+    eta = EtaEstimator(sum(metatile_work(m) for m in metas), start)
     pending: deque = deque(metas)
     queued = 0  # put on task_queue, "started" not yet received
     workers: list = []
@@ -2325,7 +2573,7 @@ def render_parallel(
         return bool(pending) or queued > 0 or bool(running)
 
     def apply_result(result: dict) -> None:
-        nonlocal done_tiles, done_metas, done_work, written_total, queued, replacement_pid
+        nonlocal done_tiles, done_metas, written_total, queued, replacement_pid
         kind = result.get("type", "done")
         pid = result.get("pid")
         if kind == "ready":
@@ -2379,10 +2627,9 @@ def render_parallel(
         written_total += int(result["written"])
         done_tiles += tile_count
         done_metas += 1
-        if mt is not None:
-            done_work += metatile_work(mt)
         now = time.time()
         jobs_n = max(1, len(_alive_workers(workers)))
+        eta.add(metatile_work(mt) if mt is not None else 0.0, now, jobs_n)
         finished_z = tracker.add(z, tile_count, now, jobs_n)
         print_progress(
             zoom=z,
@@ -2393,8 +2640,7 @@ def render_parallel(
             total_tiles=total_tiles,
             elapsed=now - start,
             jobs=jobs_n,
-            done_work=done_work,
-            total_work=total_work,
+            eta_s=eta.remaining(now, jobs_n),
         )
         if finished_z is not None:
             tracker.log_if_done(finished_z)
@@ -2660,6 +2906,10 @@ def run(args: argparse.Namespace) -> int:
             return 1
         full_metas = len(metas)
         metas, outside = restrict_to_tiles(metas, listed, whole=args.whole_metatiles)
+        if args.adaptive_blocks and not args.whole_metatiles:
+            full_count = len(metas)
+            metas = [b for mt in metas for b in adaptive_blocks(mt, args.gutter)]
+            log("INFO", f"Adaptive blocks: {full_count} metatiles → {len(metas)} render blocks")
         total_tiles = sum(mt.tile_count for mt in metas)
         log(
             "INFO",
@@ -2965,6 +3215,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "With --tile-list: write all core tiles of each rendered metatile, "
             "not only the listed ones (costs no extra rendering; lets the caller "
             "keep every tile that really changed, e.g. through moved labels)."
+        ),
+    )
+    p.add_argument(
+        "--adaptive-blocks",
+        action="store_true",
+        help=(
+            "With --tile-list (without --whole-metatiles): render the listed "
+            "tiles of each metatile in the cheapest set of smaller blocks "
+            f"(quadtree, down to {MIN_BLOCK}x{MIN_BLOCK}) instead of the whole metatile."
         ),
     )
     p.add_argument(

@@ -10,6 +10,7 @@ BEGIN;
 -- Crossing tags on path ways (osm_import.lua); preserve through highway rebuild
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS crossing text;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS "crossing:markings" text;
+ALTER TABLE highway ADD COLUMN IF NOT EXISTS "crossing:signals" text;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS crossing_ref text;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS width_mapped real;
 ALTER TABLE highway ADD COLUMN IF NOT EXISTS "width:effective" real;
@@ -49,6 +50,7 @@ SELECT
     informal,
     crossing,
     "crossing:markings",
+    "crossing:signals",
     crossing_ref,
     hierarchy,
     layer,
@@ -193,6 +195,7 @@ SELECT
     r.informal,
     r.crossing,
     r."crossing:markings",
+    r."crossing:signals",
     r.crossing_ref,
     r.hierarchy,
     r.layer,
@@ -232,6 +235,7 @@ SELECT
     r.informal,
     r.crossing,
     r."crossing:markings",
+    r."crossing:signals",
     r.crossing_ref,
     r.hierarchy,
     r.layer,
@@ -278,6 +282,7 @@ SELECT
     informal,
     crossing,
     "crossing:markings",
+    "crossing:signals",
     crossing_ref,
     hierarchy,
     layer,
@@ -313,6 +318,7 @@ FROM (
         informal,
         crossing,
         "crossing:markings",
+        "crossing:signals",
         crossing_ref,
         hierarchy,
         layer,
@@ -351,6 +357,7 @@ FROM (
         h.informal,
         h.crossing,
         h."crossing:markings",
+        h."crossing:signals",
         h.crossing_ref,
         h.hierarchy,
         h.layer,
@@ -550,6 +557,7 @@ SELECT
     s.informal,
     s.crossing,
     s."crossing:markings",
+    s."crossing:signals",
     s.crossing_ref,
     s.hierarchy,
     s.layer,
