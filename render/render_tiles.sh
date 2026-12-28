@@ -42,6 +42,10 @@
 
 set -euo pipefail
 
+# Prefer macOS QGIS.app PyQGIS when available (override with QGIS_APP / PYTHON).
+# shellcheck source=qgis_env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/qgis_env.sh"
+PYTHON="${PYTHON:-python3}"
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -217,7 +221,7 @@ if ! [[ "$bg_hex" =~ ^[0-9A-Fa-f]{6}$ ]]; then
   log ERROR "Invalid --background (expected #rrggbb): $BACKGROUND"
   exit 1
 fi
-BACKGROUND="#${bg_hex,,}"
+BACKGROUND="#$(printf '%s' "$bg_hex" | tr '[:upper:]' '[:lower:]')"
 
 case "$FORMAT" in
   webp|WEBP|png|PNG|jpg|jpeg|JPG|JPEG) ;;
@@ -233,7 +237,7 @@ if ! [[ "$QUALITY" =~ ^[0-9]+$ && "$QUALITY" -ge 0 && "$QUALITY" -le 100 ]]; the
 fi
 
 if [[ -n "$JOBS" ]]; then
-  jobs_lc="${JOBS,,}"
+  jobs_lc="$(printf '%s' "$JOBS" | tr '[:upper:]' '[:lower:]')"
   if [[ "$jobs_lc" != "dynamic" ]] && ! [[ "$JOBS" =~ ^[0-9]+$ && "$JOBS" -ge 1 ]]; then
     log ERROR "Invalid --jobs: $JOBS (use dynamic or >= 1)"
     exit 1
@@ -264,7 +268,7 @@ else
     log INFO "No --bbox given; using the boundary clip area: $EXTENT"
   else
     log INFO "No --bbox given; computing combined project layer extent..."
-    EXTENT=$(python3 "$SCRIPT_DIR/project_extent.py" "$PROJECT") || {
+    EXTENT=$("$PYTHON" "$SCRIPT_DIR/project_extent.py" "$PROJECT") || {
       log ERROR "Failed to determine project extent."
       exit 1
     }
@@ -300,4 +304,4 @@ XYZ_ARGS=(
 [[ "$WHOLE_METATILES" == "true" ]] && XYZ_ARGS+=(--whole-metatiles)
 [[ "$ADAPTIVE_BLOCKS" == "true" ]] && XYZ_ARGS+=(--adaptive-blocks)
 
-exec python3 "$SCRIPT_DIR/xyz_tiles.py" "${XYZ_ARGS[@]}"
+exec "$PYTHON" "$SCRIPT_DIR/xyz_tiles.py" "${XYZ_ARGS[@]}"
