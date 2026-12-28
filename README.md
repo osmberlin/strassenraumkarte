@@ -94,8 +94,8 @@ How long a render takes depends on the extent and the zoom range. Measured on a 
 | Extent                                                     | Zoom  | Duration                                     |
 | ---------------------------------------------------------- | ----- | -------------------------------------------- |
 | A few streets or a neighbourhood                           | 15–20 | a few minutes                                |
-| A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 30 minutes                               |
-| A major city such as [Berlin](https://strassenraumkarte.osm-berlin.org/) (ca. 900 km², with [boundary clip](#limit-to-a-boundary-optional)) | 11–20 | ca. 16 hours, plus ~1.5 hours data preparation |
+| A metropolitan district or a medium-sized city (ca. 20 km²) | 15–20 | ca. 10 minutes, plus ~5 minutes data preparation |
+| A major city such as [Berlin](https://strassenraumkarte.osm-berlin.org/) (ca. 900 km², with [boundary clip](#limit-to-a-boundary-optional)) | 11–20 | ca. 5 hours, plus ~1 h 40 min data preparation |
 
 Zoom 20 takes by far the longest. For a first try, a small extent with `--zmax 19` is enough (see the examples below).
 

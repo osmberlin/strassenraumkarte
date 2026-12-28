@@ -529,7 +529,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Derive surface for OSM highway_area without surface..."
   run_sql "processing/sql/highway_area_surface.sql"
 
-  # + | 02:40 | Dependency: highway_area from highway_area_merge.sql;
+  # + | 03:21 | Dependency: highway_area from highway_area_merge.sql;
   #            parking/street_parking.gpkg (TILDA) or parking/street_parking_lines.geojson
   PARKING_FILE=""
   if [ -f "$DIR/parking/street_parking.gpkg" ]; then
@@ -619,7 +619,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Dissolve water body..."
   run_sql "processing/sql/water_body.sql"
 
-  # + | 4:34 | Dependency: water_body_dissolved from water_body.sql; Python 3 + GDAL bindings + numpy; PostGIS >= 3.4 (ST_CoverageSimplify)
+  # + | 01:00 | Dependency: water_body_dissolved from water_body.sql; Python 3 + GDAL bindings + numpy; PostGIS >= 3.4 (ST_CoverageSimplify)
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Compute water depth shading..."
   if ! DB_NAME="$DB_NAME" DB_HOST="$DB_HOST" DB_PORT="$DB_PORT" DB_USER="$DB_USER" \
     python3 processing/water_depth.py; then
@@ -651,7 +651,7 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Open closed kerb rings for Lineburst offset..."
   run_sql "processing/sql/barrier_kerb_open_rings.sql"
 
-  # * | 01:39 | Dependency: highway_area, highway. After scripts that snap to sharp
+  # * | 01:12 | Dependency: highway_area, highway. After scripts that snap to sharp
   #            carriageway edges (street parking, tunnel portals, road markings).
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Fringe informal paths and soft tracks..."
   run_sql "processing/sql/highway_area_fringe.sql"
@@ -666,7 +666,7 @@ else
   fi
   run_sql "processing/sql/render_clip.sql"
 
-  # + | 00:20 | GIST + tid key + VACUUM ANALYZE for every rendered table
+  # + | 02:17 | GIST + tid key + VACUUM ANALYZE for every rendered table
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Index, tid key and VACUUM ANALYZE render tables..."
   run_sql "processing/sql/render_prepare.sql"
 
