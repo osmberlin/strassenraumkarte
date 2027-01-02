@@ -1845,8 +1845,13 @@ def restrict_to_tiles(
         cand = by_z.get(mt.z)
         if not cand:
             continue
+        # Look up the metatile's own tiles in the list. Scanning the whole list for
+        # every metatile would take hours with a list of millions of tiles.
         only = frozenset(
-            (x, y) for (x, y) in cand if mt.x0 <= x <= mt.x1 and mt.y0 <= y <= mt.y1
+            (x, y)
+            for x in range(mt.x0, mt.x1 + 1)
+            for y in range(mt.y0, mt.y1 + 1)
+            if (x, y) in cand
         )
         if whole and not only:
             # listed tile in the gutter ring (render extent minus core)?
